@@ -312,7 +312,7 @@ pub struct FolderFactory;
 impl FolderFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<Folder> {
         create!(Folder {
-            name: fake.unique().word(),
+            name: fake.unique().name(),
             folder_id: None::<i64>,
         })
     }

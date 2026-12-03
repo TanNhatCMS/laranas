@@ -165,10 +165,10 @@ pub struct FileFactory;
 impl FileFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<File> {
         create!(File {
-            name: Some(fake.unique().word()),
-            path: None::<String>,
-            file_type: "document".to_string(),
-            size: "0".to_string(),
+            name: Some(fake.unique().name()),
+            path: Some(fake.url()),
+            file_type: fake.pick(&TYPES).to_string(),
+            size: fake.number(0..100000).to_string(),
             folder_id: 1,
             user_id: 1,
         })

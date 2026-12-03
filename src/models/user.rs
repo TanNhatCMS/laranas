@@ -59,7 +59,8 @@ impl UserFactory {
         create!(User {
             name: fake.name(),
             username: fake.unique().user_name(),
-            password: "password",
+            password: "1234",
+            remember_token: Some(RememberToken::from(fake.alphanumeric(10))),
         })
     }
 }
