@@ -69,7 +69,7 @@ async fn count_versions() -> i64 {
 
 // Feature: laranas-drive-parity, Property 18: Uploads that would exceed quota are rejected before any write
 /// **Validates: Requirements 8.3**
-#[ignore = "needs a database: run with DB_CONNECTION=sqlite DATABASE_URL=sqlite://<abs-path>/q.sqlite?mode=rwc&journal_mode=memory&synchronous=off JWT_SECRET=<32+ chars> cargo test --test quota_rejection_prop -- --include-ignored"]
+#[ignore = "needs a database: run with DB_CONNECTION=primary DATABASE_URL=sqlite://<abs-path>/q.sqlite?mode=rwc&journal_mode=memory&synchronous=off JWT_SECRET=<32+ chars> cargo test --test quota_rejection_prop -- --include-ignored"]
 #[laravel::test]
 async fn check_upload_rejects_without_writing(_app: laravel::Application) -> laravel::Result<()> {
     let mut runner = TestRunner::new(Config { cases: CASES, failure_persistence: None, ..Config::default() });
