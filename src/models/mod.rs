@@ -6,6 +6,7 @@ mod jwt_blacklist;
 mod permission;
 mod refresh_token;
 mod role;
+mod share_link;
 mod user;
 
 pub use file::{
@@ -19,4 +20,5 @@ pub use jwt_blacklist::{JwtBlacklist, JwtBlacklistFactory};
 pub use permission::{Permission, PermissionFactory};
 pub use refresh_token::{RefreshToken, RefreshTokenFactory};
 pub use role::{Role, RoleFactory};
+pub use share_link::ShareLink;
 pub use user::{User, UserFactory};
