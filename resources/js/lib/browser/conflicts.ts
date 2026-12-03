@@ -27,7 +27,9 @@ export function resolveConflicts<T extends BatchFile>(
     decisions: readonly ConflictDecision[],
 ): ConflictResolution<T> {
     const existing = new Set(existingNames);
+    // Reserve every batch name too, so a keep-both name never collides with a later file.
     const used = new Set(existing);
+    for (const f of batch) used.add(f.name);
     const enqueue: ConflictResolution<T>['enqueue'] = [];
     const skipped: T[] = [];
     let next = 0;
