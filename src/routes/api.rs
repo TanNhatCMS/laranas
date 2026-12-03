@@ -2,7 +2,9 @@ use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
 use crate::http::guards::JwtAuth;
-use crate::http::handlers::{auth, authorize, drive, files, folders, quota, share_links};
+use laravel::http::middleware::LimitBody;
+
+use crate::http::handlers::{auth, authorize, drive, files, folders, quota, share_links, uploads};
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
 
@@ -103,6 +105,13 @@ pub fn routes(route: &mut Router) {
         route.post("/starred", drive::starred);
         route.post("/recent", drive::recent);
         route.post("/shared-with-me", drive::shared_with_me);
+
+        route.post("/upload/init", uploads::init);
+        // Manh la byte tho, toi da `part_size` (5 MiB) > `LimitBody` mac dinh 2 MiB.
+        route.post("/upload/part", uploads::part).middleware(LimitBody::megabytes(8));
+        route.put("/upload/part", uploads::part).middleware(LimitBody::megabytes(8));
+        route.post("/upload/complete", uploads::complete);
+        route.post("/upload/status", uploads::status);
 
         route.post("/share-links/create", share_links::create);
         route.post("/share-links/list", share_links::list);
