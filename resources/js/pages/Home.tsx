@@ -72,7 +72,7 @@ export default function Home() {
         setIsLoading(true);
         setError('');
         try {
-            const res = await apiPost<{ folders: FolderDetail }>('/api/folders', { id });
+            const res = await apiPost<{ folders: FolderDetail }>('/api/v1/folders', { id });
             if (!res.success || !res.data) {
                 setError(res.message ?? 'Không lấy được thư mục.');
                 return;
@@ -96,7 +96,7 @@ export default function Home() {
 
     const loadMyFolder = useCallback(async () => {
         try {
-            const res = await apiPost<{ folders: unknown }>('/api/auth/my-folder', {});
+            const res = await apiPost<{ folders: unknown }>('/api/v1/auth/my-folder', {});
             const folders = pageItems(res.data?.folders);
             setMyFolders(folders);
             if (folders.length > 0 && !current) {
@@ -109,7 +109,7 @@ export default function Home() {
 
     const loadShortcuts = useCallback(async () => {
         try {
-            const res = await apiPost<{ folders: Folder[]; files: FileItem[] }>('/api/auth/my-shortcut', {});
+            const res = await apiPost<{ folders: Folder[]; files: FileItem[] }>('/api/v1/auth/my-shortcut', {});
             setFolderShortcuts(res.data?.folders ?? []);
             setFileShortcuts(res.data?.files ?? []);
         } catch {
@@ -132,7 +132,7 @@ export default function Home() {
         event.preventDefault();
         if (!current) return;
         try {
-            const res = await apiPost('/api/folders/create', {
+            const res = await apiPost('/api/v1/folders/create', {
                 name: newFolderName,
                 id: current.id,
             });
@@ -170,7 +170,7 @@ export default function Home() {
                 form.append('path', uploadLink);
                 form.append('size', '0');
             }
-            const res = await apiUpload('/api/file/upload', form);
+            const res = await apiUpload('/api/v1/file/upload', form);
             if (res.success) {
                 setShowUpload(false);
                 setUploadName('');
@@ -189,7 +189,7 @@ export default function Home() {
         event.preventDefault();
         if (!renameItem) return;
         try {
-            const path = isFile(renameItem) ? '/api/file/update' : '/api/folders/update';
+            const path = isFile(renameItem) ? '/api/v1/file/update' : '/api/v1/folders/update';
             const body: Record<string, unknown> = { id: renameItem.id, name: renameName };
             if (!isFile(renameItem)) {
                 body.permission = (renameItem.permission as string) ?? 'read';
@@ -210,7 +210,7 @@ export default function Home() {
     async function deleteItem(item: Item) {
         if (!window.confirm(`Xóa "${item.name}" vào thùng rác?`)) return;
         try {
-            const path = isFile(item) ? '/api/file/delete' : '/api/folders/delete';
+            const path = isFile(item) ? '/api/v1/file/delete' : '/api/v1/folders/delete';
             const res = await apiPost(path, { id: item.id });
             if (res.success) {
                 setMessage('Đã chuyển vào thùng rác.');
@@ -230,7 +230,7 @@ export default function Home() {
             const listed = folder
                 ? folderShortcuts.some((f) => f.id === item.id)
                 : fileShortcuts.some((f) => f.id === item.id);
-            const path = folder ? '/api/folders/set-shortcut' : '/api/file/set-shortcut';
+            const path = folder ? '/api/v1/folders/set-shortcut' : '/api/v1/file/set-shortcut';
             const body = folder ? { folder_id: item.id, shortcut: !listed } : { file_id: item.id, shortcut: !listed };
             const res = await apiPost(path, body);
             if (res.success) {
@@ -248,7 +248,7 @@ export default function Home() {
         try {
             // Goc: FE strip `files/` truoc khi goi getfile; view prepend lai.
             const cleanPath = file.path.replace('files/', '');
-            const res = await apiPost<{ url?: string }>('/api/getfile', { path: cleanPath });
+            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { path: cleanPath });
             if (res.success && res.data?.url) {
                 window.open(res.data.url, '_blank', 'noopener');
             } else {
@@ -266,7 +266,7 @@ export default function Home() {
             return;
         }
         try {
-            const res = await apiPost<{ files: FileItem[]; folders: Folder[] }>('/api/folders/file-search', {
+            const res = await apiPost<{ files: FileItem[]; folders: Folder[] }>('/api/v1/folders/file-search', {
                 id: current.id,
                 name: search,
             });
@@ -288,10 +288,10 @@ export default function Home() {
                 admin: { id: number; name: string }[];
                 editors: { id: number; name: string }[];
                 viewers: { id: number; name: string }[];
-            }>('/api/admin/folder/list-user', { folder_id: folder.id });
+            }>('/api/v1/admin/folder/list-user', { folder_id: folder.id });
             if (res.success && res.data) setMembers(res.data);
             const usersRes = await apiPost<{ users: { id: number; name: string; username: string }[] }>(
-                '/api/admin/list-user',
+                '/api/v1/admin/list-user',
                 { get_all: true },
             );
             const users = usersRes.data?.users ?? [];
@@ -306,7 +306,7 @@ export default function Home() {
         event.preventDefault();
         if (!manageFolder || !addUserId) return;
         try {
-            const res = await apiPost('/api/admin/folder/add-user', {
+            const res = await apiPost('/api/v1/admin/folder/add-user', {
                 authorization: [
                     {
                         user_id: Number(addUserId),
@@ -330,7 +330,7 @@ export default function Home() {
         if (!manageFolder) return;
         if (!window.confirm('Gỡ người dùng này khỏi thư mục?')) return;
         try {
-            const res = await apiPost('/api/admin/folder/remove-user', {
+            const res = await apiPost('/api/v1/admin/folder/remove-user', {
                 authorization: [{ user_id: userId, role, folder_id: manageFolder.id }],
             });
             if (res.success) {

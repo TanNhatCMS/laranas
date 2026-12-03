@@ -40,7 +40,7 @@ async fn make_file(folder_id: i64, user_id: i64, name: &str) -> laravel::Result<
 /// cho nguoi tao, nhu luong that).
 async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, name: &str) -> i64 {
     let res = app
-        .post("/api/folders/create")
+        .post("/api/v1/folders/create")
         .acting_as(admin)
         .json(json!({ "name": name, "id": parent_id }))
         .await;
@@ -56,7 +56,7 @@ async fn admin_can_upload_png_file(app: Application) -> laravel::Result<()> {
     let admin = make_admin().await?;
     let root = make_root().await?;
     let res = app
-        .post("/api/file/upload")
+        .post("/api/v1/file/upload")
         .acting_as(&admin)
         .attach("files[]", Attachment::fake_image("dot.png", 1, 1))
         .form([
@@ -81,7 +81,7 @@ async fn upload_rejects_disallowed_mime(app: Application) -> laravel::Result<()>
     let disk = storage::fake("local")?;
     let admin = make_admin().await?;
     let root = make_root().await?;
-    app.post("/api/file/upload")
+    app.post("/api/v1/file/upload")
         .acting_as(&admin)
         .attach("files[]", Attachment::fake("notes.txt", 1))
         .form([
@@ -108,7 +108,7 @@ async fn upload_rejects_disallowed_mime(app: Application) -> laravel::Result<()>
 async fn upload_link_json_succeeds_and_bad_url_fails(app: Application) -> laravel::Result<()> {
     let admin = make_admin().await?;
     let root = make_root().await?;
-    app.post("/api/file/upload")
+    app.post("/api/v1/file/upload")
         .acting_as(&admin)
         .json(json!({
             "path": "https://example.com/doc.pdf",
@@ -119,7 +119,7 @@ async fn upload_link_json_succeeds_and_bad_url_fails(app: Application) -> larave
         .await
         .assert_ok()
         .assert_json(json!({ "message": "Tải lên thành công!" }));
-    app.post("/api/file/upload")
+    app.post("/api/v1/file/upload")
         .acting_as(&admin)
         .json(json!({
             "path": "not-a-url",
@@ -141,7 +141,7 @@ async fn file_update_renames_and_moves_to_another_folder(app: Application) -> la
     let file = make_file(folder_a, admin.id, "anh.png").await?;
 
     let res = app
-        .post("/api/file/update")
+        .post("/api/v1/file/update")
         .acting_as(&admin)
         .json(json!({ "id": file.id, "name": "anh-moi.png", "folder_id": folder_b }))
         .await;
@@ -149,7 +149,7 @@ async fn file_update_renames_and_moves_to_another_folder(app: Application) -> la
     res.assert_json(json!({ "message": "Tập tin đã được cập nhật!" }));
 
     let moved = app
-        .post("/api/file")
+        .post("/api/v1/file")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await;
@@ -169,7 +169,7 @@ async fn file_update_duplicate_name_in_target_folder_returns_400(app: Applicatio
     let root = make_root().await?;
     let file_a = make_file(root.id, admin.id, "trung.png").await?;
     let _file_b = make_file(root.id, admin.id, "khac.png").await?;
-    app.post("/api/file/update")
+    app.post("/api/v1/file/update")
         .acting_as(&admin)
         .json(json!({ "id": file_a.id, "name": "khac.png" }))
         .await
@@ -185,17 +185,17 @@ async fn file_soft_delete_restore_and_permanent_delete(app: Application) -> lara
     let file = make_file(root.id, admin.id, "tam.png").await?;
 
     // Xoa mem -> khong doc duoc nua, nhung co trong trash.
-    app.post("/api/file/delete")
+    app.post("/api/v1/file/delete")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await
         .assert_ok();
-    app.post("/api/file")
+    app.post("/api/v1/file")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await
         .assert_not_found();
-    let trash = app.post("/api/trash").acting_as(&admin).json(json!({})).await;
+    let trash = app.post("/api/v1/trash").acting_as(&admin).json(json!({})).await;
     trash.assert_ok();
     assert!(
         trash.json()["data"]["trash"]["files"]
@@ -205,29 +205,29 @@ async fn file_soft_delete_restore_and_permanent_delete(app: Application) -> lara
     );
 
     // Khoi phuc -> doc lai duoc.
-    app.post("/api/file/restore")
+    app.post("/api/v1/file/restore")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await
         .assert_ok();
-    app.post("/api/file")
+    app.post("/api/v1/file")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await
         .assert_ok();
 
     // Xoa mem lan nua roi xoa vinh vien -> 404 vinh vien.
-    app.post("/api/file/delete")
+    app.post("/api/v1/file/delete")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await
         .assert_ok();
-    app.post("/api/file/delete-permanently")
+    app.post("/api/v1/file/delete-permanently")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await
         .assert_ok();
-    app.post("/api/file")
+    app.post("/api/v1/file")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await
@@ -241,32 +241,32 @@ async fn file_shortcut_set_unset_duplicate_and_missing(app: Application) -> lara
     let root = make_root().await?;
     let file = make_file(root.id, admin.id, "ghim.png").await?;
 
-    app.post("/api/file/set-shortcut")
+    app.post("/api/v1/file/set-shortcut")
         .acting_as(&admin)
         .json(json!({ "file_id": file.id, "shortcut": true }))
         .await
         .assert_ok();
     // Dat trung -> 400.
-    app.post("/api/file/set-shortcut")
+    app.post("/api/v1/file/set-shortcut")
         .acting_as(&admin)
         .json(json!({ "file_id": file.id, "shortcut": true }))
         .await
         .assert_bad_request();
     // Go -> my-shortcut khong con file nay.
-    app.post("/api/file/set-shortcut")
+    app.post("/api/v1/file/set-shortcut")
         .acting_as(&admin)
         .json(json!({ "file_id": file.id, "shortcut": false }))
         .await
         .assert_ok();
     let shortcuts = app
-        .post("/api/auth/my-shortcut")
+        .post("/api/v1/auth/my-shortcut")
         .acting_as(&admin)
         .json(json!({}))
         .await;
     shortcuts.assert_ok();
     assert_eq!(shortcuts.json()["data"]["files"].as_array().map(|a| a.len()), Some(0));
     // Go khi chua co -> 404.
-    app.post("/api/file/set-shortcut")
+    app.post("/api/v1/file/set-shortcut")
         .acting_as(&admin)
         .json(json!({ "file_id": file.id, "shortcut": false }))
         .await
@@ -279,11 +279,11 @@ async fn guests_cannot_read_file_and_missing_file_is_404(app: Application) -> la
     let admin = make_admin().await?;
     let root = make_root().await?;
     let file = make_file(root.id, admin.id, "rieng.png").await?;
-    app.post("/api/file")
+    app.post("/api/v1/file")
         .json(json!({ "id": file.id }))
         .await
         .assert_unauthorized();
-    app.post("/api/file")
+    app.post("/api/v1/file")
         .acting_as(&admin)
         .json(json!({ "id": 999_999 }))
         .await
@@ -297,7 +297,7 @@ async fn getfile_missing_path_returns_success_false(app: Application) -> laravel
     // voi status 200 (giu nhu goc).
     let admin = make_admin().await?;
     let res = app
-        .post("/api/getfile")
+        .post("/api/v1/getfile")
         .acting_as(&admin)
         .json(json!({ "path": "khong-co.png" }))
         .await;
@@ -316,7 +316,7 @@ async fn folder_file_search_finds_file_by_name(app: Application) -> laravel::Res
     let root = make_root().await?;
     let _file = make_file(root.id, admin.id, "bao-cao-quy-1.png").await?;
     let res = app
-        .post("/api/folders/file-search")
+        .post("/api/v1/folders/file-search")
         .acting_as(&admin)
         .json(json!({ "id": root.id, "name": "quy-1" }))
         .await;
@@ -327,5 +327,98 @@ async fn folder_file_search_finds_file_by_name(app: Application) -> laravel::Res
             .is_some_and(|files| files.iter().any(|f| f["name"].as_str() == Some("bao-cao-quy-1.png"))),
         "file-search phai tim thay file theo ten"
     );
+    Ok(())
+}
+
+/// PNG gia: 8 byte signature PNG that + zero dem — `guess_mime` nhan ra
+/// `image/png` qua magic bytes (xem `src/http/handlers/files.rs`), khong
+/// can anh that. Sinh trong test, khong commit file lon.
+fn png_bytes(size: usize) -> Vec<u8> {
+    let mut bytes = vec![0u8; size];
+    bytes[..8].copy_from_slice(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    bytes
+}
+
+/// App voi `UPLOAD_MAX_SIZE_MB=1` — chung minh wiring env -> `LimitUploads`
+/// (ke-hoach-body-accept §6.1). Macro `#[laravel::test]` ho tro factory
+/// rieng qua `app = ...` (xem `laravel-rust-macros-0.1.5/src/testing.rs`).
+fn small_limit_app() -> laravel::Application {
+    app::testing::configure()
+        .with_envs([("UPLOAD_MAX_SIZE_MB", "1")])
+        .create()
+}
+
+#[laravel::test(app = small_limit_app)]
+async fn upload_over_configured_limit_returns_413(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    let admin = make_admin().await?;
+    let root = make_root().await?;
+
+    // File 2 MiB vuot limit 1 MiB (nhung duoi 16 MiB mac dinh cu) -> 413.
+    // Test client khong gan `Accept` mac dinh nen phai gan tay de loi
+    // render dang JSON (xem `laravel-rust-0.1.5/src/testing/request.rs`).
+    let res = app
+        .post("/api/v1/file/upload")
+        .acting_as(&admin)
+        .header("accept", "application/json")
+        .attach("files[]", Attachment::from_data(png_bytes(2 * 1024 * 1024), "lon.png"))
+        .form([
+            ("folder_id", root.id.to_string()),
+            ("type", "image".to_string()),
+            ("path", "_".to_string()),
+        ])
+        .await;
+    res.assert_status(413);
+    assert_eq!(
+        res.json()["message"].as_str(),
+        Some("The POST data is too large."),
+        "413 phai tra JSON message cua framework"
+    );
+    disk.assert_missing("files/lon.png").await;
+
+    // Cung app, file nho duoi limit -> 200 (limit khong chan nham).
+    let res = app
+        .post("/api/v1/file/upload")
+        .acting_as(&admin)
+        .header("accept", "application/json")
+        .attach("files[]", Attachment::fake_image("dot.png", 1, 1))
+        .form([
+            ("folder_id", root.id.to_string()),
+            ("type", "image".to_string()),
+            ("path", "_".to_string()),
+        ])
+        .await;
+    res.assert_ok();
+    disk.assert_exists("files/dot.png").await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn upload_20mib_succeeds_with_default_limit(app: Application) -> laravel::Result<()> {
+    // App mac dinh (khong override env) -> limit 100 MiB: file 20 MiB
+    // vuot moc cu 16 MiB phai 200 (ke-hoach-body-accept §6.2).
+    let disk = storage::fake("local")?;
+    let admin = make_admin().await?;
+    let root = make_root().await?;
+    let res = app
+        .post("/api/v1/file/upload")
+        .acting_as(&admin)
+        .attach(
+            "files[]",
+            Attachment::from_data(png_bytes(20 * 1024 * 1024), "lon20.png"),
+        )
+        .form([
+            ("folder_id", root.id.to_string()),
+            ("type", "image".to_string()),
+            ("path", "_".to_string()),
+        ])
+        .await;
+    res.assert_ok();
+    disk.assert_exists("files/lon20.png").await;
+    let stored = File::query()
+        .filter(File::name.eq("lon20.png") & File::folder_id.eq(root.id))
+        .first()
+        .await?;
+    assert!(stored.is_some(), "file 20 MiB phai co trong DB sau upload");
     Ok(())
 }

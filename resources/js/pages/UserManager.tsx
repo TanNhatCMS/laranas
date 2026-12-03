@@ -34,7 +34,7 @@ export default function UserManager() {
     async function load() {
         setIsLoading(true);
         try {
-            const res = await apiPost<{ users: unknown }>('/api/admin/list-user', {
+            const res = await apiPost<{ users: unknown }>('/api/v1/admin/list-user', {
                 get_all: true,
             });
             setUsers(pageItems(res.data?.users));
@@ -66,7 +66,7 @@ export default function UserManager() {
                 username: editUsername,
             };
             if (editPassword) body.password = editPassword;
-            const res = await apiPost('/api/admin/edit-user', body);
+            const res = await apiPost('/api/v1/admin/edit-user', body);
             if (res.success) {
                 setMessage('Đã cập nhật người dùng.');
                 setEditing(null);
@@ -82,7 +82,7 @@ export default function UserManager() {
     async function deleteUser(user: UserRow) {
         if (!window.confirm(`Xóa người dùng "${user.name}" (${user.username})?`)) return;
         try {
-            const res = await apiPost('/api/admin/delete-user', { id: user.id });
+            const res = await apiPost('/api/v1/admin/delete-user', { id: user.id });
             if (res.success) {
                 setMessage('Đã xóa người dùng.');
                 await load();
@@ -97,7 +97,7 @@ export default function UserManager() {
     async function viewFolders(user: UserRow) {
         setViewingFolders(user);
         try {
-            const res = await apiPost<{ folders: Folder[] }>('/api/admin/list-folder-of-user', {
+            const res = await apiPost<{ folders: Folder[] }>('/api/v1/admin/list-folder-of-user', {
                 user_id: user.id,
             });
             if (res.success && res.data) {

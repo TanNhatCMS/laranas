@@ -11,14 +11,14 @@ use laravel::prelude::*;
 /// `Authorization: Bearer` -> cho qua thang `next`; khong co -> goi
 /// `PreventRequestForgery::handle` nhu cu.
 ///
-/// Rieng `POST /api/auth/login` + `POST /api/auth/refresh` mien han bang
+/// Rieng `POST /api/v1/auth/login` + `POST /api/v1/auth/refresh` mien han bang
 /// `.without_middleware::<BearerSkipsForgery>()` tren dinh nghia route
 /// (client chua co token luc bootstrap) — phai nham dung type wrapper
 /// nay: `.without_middleware` loai theo `TypeId`, mien tru theo
 /// `PreventRequestForgery` (type goc da bi `remove` o `app.rs`) la
 /// mien tru chet, wrapper van chay va tra 419 cho login tran
 /// (vong test JWT, `.bangiao/ket-qua-test-jwt.md` §1). KHONG mien ca
-/// `/api/*`: FE session van goi `/api/*` bang cookie — mien het se mo
+/// `/api/v1/*`: FE session van goi `/api/v1/*` bang cookie — mien het se mo
 /// CSRF cho moi thao tac session (xoa folder/file...).
 #[derive(Debug, Clone, Default)]
 pub struct BearerSkipsForgery {

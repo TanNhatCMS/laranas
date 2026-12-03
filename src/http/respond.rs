@@ -2,8 +2,11 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 /// Envelope JSON goc: `{success, message?, data?}`. Loi validation -> 400,
-/// khong tim thay -> 404, khong quyen -> 403, chua dang nhap -> 401 (do
-/// middleware `Authenticate` tra truoc khi vao handler).
+/// khong tim thay -> 404, khong quyen -> 403, chua dang nhap -> 401.
+/// 401 o tang guard cung la envelope `{success:false, message:...}`
+/// (renderer `AuthFailure` o `src/app.rs`, vong 401-envelope), khong
+/// con la body mac dinh `{"message": "Unauthenticated."}` cua framework
+/// tren `/api/v1/*`; 401 do handler tu tra thi qua `fail` o day nhu cu.
 ///
 /// Tat ca helper tra `Response` (khong phai `Json`) de `.with_status()`
 /// dung duoc: `Json::with_status` tra `Response`, khong tra lai `Json`.

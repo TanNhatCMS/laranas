@@ -50,6 +50,18 @@ cargo run
 # Mở http://localhost:8000
 ```
 
+### Seed database (`laranas:db-seed`)
+
+`laranas:seed-admin` (trên) chỉ seed base: role `admin` + user admin + folder gốc `Home` (id=1). Lệnh đầy đủ `laranas:db-seed` làm đúng việc đó, và với flag `--demo` (chỉ dùng cho dev) thì seed thêm 10 folder con `Demo 1`…`Demo 10` (id 2..11) + 3 user demo `user1`/`user2`/`user3` (lần lượt có role `Folder.2.admin` / `Folder.3.editor` / `Folder.4.viewer`):
+
+```bash
+SEED_ADMIN_PASSWORD=<mat-khau-manh> cargo run -- laranas:db-seed
+SEED_ADMIN_PASSWORD=<mat-khau-manh> SEED_DEMO_PASSWORD=<mat-khau-manh> cargo run -- laranas:db-seed --demo
+```
+
+- `SEED_ADMIN_PASSWORD` bắt buộc; `SEED_DEMO_PASSWORD` bắt buộc khi có `--demo`, không có mật khẩu mặc định. Thiếu thì lệnh dừng trước khi ghi database.
+- Chạy lại không đổi số lượng và **không đổi mật khẩu user đã tồn tại** (kể cả admin lẫn user demo); user demo chỉ tồn tại khi chạy với `--demo`.
+
 ### JWT_SECRET (bắt buộc)
 
 App dùng JWT HS256 cho API. `JWT_SECRET` phải có ít nhất 32 ký tự, sinh bằng:
@@ -77,13 +89,13 @@ cargo run
 
 ## API
 
-Mọi route API nằm trong nhóm `web` (session + CSRF), tiền tố `/api` — xem `src/routes/web.rs` và `src/routes/api.rs`. Response theo envelope của bản gốc:
+Mọi route API nằm trong nhóm `web` (session + CSRF), tiền tố `/api/v1` — xem `src/routes/web.rs` và `src/routes/api.rs`. Response theo envelope của bản gốc:
 
 ```json
 { "success": true, "data": { "..." : "..." } }
 ```
 
-Lỗi validation trả 400 với `{ "success": false, "message": "..." }`. Route `/api/*` chấp nhận Bearer JWT; không có Bearer thì fallback sang session. `POST /api/auth/refresh` nằm ngoài nhóm guard để token hết hạn vẫn refresh được.
+Lỗi validation trả 400 với `{ "success": false, "message": "..." }`. Route `/api/v1/*` chấp nhận Bearer JWT; không có Bearer thì fallback sang session. `POST /api/v1/auth/refresh` nằm ngoài nhóm guard để token hết hạn vẫn refresh được.
 
 ## Kiểm thử
 
@@ -117,7 +129,7 @@ Chi tiết kế hoạch, thay đổi, kết quả test và phán quyết review 
 
 ## Trạng thái
 
-Laravel Rust vẫn đang beta (0.1.x), nên một số giới hạn của framework còn nguyên: body request khoảng 16 MiB trở lên có thể bị từ chối (413), và một số hành vi mặc định của framework (ví dụ thiếu `Accept: application/json` thì redirect về `/login`) vẫn giữ nguyên.
+Laravel Rust vẫn đang beta (0.1.x), nên một số giới hạn của framework còn nguyên: upload multipart tối đa 100 MiB (mặc định, chỉnh bằng `UPLOAD_MAX_SIZE_MB`; vượt quá sẽ bị từ chối 413). Request tới được guard trên `/api/v1/*` luôn trả 401 JSON dạng envelope `{success:false, message:...}` kể cả khi client không gửi `Accept: application/json` (không còn redirect về `/login`); request không có Bearer, không có token XSRF và không gửi `Sec-Fetch-Site: same-origin` sẽ chạm CSRF trước và trả 419 — dạng HTML nếu thiếu `Accept: application/json`, dạng JSON nếu có.
 
 ## Giấy phép
 

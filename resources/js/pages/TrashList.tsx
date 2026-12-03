@@ -10,7 +10,7 @@ interface TrashListProps {
     onChanged: () => void;
 }
 
-/** Thung rac: POST /api/trash tra folder + file da xoa mem; khoi phuc hoac
+/** Thung rac: POST /api/v1/trash tra folder + file da xoa mem; khoi phuc hoac
  * xoa vinh vien tung muc (giong TrashListComponent goc). */
 export default function TrashList({ onBack, onChanged }: TrashListProps) {
     const [folders, setFolders] = useState<Folder[]>([]);
@@ -22,7 +22,7 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
     async function load() {
         setIsLoading(true);
         try {
-            const res = await apiPost<{ trash: { folders: Folder[]; files: FileItem[] } }>('/api/trash', {});
+            const res = await apiPost<{ trash: { folders: Folder[]; files: FileItem[] } }>('/api/v1/trash', {});
             setFolders(res.data?.trash.folders ?? []);
             setFiles(res.data?.trash.files ?? []);
         } catch (err) {
@@ -38,7 +38,7 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
 
     async function restore(item: Item) {
         try {
-            const path = isFile(item) ? '/api/file/restore' : '/api/folders/restore';
+            const path = isFile(item) ? '/api/v1/file/restore' : '/api/v1/folders/restore';
             const res = await apiPost(path, { id: item.id });
             if (res.success) {
                 setMessage('Đã khôi phục.');
@@ -55,7 +55,7 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
     async function deletePermanently(item: Item) {
         if (!window.confirm(`Xóa vĩnh viễn "${item.name}"? Không thể hoàn tác.`)) return;
         try {
-            const path = isFile(item) ? '/api/file/delete-permanently' : '/api/folders/delete-permanently';
+            const path = isFile(item) ? '/api/v1/file/delete-permanently' : '/api/v1/folders/delete-permanently';
             const res = await apiPost(path, { id: item.id });
             if (res.success) {
                 setMessage('Đã xóa vĩnh viễn.');

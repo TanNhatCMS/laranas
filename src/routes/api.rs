@@ -7,21 +7,24 @@ use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
 
 /// Tat ca API goc deu POST, giu nguyen method + envelope
-/// `{success, message?, data?}` (ke-hoach §5). JWT tro lai (vong JWT):
-/// login/register/refresh tra envelope `respondWithToken`
-/// (`access_token`/`token_type:"bearer"`/`expires_in`); logout blacklist
-/// Bearer (neu co) + xoa session.
+/// `{success, message?, data?}` (ke-hoach §5). JWT 2-token (vong 2-token):
+/// login/register/refresh tra envelope cap token (`access_token` +
+/// `refresh_token` / `token_type:"bearer"` / `expires_in` = 86.400);
+/// logout tu xac thuc + blacklist access `jti` / thu hoi refresh theo
+/// `sid` + xoa session.
 ///
 /// LUU Y DANG KY: cac route nay duoc dang ky trong nhom `web` (co session)
 /// — nhom `api` cua framework la stateless nen session guard khong chay
 /// tren do. File nay chi dinh nghia route; `src/routes/web.rs` goi no
-/// trong `prefix("/api")`.
+/// trong `prefix("/api/v1")`.
 ///
 /// BAO VE: nhom protected dung `Authenticate::via::<JwtAuth>()` (dual
 /// auth session OR Bearer, xem `src/http/guards.rs`). Rieng
-/// `POST /api/auth/refresh` dung NGOAI nhom guard: guard thuong validate
-/// `exp` nen token het han se bi chan 401 truoc khi handler refresh kip
-/// chay — handler tu decode voi `validate_exp = false`.
+/// `POST /api/v1/auth/refresh` va `POST /api/v1/auth/logout` dung NGOAI nhom
+/// guard: guard thuong validate `exp` nen token het han se bi chan 401
+/// truoc khi handler kip chay — handler tu decode voi `validate_exp =
+/// false` (refresh: de doi cap moi; logout: de thu hoi refresh token
+/// cua phien, finding F1 vong JWT).
 ///
 /// CSRF: `login` + `refresh` mien han (client chua co token luc
 /// bootstrap); cac route con lai co Bearer thi wrapper
@@ -47,10 +50,15 @@ pub fn routes(route: &mut Router) {
     route
         .post("/auth/refresh", auth::refresh)
         .without_middleware::<BearerSkipsForgery>();
+    // Logout public-guard (tu xac thuc Bearer/session trong handler) —
+    // ngoai nhom guard: guard validate `exp` nen Bearer het han se bi
+    // chan 401 truoc khi handler kip thu hoi refresh token cua phien
+    // (finding F1 vong JWT). KHONG mien CSRF: session logout van can
+    // XSRF; co Bearer thi wrapper `BearerSkipsForgery` cho qua.
+    route.post("/auth/logout", auth::logout);
 
     route.middleware(Authenticate::via::<JwtAuth>()).group(|route| {
         route.post("/auth/register", auth::register);
-        route.post("/auth/logout", auth::logout);
         route.post("/auth/profile", auth::profile);
         route.post("/auth/my-folder", auth::my_folders);
         route.post("/auth/my-shortcut", auth::my_shortcuts);

@@ -45,7 +45,7 @@ async fn make_file(folder_id: i64, user_id: i64, name: &str) -> laravel::Result<
 
 async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, name: &str) -> i64 {
     let res = app
-        .post("/api/folders/create")
+        .post("/api/v1/folders/create")
         .acting_as(admin)
         .json(json!({ "name": name, "id": parent_id }))
         .await;
@@ -56,7 +56,7 @@ async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, 
 }
 
 async fn add_user_to_folder(app: &Application, admin: &User, user_id: i64, folder_id: i64, role: &str) {
-    app.post("/api/admin/folder/add-user")
+    app.post("/api/v1/admin/folder/add-user")
         .acting_as(admin)
         .json(json!({ "authorization": [{ "user_id": user_id, "role": role, "folder_id": folder_id }] }))
         .await
@@ -70,7 +70,7 @@ async fn admin_search_finds_files_and_folders_by_name(app: Application) -> larav
     let folder_id = create_folder_via_api(&app, &admin, root.id, "Bao cao nam").await;
     let _file = make_file(root.id, admin.id, "bao-cao-tong-ket.png").await?;
     let res = app
-        .post("/api/file/search")
+        .post("/api/v1/file/search")
         .acting_as(&admin)
         .json(json!({ "name": "Bao" }))
         .await;
@@ -100,7 +100,7 @@ async fn non_admin_accent_insensitive_folder_search(app: Application) -> laravel
     add_user_to_folder(&app, &admin, viewer.id, folder_id, "viewer").await;
 
     let res = app
-        .post("/api/file/search")
+        .post("/api/v1/file/search")
         .acting_as(&viewer)
         .json(json!({ "name": "bao cao" }))
         .await;
@@ -122,7 +122,7 @@ async fn search_is_trashed_only_finds_trashed(app: Application) -> laravel::Resu
 
     // Chua xoa: search thuong thay, search trash khong thay.
     let normal = app
-        .post("/api/file/search")
+        .post("/api/v1/file/search")
         .acting_as(&admin)
         .json(json!({ "name": "cu-ky" }))
         .await;
@@ -131,7 +131,7 @@ async fn search_is_trashed_only_finds_trashed(app: Application) -> laravel::Resu
         "file chua xoa phai co trong search thuong"
     );
     let trashed_before = app
-        .post("/api/file/search")
+        .post("/api/v1/file/search")
         .acting_as(&admin)
         .json(json!({ "name": "cu-ky", "is_trashed": true }))
         .await;
@@ -141,13 +141,13 @@ async fn search_is_trashed_only_finds_trashed(app: Application) -> laravel::Resu
     );
 
     // Xoa mem: nguoc lai.
-    app.post("/api/file/delete")
+    app.post("/api/v1/file/delete")
         .acting_as(&admin)
         .json(json!({ "id": file.id }))
         .await
         .assert_ok();
     let normal_after = app
-        .post("/api/file/search")
+        .post("/api/v1/file/search")
         .acting_as(&admin)
         .json(json!({ "name": "cu-ky" }))
         .await;
@@ -156,7 +156,7 @@ async fn search_is_trashed_only_finds_trashed(app: Application) -> laravel::Resu
         Some(0)
     );
     let trashed_after = app
-        .post("/api/file/search")
+        .post("/api/v1/file/search")
         .acting_as(&admin)
         .json(json!({ "name": "cu-ky", "is_trashed": true }))
         .await;
@@ -177,7 +177,11 @@ async fn my_folders_non_admin_only_returns_role_folders(app: Application) -> lar
     let viewer = make_user("chicua", "Nguoi Chi Cua").await?;
     add_user_to_folder(&app, &admin, viewer.id, mine_id, "viewer").await;
 
-    let res = app.post("/api/auth/my-folder").acting_as(&viewer).json(json!({})).await;
+    let res = app
+        .post("/api/v1/auth/my-folder")
+        .acting_as(&viewer)
+        .json(json!({}))
+        .await;
     res.assert_ok();
     let folders = res.json()["data"]["folders"]["data"].clone();
     let ids: Vec<i64> = folders
@@ -197,7 +201,11 @@ async fn my_folders_non_admin_only_returns_role_folders(app: Application) -> lar
     );
 
     // Admin thay tat ca + role 'Super admin'.
-    let admin_res = app.post("/api/auth/my-folder").acting_as(&admin).json(json!({})).await;
+    let admin_res = app
+        .post("/api/v1/auth/my-folder")
+        .acting_as(&admin)
+        .json(json!({}))
+        .await;
     admin_res.assert_ok();
     assert!(
         admin_res.json()["data"]["folders"]["data"]
@@ -220,14 +228,14 @@ async fn trash_non_admin_only_sees_own_folders(app: Application) -> laravel::Res
     let mine_file = make_file(mine_id, admin.id, "trong-phep.png").await?;
     let other_file = make_file(other_id, admin.id, "ngoai-phep.png").await?;
     for file_id in [mine_file.id, other_file.id] {
-        app.post("/api/file/delete")
+        app.post("/api/v1/file/delete")
             .acting_as(&admin)
             .json(json!({ "id": file_id }))
             .await
             .assert_ok();
     }
 
-    let res = app.post("/api/trash").acting_as(&viewer).json(json!({})).await;
+    let res = app.post("/api/v1/trash").acting_as(&viewer).json(json!({})).await;
     res.assert_ok();
     let files = res.json()["data"]["trash"]["files"].clone();
     assert!(

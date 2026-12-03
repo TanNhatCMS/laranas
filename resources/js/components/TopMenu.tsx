@@ -10,7 +10,7 @@ export default function TopMenu() {
     const isAdmin = user?.username === 'admin';
 
     async function logout() {
-        await apiPost('/api/auth/logout').catch(() => undefined);
+        await apiPost('/api/v1/auth/logout').catch(() => undefined);
         router.visit('/login');
     }
 

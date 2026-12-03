@@ -14,7 +14,7 @@ export default function Login() {
         setError('');
         setInProcess(true);
         try {
-            const res = await apiPost('/api/auth/login', { username, password });
+            const res = await apiPost('/api/v1/auth/login', { username, password });
             if (res.success) {
                 router.visit('/');
             } else {

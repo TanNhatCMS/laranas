@@ -4,6 +4,7 @@ mod folder;
 mod folder_shortcut;
 mod jwt_blacklist;
 mod permission;
+mod refresh_token;
 mod role;
 mod user;
 
@@ -16,5 +17,6 @@ pub use folder::{Folder, FolderFactory, Members, PERMISSIONS, ROLES};
 pub use folder_shortcut::{FolderShortcut, FolderShortcutFactory};
 pub use jwt_blacklist::{JwtBlacklist, JwtBlacklistFactory};
 pub use permission::{Permission, PermissionFactory};
+pub use refresh_token::{RefreshToken, RefreshTokenFactory};
 pub use role::{Role, RoleFactory};
 pub use user::{User, UserFactory};

@@ -4,8 +4,10 @@ mod filesystems;
 mod jwt;
 mod redis;
 pub mod services;
+mod uploads;
 
 // Gate dung o noi can biet Redis co duoc cau hinh khong (vd chon driver
 // cache/queue); giu public de khong chet code khi chua co caller.
 pub use jwt::JwtConfig;
 pub use redis::redis_enabled;
+pub use uploads::UploadConfig;

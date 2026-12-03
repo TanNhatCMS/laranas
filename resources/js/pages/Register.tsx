@@ -21,7 +21,7 @@ export default function Register() {
         setError('');
         setInProcess(true);
         try {
-            const res = await apiPost('/api/auth/register', {
+            const res = await apiPost('/api/v1/auth/register', {
                 name,
                 username,
                 password,

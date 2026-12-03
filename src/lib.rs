@@ -1,6 +1,7 @@
 mod app;
 pub mod config;
-mod console;
+/// `pub` de test goi truc tiep `app::console::seed_common::...` duoc.
+pub mod console;
 pub mod events;
 pub mod http;
 pub mod listeners;

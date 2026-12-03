@@ -9,7 +9,7 @@ use crate::http::{respond, serialize, validate};
 use crate::models::{Folder, FolderShortcut, User};
 use crate::services::messages;
 
-/// POST /api/folders — chi tiet mot folder: parent, files, children,
+/// POST /api/v1/folders — chi tiet mot folder: parent, files, children,
 /// files_count, children_count, members. Quyen `read`.
 pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -114,7 +114,7 @@ async fn folder_detail_json(folder: &Folder, user: &User) -> laravel::Result<Val
     Ok(value)
 }
 
-/// POST /api/folders/create — tao folder con. Body `{id: parent_id, name,
+/// POST /api/v1/folders/create — tao folder con. Body `{id: parent_id, name,
 /// permission?}`.
 pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -174,7 +174,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     ))
 }
 
-/// POST /api/folders/update — doi ten / doi parent / doi permission (chi
+/// POST /api/v1/folders/update — doi ten / doi parent / doi permission (chi
 /// admin duoc doi permission, kem `updateChildrenPermission` de quy).
 pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -231,7 +231,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     ))
 }
 
-/// POST /api/folders/delete — 2 tang: chua xoa mem -> soft-delete +
+/// POST /api/v1/folders/delete — 2 tang: chua xoa mem -> soft-delete +
 /// `deleteChildren`; da xoa mem -> xoa file storage + forceDelete.
 pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -261,7 +261,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     ))
 }
 
-/// POST /api/folders/restore — khoi phuc folder + con (de quy). Quyen
+/// POST /api/v1/folders/restore — khoi phuc folder + con (de quy). Quyen
 /// `delete` (nhu goc).
 pub async fn restore(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -283,7 +283,7 @@ pub async fn restore(Authenticated(user): Authenticated<User>, request: Request)
     ))
 }
 
-/// POST /api/folders/delete-permanently — xoa file storage + forceDelete.
+/// POST /api/v1/folders/delete-permanently — xoa file storage + forceDelete.
 pub async fn delete_permanently(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = required_id(&body) else {
@@ -303,7 +303,7 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     ))
 }
 
-/// POST /api/folders/file-search — tim file trong folder theo `name`/`path`.
+/// POST /api/v1/folders/file-search — tim file trong folder theo `name`/`path`.
 pub async fn search_file(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = required_id(&body) else {
@@ -334,7 +334,7 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
     Ok(respond::ok(json!({ "files": files_json })))
 }
 
-/// POST /api/folders/set-shortcut — them/xoa folder khoi shortcut.
+/// POST /api/v1/folders/set-shortcut — them/xoa folder khoi shortcut.
 pub async fn set_shortcut(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(folder_id) = validate::as_i64(&body, "folder_id") else {

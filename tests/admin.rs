@@ -33,7 +33,7 @@ async fn make_root() -> laravel::Result<Folder> {
 
 async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, name: &str) -> i64 {
     let res = app
-        .post("/api/folders/create")
+        .post("/api/v1/folders/create")
         .acting_as(admin)
         .json(json!({ "name": name, "id": parent_id }))
         .await;
@@ -44,7 +44,7 @@ async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, 
 }
 
 async fn add_user_to_folder(app: &Application, admin: &User, user_id: i64, folder_id: i64, role: &str) {
-    app.post("/api/admin/folder/add-user")
+    app.post("/api/v1/admin/folder/add-user")
         .acting_as(admin)
         .json(json!({ "authorization": [{ "user_id": user_id, "role": role, "folder_id": folder_id }] }))
         .await
@@ -60,19 +60,19 @@ async fn register_validation_duplicate_username_returns_400(app: Application) ->
         "password": "password",
         "password_confirmation": "password",
     });
-    app.post("/api/auth/register")
+    app.post("/api/v1/auth/register")
         .acting_as(&admin)
         .json(body.clone())
         .await
         .assert_created();
-    app.post("/api/auth/register")
+    app.post("/api/v1/auth/register")
         .acting_as(&admin)
         .json(body)
         .await
         .assert_bad_request()
         .assert_json(json!({ "success": false }));
     // Ten khong hop le (chua so) -> 400.
-    app.post("/api/auth/register")
+    app.post("/api/v1/auth/register")
         .acting_as(&admin)
         .json(json!({
             "name": "Ten123",
@@ -92,7 +92,7 @@ async fn refresh_route_exists_and_requires_bearer(app: Application) -> laravel::
     // `refresh_route_does_not_exist` assert 404): khong co Bearer -> 401
     // chu khong phai 404. Bo test JWT day du nam o `tests/jwt.rs`
     // (Tester viet theo ke-hoach-jwt §7).
-    app.post("/api/auth/refresh")
+    app.post("/api/v1/auth/refresh")
         .acting_as(&admin)
         .json(json!({}))
         .await
@@ -106,7 +106,11 @@ async fn admin_can_list_users_paginated_and_all(app: Application) -> laravel::Re
     for i in 0..12 {
         make_user(&format!("user{i:02}"), &format!("Nguoi Dung {i}")).await?;
     }
-    let page = app.post("/api/admin/list-user").acting_as(&admin).json(json!({})).await;
+    let page = app
+        .post("/api/v1/admin/list-user")
+        .acting_as(&admin)
+        .json(json!({}))
+        .await;
     page.assert_ok();
     assert_eq!(page.json()["data"]["users"]["total"].as_u64(), Some(13));
     assert_eq!(
@@ -115,7 +119,7 @@ async fn admin_can_list_users_paginated_and_all(app: Application) -> laravel::Re
         "mac dinh paginate 10/trang"
     );
     let all = app
-        .post("/api/admin/list-user")
+        .post("/api/v1/admin/list-user")
         .acting_as(&admin)
         .json(json!({ "get_all": true }))
         .await;
@@ -127,12 +131,12 @@ async fn admin_can_list_users_paginated_and_all(app: Application) -> laravel::Re
 #[laravel::test]
 async fn non_admin_cannot_access_admin_routes(app: Application) -> laravel::Result<()> {
     let user = make_user("thuong", "Nguoi Thuong").await?;
-    app.post("/api/admin/list-user")
+    app.post("/api/v1/admin/list-user")
         .acting_as(&user)
         .json(json!({}))
         .await
         .assert_forbidden();
-    app.post("/api/admin/folder/home")
+    app.post("/api/v1/admin/folder/home")
         .acting_as(&user)
         .json(json!({}))
         .await
@@ -145,12 +149,12 @@ async fn edit_user_duplicate_username_returns_400(app: Application) -> laravel::
     let admin = make_admin().await?;
     let user_a = make_user("nguoia", "Nguoi A").await?;
     let user_b = make_user("nguoib", "Nguoi B").await?;
-    app.post("/api/admin/edit-user")
+    app.post("/api/v1/admin/edit-user")
         .acting_as(&admin)
         .json(json!({ "id": user_b.id, "name": "Nguoi B", "username": "nguoia" }))
         .await
         .assert_bad_request();
-    app.post("/api/admin/edit-user")
+    app.post("/api/v1/admin/edit-user")
         .acting_as(&admin)
         .json(json!({ "id": user_a.id, "name": "Nguoi A Moi", "username": "nguoia" }))
         .await
@@ -163,12 +167,12 @@ async fn edit_user_duplicate_username_returns_400(app: Application) -> laravel::
 async fn delete_admin_returns_400_and_delete_regular_user_ok(app: Application) -> laravel::Result<()> {
     let admin = make_admin().await?;
     let user = make_user("xoa-duoc", "Nguoi Xoa Duoc").await?;
-    app.post("/api/admin/delete-user")
+    app.post("/api/v1/admin/delete-user")
         .acting_as(&admin)
         .json(json!({ "id": admin.id }))
         .await
         .assert_bad_request();
-    app.post("/api/admin/delete-user")
+    app.post("/api/v1/admin/delete-user")
         .acting_as(&admin)
         .json(json!({ "id": user.id }))
         .await
@@ -192,34 +196,34 @@ async fn viewer_can_read_but_not_update_and_editor_cannot_delete(app: Applicatio
     add_user_to_folder(&app, &admin, editor.id, folder_id, "editor").await;
 
     // Viewer doc duoc, doi ten thi 403.
-    app.post("/api/folders")
+    app.post("/api/v1/folders")
         .acting_as(&viewer)
         .json(json!({ "id": folder_id }))
         .await
         .assert_ok();
-    app.post("/api/folders/update")
+    app.post("/api/v1/folders/update")
         .acting_as(&viewer)
         .json(json!({ "id": folder_id, "name": "Doi ten" }))
         .await
         .assert_forbidden();
     // Editor doi ten duoc, xoa thi 403.
-    app.post("/api/folders/update")
+    app.post("/api/v1/folders/update")
         .acting_as(&editor)
         .json(json!({ "id": folder_id, "name": "Da sua ten" }))
         .await
         .assert_ok();
-    app.post("/api/folders/delete")
+    app.post("/api/v1/folders/delete")
         .acting_as(&editor)
         .json(json!({ "id": folder_id }))
         .await
         .assert_forbidden();
     // Go viewer khoi folder -> het quyen doc.
-    app.post("/api/admin/folder/remove-user")
+    app.post("/api/v1/admin/folder/remove-user")
         .acting_as(&admin)
         .json(json!({ "authorization": [{ "user_id": viewer.id, "role": "viewer", "folder_id": folder_id }] }))
         .await
         .assert_ok();
-    app.post("/api/folders")
+    app.post("/api/v1/folders")
         .acting_as(&viewer)
         .json(json!({ "id": folder_id }))
         .await
@@ -236,7 +240,7 @@ async fn folder_role_is_assigned_recursively_to_children(app: Application) -> la
     let viewer = make_user("xemcon", "Nguoi Xem Con").await?;
     add_user_to_folder(&app, &admin, viewer.id, parent_id, "viewer").await;
     // Role de quy xuong con: viewer doc duoc ca folder con.
-    app.post("/api/folders")
+    app.post("/api/v1/folders")
         .acting_as(&viewer)
         .json(json!({ "id": child_id }))
         .await
@@ -253,7 +257,7 @@ async fn list_user_in_folder_returns_members(app: Application) -> laravel::Resul
     add_user_to_folder(&app, &admin, viewer.id, folder_id, "viewer").await;
 
     let res = app
-        .post("/api/admin/folder/list-user")
+        .post("/api/v1/admin/folder/list-user")
         .acting_as(&admin)
         .json(json!({ "folder_id": folder_id }))
         .await;
@@ -266,7 +270,7 @@ async fn list_user_in_folder_returns_members(app: Application) -> laravel::Resul
     );
     // Folder khong ton tai -> success:false (200 nhu goc).
     let missing = app
-        .post("/api/admin/folder/list-user")
+        .post("/api/v1/admin/folder/list-user")
         .acting_as(&admin)
         .json(json!({ "folder_id": 999_999 }))
         .await;
@@ -297,7 +301,7 @@ async fn folders_home_returns_tree_with_childrens(app: Application) -> laravel::
     let child_id = create_folder_via_api(&app, &admin, root.id, "Cap mot").await;
     let _grandchild_id = create_folder_via_api(&app, &admin, child_id, "Cap hai").await;
     let res = app
-        .post("/api/admin/folder/home")
+        .post("/api/v1/admin/folder/home")
         .acting_as(&admin)
         .json(json!({}))
         .await;
@@ -321,7 +325,7 @@ async fn list_folders_of_user_for_non_admin_and_admin(app: Application) -> larav
     add_user_to_folder(&app, &admin, viewer.id, folder_id, "viewer").await;
 
     let res = app
-        .post("/api/admin/list-folder-of-user")
+        .post("/api/v1/admin/list-folder-of-user")
         .acting_as(&admin)
         .json(json!({ "user_id": viewer.id }))
         .await;
@@ -338,7 +342,7 @@ async fn list_folders_of_user_for_non_admin_and_admin(app: Application) -> larav
 
     // Target la admin -> chi message, khong co data.
     let admin_res = app
-        .post("/api/admin/list-folder-of-user")
+        .post("/api/v1/admin/list-folder-of-user")
         .acting_as(&admin)
         .json(json!({ "user_id": admin.id }))
         .await;

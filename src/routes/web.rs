@@ -2,11 +2,15 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
 use crate::http::handlers::{files, pages};
+use crate::http::middleware::ForceJsonAccept;
 use crate::routes::api;
 
 pub fn routes(route: &mut Router) {
     // API dang ky trong nhom `web` (co session) — xem ghi chu o api.rs.
-    route.prefix("/api").group(|route| {
+    // `ForceJsonAccept` gan o nhom ngoai de chay TRUOC `Authenticate::via`
+    // (nhom trong, api.rs): thieu `Accept` JSON thi 401 van render JSON
+    // thay vi redirect 302 ve `/login` (ke-hoach-body-accept §3).
+    route.prefix("/api/v1").middleware(ForceJsonAccept).group(|route| {
         api::routes(route);
     });
 
@@ -21,8 +25,8 @@ pub fn routes(route: &mut Router) {
     route.get("/user-manager", pages::user_manager).middleware(Authenticate);
     route.get("/", pages::home).middleware(Authenticate);
 
-    // Catch-all nhu Angular `/**` -> ve `/`, nhung rieng /api/* tra 404
-    // JSON de client khong nhan nham redirect.
+    // Catch-all nhu Angular `/**` -> ve `/`, nhung rieng /api/* (ca tien to
+    // cu da chet lan /api/v1/*) tra 404 JSON de client khong nhan nham redirect.
     route.fallback(async |request: Request| {
         if request.path().starts_with("/api/") {
             Err(laravel::abort(404))

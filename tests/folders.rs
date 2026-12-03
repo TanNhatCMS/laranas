@@ -28,7 +28,7 @@ async fn admin_can_create_and_read_a_folder(app: Application) -> laravel::Result
     let admin = make_admin().await?;
     let root = make_root().await?;
     let created = app
-        .post("/api/folders/create")
+        .post("/api/v1/folders/create")
         .acting_as(&admin)
         .json(json!({ "name": "Bao cao", "id": root.id }))
         .await;
@@ -37,7 +37,7 @@ async fn admin_can_create_and_read_a_folder(app: Application) -> laravel::Result
         .as_i64()
         .expect("folder id trong response");
 
-    app.post("/api/folders")
+    app.post("/api/v1/folders")
         .acting_as(&admin)
         .json(json!({ "id": folder_id }))
         .await
@@ -51,12 +51,12 @@ async fn folder_names_must_be_unique_within_a_parent(app: Application) -> larave
     let admin = make_admin().await?;
     let root = make_root().await?;
     let body = json!({ "name": "Trung ten", "id": root.id });
-    app.post("/api/folders/create")
+    app.post("/api/v1/folders/create")
         .acting_as(&admin)
         .json(body.clone())
         .await
         .assert_ok();
-    app.post("/api/folders/create")
+    app.post("/api/v1/folders/create")
         .acting_as(&admin)
         .json(body)
         .await
@@ -76,12 +76,12 @@ async fn folder_soft_delete_restore_and_permanent_delete(app: Application) -> la
     .await?;
 
     // Xoa mem -> vao thung rac.
-    app.post("/api/folders/delete")
+    app.post("/api/v1/folders/delete")
         .acting_as(&admin)
         .json(json!({ "id": folder.id }))
         .await
         .assert_ok();
-    app.post("/api/trash")
+    app.post("/api/v1/trash")
         .acting_as(&admin)
         .json(json!({}))
         .await
@@ -89,29 +89,29 @@ async fn folder_soft_delete_restore_and_permanent_delete(app: Application) -> la
         .assert_json(json!({ "success": true }));
 
     // Khoi phuc -> mo lai duoc.
-    app.post("/api/folders/restore")
+    app.post("/api/v1/folders/restore")
         .acting_as(&admin)
         .json(json!({ "id": folder.id }))
         .await
         .assert_ok();
-    app.post("/api/folders")
+    app.post("/api/v1/folders")
         .acting_as(&admin)
         .json(json!({ "id": folder.id }))
         .await
         .assert_ok();
 
     // Xoa mem lan nua roi xoa vinh vien -> khong mo duoc nua.
-    app.post("/api/folders/delete")
+    app.post("/api/v1/folders/delete")
         .acting_as(&admin)
         .json(json!({ "id": folder.id }))
         .await
         .assert_ok();
-    app.post("/api/folders/delete-permanently")
+    app.post("/api/v1/folders/delete-permanently")
         .acting_as(&admin)
         .json(json!({ "id": folder.id }))
         .await
         .assert_ok();
-    app.post("/api/folders")
+    app.post("/api/v1/folders")
         .acting_as(&admin)
         .json(json!({ "id": folder.id }))
         .await
@@ -123,18 +123,18 @@ async fn folder_soft_delete_restore_and_permanent_delete(app: Application) -> la
 async fn folder_shortcut_can_be_set_and_unset(app: Application) -> laravel::Result<()> {
     let admin = make_admin().await?;
     let root = make_root().await?;
-    app.post("/api/folders/set-shortcut")
+    app.post("/api/v1/folders/set-shortcut")
         .acting_as(&admin)
         .json(json!({ "folder_id": root.id, "shortcut": true }))
         .await
         .assert_ok()
         .assert_json(json!({ "success": true }));
-    app.post("/api/folders/set-shortcut")
+    app.post("/api/v1/folders/set-shortcut")
         .acting_as(&admin)
         .json(json!({ "folder_id": root.id, "shortcut": false }))
         .await
         .assert_ok();
-    app.post("/api/auth/my-shortcut")
+    app.post("/api/v1/auth/my-shortcut")
         .acting_as(&admin)
         .json(json!({}))
         .await
@@ -160,7 +160,7 @@ async fn getfile_returns_a_signed_view_url_for_a_basename(app: Application) -> l
     let _ = file;
     // FE gui basename (strip `files/`), nhu Angular goc.
     let res = app
-        .post("/api/getfile")
+        .post("/api/v1/getfile")
         .acting_as(&admin)
         .json(json!({ "path": "dot.png" }))
         .await;
@@ -175,7 +175,7 @@ async fn getfile_returns_a_signed_view_url_for_a_basename(app: Application) -> l
 
 #[laravel::test]
 async fn guests_cannot_list_folders(app: Application) {
-    app.post("/api/folders")
+    app.post("/api/v1/folders")
         .json(json!({ "id": 1 }))
         .await
         .assert_unauthorized();

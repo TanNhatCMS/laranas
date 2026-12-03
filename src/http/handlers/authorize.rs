@@ -6,7 +6,7 @@ use crate::http::{respond, serialize, validate};
 use crate::models::{Folder, User};
 use crate::services::messages;
 
-/// POST /api/admin/folder/add-user — gan user vao folder (de quy xuong
+/// POST /api/v1/admin/folder/add-user — gan user vao folder (de quy xuong
 /// con). Role hieu luc = cao nhat trong list (admin > editor > viewer).
 /// Loi 1 item -> `{success:false, message}` voi status 200 (nhu goc).
 pub async fn add_user_to_folder(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
@@ -74,7 +74,7 @@ async fn add_one(item: &Value) -> Result<Value, String> {
     }))
 }
 
-/// POST /api/admin/folder/remove-user — go user khoi folder (de quy).
+/// POST /api/v1/admin/folder/remove-user — go user khoi folder (de quy).
 pub async fn remove_user_from_folder(
     Authenticated(_admin): Authenticated<User>,
     request: Request,
@@ -133,7 +133,7 @@ async fn remove_one(item: &Value) -> Result<Value, String> {
     }))
 }
 
-/// POST /api/admin/folder/list-user — tra truc tiep `data = members()` =
+/// POST /api/v1/admin/folder/list-user — tra truc tiep `data = members()` =
 /// `{admin, editors, viewers}`. Folder khong thay -> `{success:false,
 /// message: "Folder not found."}` (200, nhu goc).
 pub async fn list_user_in_folder(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
@@ -148,7 +148,7 @@ pub async fn list_user_in_folder(Authenticated(_admin): Authenticated<User>, req
     Ok(respond::ok(serialize::members_json(&members)))
 }
 
-/// POST /api/admin/folder/home — cay folder de quy tu parent_id=1, moi node
+/// POST /api/v1/admin/folder/home — cay folder de quy tu parent_id=1, moi node
 /// co `childrens` (giu nguyen ten field goc, sai chinh ta).
 pub async fn folders_home(Authenticated(admin): Authenticated<User>, _request: Request) -> respond::ApiResult {
     let all = Folder::query()
@@ -185,7 +185,7 @@ fn home_node<'a>(
     })
 }
 
-/// POST /api/admin/list-folder-of-user — folder cua mot user, sort theo
+/// POST /api/v1/admin/list-folder-of-user — folder cua mot user, sort theo
 /// `model_role_created_at` roi theo chuoi role (giong `usort` goc).
 pub async fn list_folders_of_user(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;

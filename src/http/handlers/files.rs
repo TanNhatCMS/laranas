@@ -13,7 +13,7 @@ use crate::http::{respond, serialize, validate};
 use crate::models::{File, FileShortcut, Folder, User};
 use crate::services::{messages, storage as storage_service};
 
-/// Body cua `POST /api/file/upload` (multipart `files[]` hoac JSON link).
+/// Body cua `POST /api/v1/file/upload` (multipart `files[]` hoac JSON link).
 /// FE Angular gui `folder_id`, `type`, `path` (`'_'` khi upload file),
 /// `name`, `files[]`. `#[laravel::input]` (khong `fills`) de
 /// `request.parse()` doc duoc ca multipart lan JSON (requests.md:521:
@@ -31,7 +31,7 @@ pub struct UploadInput {
     files: Vec<UploadedFile>,
 }
 
-/// POST /api/file — chi tiet mot file (khong co object `user`, co
+/// POST /api/v1/file — chi tiet mot file (khong co object `user`, co
 /// `upload_by`). Quyen `read` tren folder cua file.
 pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -51,7 +51,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
     })))
 }
 
-/// POST /api/file/upload — upload nhieu file hoac tao link.
+/// POST /api/v1/file/upload — upload nhieu file hoac tao link.
 /// Tra `{message, data:{files}}` — KHONG co `success:true` (nhu goc).
 ///
 /// LECH framework: `request.parse()` chi doc non-file input nen field
@@ -191,7 +191,7 @@ fn guess_mime(upload: &UploadedFile) -> String {
     }
 }
 
-/// POST /api/file/update — doi ten / doi folder / doi path (link).
+/// POST /api/v1/file/update — doi ten / doi folder / doi path (link).
 pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = required_id(&body) else {
@@ -266,7 +266,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     ))
 }
 
-/// POST /api/file/delete — 2 tang: chua xoa mem -> soft-delete; da xoa mem
+/// POST /api/v1/file/delete — 2 tang: chua xoa mem -> soft-delete; da xoa mem
 /// -> forceDelete + xoa object storage.
 pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -301,7 +301,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     ))
 }
 
-/// POST /api/file/restore — khoi phuc file. Quyen `delete` (nhu goc).
+/// POST /api/v1/file/restore — khoi phuc file. Quyen `delete` (nhu goc).
 pub async fn restore(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = required_id(&body) else {
@@ -329,7 +329,7 @@ pub async fn restore(Authenticated(user): Authenticated<User>, request: Request)
     ))
 }
 
-/// POST /api/file/delete-permanently — forceDelete + xoa object storage.
+/// POST /api/v1/file/delete-permanently — forceDelete + xoa object storage.
 pub async fn delete_permanently(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = required_id(&body) else {
@@ -355,7 +355,7 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     Ok(respond::message_with_data("File deleted!", json!({ "file": value })))
 }
 
-/// POST /api/getfile — URL ky tam thoi (mac dinh 3 phut) de xem/tai file.
+/// POST /api/v1/getfile — URL ky tam thoi (mac dinh 3 phut) de xem/tai file.
 /// Khong thay file -> 200 `{success:false}` (giu nhu goc).
 pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -431,7 +431,7 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
     Ok(streamed.into_response())
 }
 
-/// POST /api/file/set-shortcut — them/xoa file khoi shortcut.
+/// POST /api/v1/file/set-shortcut — them/xoa file khoi shortcut.
 pub async fn set_shortcut(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(file_id) = validate::as_i64(&body, "file_id") else {

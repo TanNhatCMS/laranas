@@ -21,7 +21,7 @@ async fn make_admin() -> laravel::Result<User> {
 #[laravel::test]
 async fn login_succeeds_with_correct_credentials(app: Application) -> laravel::Result<()> {
     let user = make_user("alice").await?;
-    app.post("/api/auth/login")
+    app.post("/api/v1/auth/login")
         .json(json!({ "username": "alice", "password": "password" }))
         .await
         .assert_ok()
@@ -33,7 +33,7 @@ async fn login_succeeds_with_correct_credentials(app: Application) -> laravel::R
 #[laravel::test]
 async fn login_fails_with_wrong_password(app: Application) -> laravel::Result<()> {
     make_user("bob").await?;
-    app.post("/api/auth/login")
+    app.post("/api/v1/auth/login")
         .json(json!({ "username": "bob", "password": "wrong-password" }))
         .await
         .assert_unauthorized()
@@ -43,16 +43,19 @@ async fn login_fails_with_wrong_password(app: Application) -> laravel::Result<()
 
 #[laravel::test]
 async fn guests_cannot_read_profile(app: Application) {
-    app.post("/api/auth/profile")
-        .json(json!({}))
-        .await
-        .assert_unauthorized();
+    let res = app.post("/api/v1/auth/profile").json(json!({})).await;
+    res.assert_unauthorized();
+    assert_eq!(
+        res.json(),
+        json!({ "success": false, "message": "Thông tin đăng nhập không đúng." }),
+        "guest qua route profile phai tra envelope credentials() (case G1)"
+    );
 }
 
 #[laravel::test]
 async fn admin_can_register_a_user(app: Application) -> laravel::Result<()> {
     let admin = make_admin().await?;
-    app.post("/api/auth/register")
+    app.post("/api/v1/auth/register")
         .acting_as(&admin)
         .json(json!({
             "name": "Carol",
@@ -69,7 +72,7 @@ async fn admin_can_register_a_user(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn non_admin_cannot_register_a_user(app: Application) -> laravel::Result<()> {
     let user = make_user("dave").await?;
-    app.post("/api/auth/register")
+    app.post("/api/v1/auth/register")
         .acting_as(&user)
         .json(json!({
             "name": "Eve",
@@ -85,7 +88,7 @@ async fn non_admin_cannot_register_a_user(app: Application) -> laravel::Result<(
 #[laravel::test]
 async fn logout_clears_the_session(app: Application) -> laravel::Result<()> {
     let user = make_user("frank").await?;
-    app.post("/api/auth/logout")
+    app.post("/api/v1/auth/logout")
         .acting_as(&user)
         .json(json!({}))
         .await

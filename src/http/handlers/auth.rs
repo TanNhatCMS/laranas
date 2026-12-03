@@ -11,7 +11,7 @@ use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, User};
 use crate::services::{accents, jwt, messages};
 
-/// POST /api/auth/register — chi admin. Tra 201 envelope
+/// POST /api/v1/auth/register — chi admin. Tra 201 envelope
 /// `respondWithToken` (co `access_token`/`token_type`/`expires_in`).
 pub async fn register(
     Authenticated(admin): Authenticated<User>,
@@ -61,14 +61,17 @@ pub async fn register(
     })
     .await?;
 
-    let token = match jwt::issue_token(&jwt_config, &user, None) {
-        Ok(token) => token,
+    let (access, refresh, sid) = match jwt::issue_pair(&jwt_config, &user) {
+        Ok(pair) => pair,
         Err(_) => return Ok(respond::fail(500, "Không tạo được mã token.")),
     };
-    Ok(jwt::respond_with_token(&user, token, &jwt_config, 201))
+    if store_issued_refresh(&jwt_config, &user, &refresh, &sid).await.is_err() {
+        return Ok(respond::fail(500, "Không tạo được mã token."));
+    }
+    Ok(jwt::respond_with_token_pair(&user, access, refresh, &jwt_config, 201))
 }
 
-/// POST /api/auth/login — public. Sai credentials -> 401. Dung -> tao
+/// POST /api/v1/auth/login — public. Sai credentials -> 401. Dung -> tao
 /// session (cookie) + tra 200 envelope `respondWithToken` (co
 /// `access_token`/`token_type`/`expires_in`).
 pub async fn login(auth: Auth<User>, jwt_config: Section<JwtConfig>, request: Request) -> respond::ApiResult {
@@ -84,44 +87,104 @@ pub async fn login(auth: Auth<User>, jwt_config: Section<JwtConfig>, request: Re
     };
     auth.login(&user).await?;
 
-    let token = match jwt::issue_token(&jwt_config, &user, None) {
-        Ok(token) => token,
+    let (access, refresh, sid) = match jwt::issue_pair(&jwt_config, &user) {
+        Ok(pair) => pair,
         Err(_) => return Ok(respond::fail(500, "Không tạo được mã token.")),
     };
-    Ok(jwt::respond_with_token(&user, token, &jwt_config, 200))
-}
-
-/// POST /api/auth/logout — blacklist Bearer (neu co) + xoa session +
-/// regenerate CSRF (framework). Tra `{message}` nhu cu (khong envelope
-/// `success`).
-///
-/// Co Bearer nhung decode loi (sai chu ky / thieu claim...) -> van tiep
-/// tuc xoa session, khong 401 — muc dich la thu hoi toi da. Chi blacklist
-/// khi decode duoc (khong validate `exp` de thu hoi duoc ca token da het
-/// han). Loi ghi blacklist (DB) cung khong chan xoa session.
-pub async fn logout(auth: Auth<User>, jwt_config: Section<JwtConfig>, request: Request) -> respond::ApiResult {
-    if let Some(token) = request.bearer_token()
-        && let Some(claims) = jwt::decode_token(&jwt_config, token, false)
-        && let Some(user_id) = jwt::subject_user_id(&claims)
-    {
-        let _ = jwt::blacklist_jti(&claims.jti, user_id, jwt::refresh_window_end(&jwt_config, &claims)).await;
+    if store_issued_refresh(&jwt_config, &user, &refresh, &sid).await.is_err() {
+        return Ok(respond::fail(500, "Không tạo được mã token."));
     }
-    auth.logout().await?;
-    Ok(respond::message_only("Đăng xuất thành công"))
+    Ok(jwt::respond_with_token_pair(&user, access, refresh, &jwt_config, 200))
 }
 
-/// POST /api/auth/refresh — cap token moi tu chinh access token hien tai
-/// (khong co refresh token rieng, dung jwt-auth goc). Route dung NGOAI
-/// nhom guard (`src/routes/api.rs`): guard thuong validate `exp` nen
-/// token het han se bi chan 401 truoc khi handler chay.
+/// Luu row refresh token vua cap. Decode lai refresh token vua ky de lay
+/// `jti` + `exp` (`jti` chi sinh trong luc ky nen khong lay duoc tu
+/// `issue_pair`). Loi -> `Err` (500 o caller): khong tra cap token khi
+/// row chua luu — neu khong client cam refresh token ma server khong
+/// biet den no, refresh sau do se 401 vo ly.
+async fn store_issued_refresh(config: &JwtConfig, user: &User, refresh: &str, sid: &str) -> laravel::Result<()> {
+    let Some(claims) = jwt::decode_token(config, refresh, true) else {
+        return Err(laravel::Error::msg("Không tạo được mã token."));
+    };
+    jwt::store_refresh_token(&jwt::sha256_hex(&claims.jti), user.id, sid, claims.exp).await
+}
+
+/// POST /api/v1/auth/logout — nam NGOAI nhom guard (`src/routes/api.rs`):
+/// guard validate `exp` nen Bearer het han se bi chan 401 truoc khi
+/// handler chay — ma access token chi song 1 ngay nen "logout bang access
+/// token da het han" gap thuong xuyen, va refresh token cua phien do se
+/// khong bi thu hoi (finding F1 vong JWT). Handler tu xac thuc.
 ///
-/// 1. Khong co Bearer -> 401. 2. Decode voi `validate_exp = false`
-///    (token CO THE da het `exp`) — van verify chu ky + `iss` + du 6 claim.
-/// 3. `jti` cu da blacklist -> 401 (chong replay). 4. Qua cua so
-///    `iat + JWT_REFRESH_TTL` -> 401 + `token_expired()`. 5. Blacklist token
-///    cu. 6. Cap token moi GIU NGUYEN `sub` + `iat` goc (cua so 14 ngay
-///    khong truot), `exp = now + JWT_TTL`, `nbf = now`, `jti` moi. 7. User
-///    khong con ton tai -> 401. Tra 200 envelope `respondWithToken`.
+/// Co Bearer: decode voi `validate_exp = false` (thu hoi duoc ca token
+/// da het han). Decode loi / `sub` khong parse duoc / `typ` la ->
+/// 401 envelope `credentials()`, KHONG xoa session (fail-closed, dung
+/// quy tac "Bearer sai -> khong fallback session" cua guard).
+/// - `typ == "access"`: blacklist `jti` access (`expires_at = exp`) +
+///   thu hoi refresh token theo `sid` (neu `sid` rong: thu hoi toan bo
+///   refresh token cua user, phong thu).
+/// - `typ == "refresh"`: thu hoi truc tiep row co `jti_hash` do (client
+///   chi con giu refresh token van logout duoc). Access token cua phien
+///   do khong bi blacklist trong truong hop nay — no con song toi da
+///   toi `exp` (1 ngay); xem ke-hoach-2token §9.4.
+///
+/// Sau do luon xoa session (neu co) + tra `{message}` nhu cu.
+///
+/// Khong Bearer: duong session nhu cu — co user session -> xoa session
+/// -> 200; guest -> 401.
+pub async fn logout(auth: Auth<User>, jwt_config: Section<JwtConfig>, request: Request) -> respond::ApiResult {
+    if let Some(token) = request.bearer_token() {
+        let Some(claims) = jwt::decode_token(&jwt_config, token, false) else {
+            return Ok(respond::fail(401, messages::credentials()));
+        };
+        let Some(user_id) = jwt::subject_user_id(&claims) else {
+            return Ok(respond::fail(401, messages::credentials()));
+        };
+        match claims.typ.as_str() {
+            jwt::TOKEN_TYPE_ACCESS => {
+                let _ = jwt::blacklist_jti(&claims.jti, user_id, claims.exp).await;
+                if claims.sid.is_empty() {
+                    let _ = jwt::revoke_all_user_refresh_tokens(user_id).await;
+                } else {
+                    let _ = jwt::revoke_refresh_family(&claims.sid, user_id).await;
+                }
+            }
+            jwt::TOKEN_TYPE_REFRESH => {
+                let _ = jwt::revoke_refresh_token(&jwt::sha256_hex(&claims.jti)).await;
+            }
+            _ => return Ok(respond::fail(401, messages::credentials())),
+        }
+        auth.logout().await?;
+        return Ok(respond::message_only("Đăng xuất thành công"));
+    }
+    match request.user::<User>().await? {
+        Some(_) => {
+            auth.logout().await?;
+            Ok(respond::message_only("Đăng xuất thành công"))
+        }
+        None => Ok(respond::fail(401, messages::credentials())),
+    }
+}
+
+/// POST /api/v1/auth/refresh — chi nhan refresh token, xoay vong cap cap
+/// moi. Route dung NGOAI nhom guard (`src/routes/api.rs`): guard validate
+/// `exp` nen token het han se bi chan 401 truoc khi handler chay.
+///
+/// Thu tu kiem tra la contract (ke-hoach-2token §3.3) — sai thu tu la
+/// sai message 401:
+/// 1. Khong co Bearer -> 401 `credentials()`. 2. Decode voi
+///    `validate_exp = false` (de phan biet "het han" voi "sai chu ky" o
+///    buoc 4; van verify chu ky + `iss` + du claim) — decode fail ->
+///    401 `credentials()`. 3. `typ != "refresh"` -> 401 `credentials()`
+///    (diem chan "refresh bang access token"). 4. `exp <= now` -> 401
+///    `token_expired()`. 5. Tra bang `refresh_tokens` theo `jti_hash`:
+///    khong co row -> 401 `credentials()`. 6. Row da thu hoi -> phat
+///    hien tai su dung: thu hoi toan bo family `sid` roi 401
+///    `credentials()`. 7. Row `expires_at <= now` -> 401
+///    `token_expired()` (moc tuyet doi da qua). 8. User (`sub`) khong
+///    con ton tai -> 401 `credentials()`. 9. Thu hoi row cu, cap cap moi
+///    bang `issue_rotated_pair` (cung `sid`, refresh moi GIU NGUYEN
+///    `expires_at` tuyet doi cua row cu), insert row moi. 10. Tra 200
+///    envelope `respond_with_token_pair`.
 pub async fn refresh(jwt_config: Section<JwtConfig>, request: Request) -> respond::ApiResult {
     let Some(token) = request.bearer_token() else {
         return Ok(respond::fail(401, messages::credentials()));
@@ -129,10 +192,24 @@ pub async fn refresh(jwt_config: Section<JwtConfig>, request: Request) -> respon
     let Some(claims) = jwt::decode_token(&jwt_config, token, false) else {
         return Ok(respond::fail(401, messages::credentials()));
     };
-    if jwt::is_blacklisted(&claims.jti).await? {
+    if claims.typ != jwt::TOKEN_TYPE_REFRESH {
         return Ok(respond::fail(401, messages::credentials()));
     }
-    if jwt::now_epoch() >= jwt::refresh_window_end(&jwt_config, &claims) {
+    let now = jwt::now_epoch();
+    if claims.exp <= now {
+        return Ok(respond::fail(401, messages::token_expired()));
+    }
+    let jti_hash = jwt::sha256_hex(&claims.jti);
+    let Some(row) = jwt::find_refresh_token_by_jti_hash(&jti_hash).await? else {
+        return Ok(respond::fail(401, messages::credentials()));
+    };
+    if row.revoked_at.is_some() {
+        if let Some(user_id) = jwt::subject_user_id(&claims) {
+            jwt::revoke_refresh_family(&claims.sid, user_id).await?;
+        }
+        return Ok(respond::fail(401, messages::credentials()));
+    }
+    if row.expires_at.as_second() <= now as i64 {
         return Ok(respond::fail(401, messages::token_expired()));
     }
     let Some(user_id) = jwt::subject_user_id(&claims) else {
@@ -141,21 +218,28 @@ pub async fn refresh(jwt_config: Section<JwtConfig>, request: Request) -> respon
     let Some(user) = User::find(user_id).await? else {
         return Ok(respond::fail(401, messages::credentials()));
     };
-    jwt::blacklist_jti(&claims.jti, user_id, jwt::refresh_window_end(&jwt_config, &claims)).await?;
-    let token = match jwt::issue_token(&jwt_config, &user, Some(claims.iat)) {
-        Ok(token) => token,
+    jwt::revoke_refresh_token(&jti_hash).await?;
+    let absolute_expiry = row.expires_at.as_second() as u64;
+    let (access, refresh) = match jwt::issue_rotated_pair(&jwt_config, &user, &claims.sid, absolute_expiry) {
+        Ok(pair) => pair,
         Err(_) => return Ok(respond::fail(500, "Không tạo được mã token.")),
     };
-    Ok(jwt::respond_with_token(&user, token, &jwt_config, 200))
+    if store_issued_refresh(&jwt_config, &user, &refresh, &claims.sid)
+        .await
+        .is_err()
+    {
+        return Ok(respond::fail(500, "Không tạo được mã token."));
+    }
+    Ok(jwt::respond_with_token_pair(&user, access, refresh, &jwt_config, 200))
 }
 
-/// POST /api/auth/profile — tra TRUC TIEP object user (khong envelope),
+/// POST /api/v1/auth/profile — tra TRUC TIEP object user (khong envelope),
 /// nhu goc `response()->json(auth()->user())`.
 pub async fn profile(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Value>> {
     Ok(Json(serialize::user_json(&user)))
 }
 
-/// POST /api/auth/my-folder — folder cua user, paginate 10/trang.
+/// POST /api/v1/auth/my-folder — folder cua user, paginate 10/trang.
 pub async fn my_folders(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let _ = request;
     let page = pagination::current_page();
@@ -234,7 +318,7 @@ async fn breadcrumb_for_roles(folder: &Folder, role_folder_ids: &[i64]) -> larav
     Ok(names)
 }
 
-/// POST /api/auth/my-shortcut — folder/file shortcut cua user.
+/// POST /api/v1/auth/my-shortcut — folder/file shortcut cua user.
 /// Luu y goc: `upload_by` cua file shortcut = ten user HIEN TAI (khong
 /// phai nguoi upload that) — giu nguyen hanh vi.
 pub async fn my_shortcuts(Authenticated(user): Authenticated<User>) -> respond::ApiResult {
@@ -283,7 +367,7 @@ pub async fn my_shortcuts(Authenticated(user): Authenticated<User>) -> respond::
     })))
 }
 
-/// POST /api/trash — thung rac. Admin thay tat ca; non-admin chi trong cac
+/// POST /api/v1/trash — thung rac. Admin thay tat ca; non-admin chi trong cac
 /// folder theo role. Folder con khong xuat hien rieng khi parent da trong
 /// trash.
 pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResult {
@@ -357,7 +441,7 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
     })))
 }
 
-/// POST /api/admin/list-user — chi admin. `get_all=1` -> tat ca, khong thi
+/// POST /api/v1/admin/list-user — chi admin. `get_all=1` -> tat ca, khong thi
 /// paginate 10.
 pub async fn list_users(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     if !admin.has_role("admin").await? {
@@ -385,7 +469,7 @@ pub async fn list_users(Authenticated(admin): Authenticated<User>, request: Requ
     ))
 }
 
-/// POST /api/admin/edit-user — chi admin.
+/// POST /api/v1/admin/edit-user — chi admin.
 /// DOI SO VOI GOC: goc `unset($user->username)` khi edit admin (chi lam
 /// response thieu field, khong doi DB); ban nay bo qua field username khi
 /// edit admin va response van du username.
@@ -460,7 +544,7 @@ pub async fn edit_user(Authenticated(admin): Authenticated<User>, request: Reque
     ))
 }
 
-/// POST /api/admin/delete-user — chi admin; khong duoc xoa admin.
+/// POST /api/v1/admin/delete-user — chi admin; khong duoc xoa admin.
 pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     if !admin.has_role("admin").await? {
         return Ok(respond::forbidden(messages::permission_denied()));
@@ -483,7 +567,7 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
     ))
 }
 
-/// POST /api/file/search — tim file + folder theo ten. Admin tim toan cuc;
+/// POST /api/v1/file/search — tim file + folder theo ten. Admin tim toan cuc;
 /// non-admin chi trong folder co quyen `read` (kem so sanh khong dau cho
 /// ten folder). `is_trashed` -> chi tim trong trash.
 pub async fn search_file(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {

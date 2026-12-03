@@ -2445,11 +2445,13 @@ name = "laranas"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "hex",
  "jsonwebtoken",
  "laravel-rust",
  "mimalloc",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "tracing",
