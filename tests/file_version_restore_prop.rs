@@ -21,7 +21,6 @@ use app::services::file_versions::{FileVersionService, hash_content};
 use app::services::storage as storage_service;
 use laravel::db;
 use laravel::storage;
-use laravel::testing::prelude::*;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, TestRunner};
@@ -123,7 +122,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     let user_id = insert_user().await.map_err(e)?;
     let folder = insert_folder(&format!("restore-{tag}")).await.map_err(e)?;
     let live_path = format!("files/restore-prop-{tag}");
-    storage::put(&live_path, c.contents[0].clone().into()).await.map_err(e)?;
+    storage::put(&live_path, c.contents[0].clone()).await.map_err(e)?;
     let file_id = insert_file(&format!("file-{tag}"), &live_path, c.contents[0].len(), folder, user_id)
         .await
         .map_err(e)?;

@@ -143,7 +143,7 @@ async fn check_case(app: &Application, admin: &User, c: &Case) -> Result<(), Str
     if status != 200 {
         return Err(format!("handler: status {status}: {body}"));
     }
-    let handler: Vec<i64> = body["versions"]
+    let handler: Vec<i64> = body["data"]["versions"]
         .as_array()
         .ok_or_else(|| format!("handler: no versions array: {body}"))?
         .iter()
