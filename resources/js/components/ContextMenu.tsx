@@ -1,0 +1,68 @@
+import { useEffect } from 'react';
+import type { BrowserAction } from './browserTypes';
+
+interface ContextMenuProps {
+    position: { x: number; y: number };
+    /** Same action set as the per-row menu (`availableActions`). */
+    actions: readonly BrowserAction[];
+    onAction: (action: BrowserAction) => void;
+    onClose: () => void;
+    /** Render as a bottom sheet (Narrow_Layout). */
+    sheet?: boolean;
+}
+
+const LABELS: Record<BrowserAction, string> = {
+    open: 'Open',
+    preview: 'Preview',
+    download: 'Download',
+    rename: 'Rename',
+    move: 'Move',
+    cut: 'Cut',
+    copy: 'Copy',
+    paste: 'Paste',
+    delete: 'Delete',
+    share: 'Share',
+    star: 'Star',
+    details: 'Details',
+};
+
+export default function ContextMenu({ position, actions, onAction, onClose, sheet = false }: ContextMenuProps) {
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [onClose]);
+
+    if (actions.length === 0) return null;
+
+    const items = actions.map((a) => (
+        <button
+            key={a}
+            type="button"
+            role="menuitem"
+            className={`block w-full px-4 py-2 text-left text-sm hover:bg-gray-100 ${a === 'delete' ? 'text-red-600' : ''}`}
+            onClick={() => { onAction(a); onClose(); }}
+        >
+            {LABELS[a]}
+        </button>
+    ));
+
+    return (
+        <>
+            <div className="fixed inset-0 z-40" data-testid="context-menu-backdrop" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
+            {sheet ? (
+                <div role="menu" className="fixed inset-x-0 bottom-0 z-50 rounded-t-lg border border-gray-200 bg-white py-2 shadow-lg">{items}</div>
+            ) : (
+                <div
+                    role="menu"
+                    className="fixed z-50 min-w-40 rounded border border-gray-200 bg-white py-1 shadow-lg"
+                    style={{ left: position.x, top: position.y }}
+                >
+                    {items}
+                </div>
+            )}
+        </>
+    );
+}

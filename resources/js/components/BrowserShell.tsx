@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { availableActions } from '../lib/browser/actions';
+import { layoutMode } from '../lib/browser/layout';
+import {
+    EMPTY_SELECTION,
+    contextMenuOn,
+    itemKey,
+    prune,
+    type ItemKey,
+    type Selection,
+} from '../lib/browser/selection';
+import { DEFAULT_SORT, type SortState } from '../lib/browser/sort';
+import { readViewMode, writeViewMode, type ViewMode } from '../lib/browser/viewPrefs';
+import type { BrowserAction, BrowserItem, BreadcrumbSegment, BulkFailure, DropTarget, Item } from './browserTypes';
+import Breadcrumb from './Breadcrumb';
+import BulkFailureDialog from './BulkFailureDialog';
+import ContextMenu from './ContextMenu';
+import EmptyState, { type EmptyStatePage } from './EmptyState';
+import MainList from './MainList';
+import type { ComponentProps } from 'react';
+import Spinner from './Spinner';
+import Toolbar from './Toolbar';
+
+interface BrowserShellProps {
+    items: Item[];
+    /** Permission data per item key; items without an entry get no actions. */
+    browserItems: ReadonlyMap<ItemKey, BrowserItem>;
+    /** True while a page request is in progress (Requirement 18.21). */
+    loading?: boolean;
+    emptyPage?: EmptyStatePage;
+    breadcrumb?: BreadcrumbSegment[];
+    /** Open-folder state used for paste and drop gating. */
+    clipboardHasItems?: boolean;
+    openFolderEditable?: boolean;
+    onUpload?: () => void;
+    onNewFolder?: () => void;
+    onNavigate?: (folderId: number | null) => void;
+    /** Row-level handlers for MainList (open, rename, delete, etc.); sort, selection, view and drop wiring are supplied by the shell. */
+    listProps: Omit<ComponentProps<typeof MainList>, 'items' | 'viewMode' | 'sort' | 'onSortChange' | 'selection' | 'onSelectionChange' | 'selectionMode' | 'onContextMenu' | 'onDropItems'>;
+    /** Runs a toolbar or menu action on the given keys. Delete is only called after confirmation. */
+    onAction: (action: BrowserAction, keys: readonly ItemKey[]) => void;
+    onDropItems?: (draggedKeys: readonly ItemKey[], target: DropTarget) => void;
+    /** Partial bulk failure result; successes stay applied. */
+    bulkResult?: { appliedCount: number; failures: readonly BulkFailure[] } | null;
+    onBulkResultClose?: () => void;
+    /** Hide the toolbar upload/new-folder buttons by omitting the handlers. */
+    children?: React.ReactNode;
+}
+
+export default function BrowserShell({
+    items,
+    browserItems,
+    loading = false,
+    emptyPage = 'home',
+    breadcrumb,
+    clipboardHasItems,
+    openFolderEditable,
+    onUpload,
+    onNewFolder,
+    onNavigate,
+    listProps,
+    onAction,
+    onDropItems,
+    bulkResult,
+    onBulkResultClose,
+    children,
+}: BrowserShellProps) {
+    const [view, setView] = useState<ViewMode>(() => readViewMode());
+    const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
+    const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
+    const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+    const [confirmDelete, setConfirmDelete] = useState<readonly ItemKey[] | null>(null);
+    const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && layoutMode(window.innerWidth) === 'narrow');
+
+    useEffect(() => {
+        const onResize = () => setNarrow(layoutMode(window.innerWidth) === 'narrow');
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
+
+
+    // Drop selected keys that are no longer visible (18.10).
+    useEffect(() => {
+        setSelection((s) => prune(s, items.map(itemKey)));
+    }, [items]);
+
+    const selectedItems = useMemo(
+        () => selection.keys.flatMap((k) => browserItems.get(k) ?? []),
+        [selection, browserItems],
+    );
+    const actions = useMemo(
+        () => availableActions(selectedItems, { clipboardHasItems, openFolderEditable }),
+        [selectedItems, clipboardHasItems, openFolderEditable],
+    );
+
+    const changeView = useCallback((v: ViewMode) => {
+        setView(v);
+        writeViewMode(v);
+    }, []);
+
+    const runAction = useCallback(
+        (action: BrowserAction) => {
+            if (action === 'delete') setConfirmDelete(selection.keys);
+            else onAction(action, selection.keys);
+        },
+        [onAction, selection.keys],
+    );
+
+    const handleContextMenu = useCallback((item: Item, event: React.MouseEvent) => {
+        event.preventDefault();
+        setSelection((s) => contextMenuOn(s, item));
+        setMenu({ x: event.clientX, y: event.clientY });
+    }, []);
+
+    return (
+        <div className="flex flex-col gap-3">
+            <Toolbar
+                view={view}
+                onViewChange={changeView}
+                onUpload={onUpload}
+                onNewFolder={onNewFolder}
+                selectionActions={actions}
+                selectionCount={selection.keys.length}
+                onAction={runAction}
+            />
+            {breadcrumb && onNavigate && (
+                <Breadcrumb segments={breadcrumb} onNavigate={onNavigate} onDropItems={onDropItems} />
+            )}
+            {children}
+            {loading ? (
+                <Spinner />
+            ) : items.length === 0 ? (
+                <EmptyState page={emptyPage} />
+            ) : (
+                <MainList
+                    {...listProps}
+                    items={items}
+                    viewMode={view}
+                    sort={sort}
+                    onSortChange={setSort}
+                    selection={selection}
+                    onSelectionChange={setSelection}
+                    selectionMode={narrow}
+                    onContextMenu={handleContextMenu}
+                    onDropItems={(dragged, target) => onDropItems?.(dragged.map(itemKey), { folderId: target.id })}
+                />
+            )}
+            {menu && (
+                <ContextMenu
+                    position={menu}
+                    actions={actions}
+                    sheet={narrow}
+                    onAction={runAction}
+                    onClose={() => setMenu(null)}
+                />
+            )}
+            {confirmDelete && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+                    <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-delete-title" className="w-full max-w-sm rounded bg-white p-4 shadow-lg">
+                        <h2 id="confirm-delete-title" className="text-lg font-semibold">
+                            Delete {confirmDelete.length} item{confirmDelete.length === 1 ? '' : 's'}?
+                        </h2>
+                        <div className="mt-4 flex justify-end gap-2">
+                            <button type="button" className="rounded border border-gray-300 px-3 py-1.5 text-sm" onClick={() => setConfirmDelete(null)}>
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="rounded bg-red-600 px-3 py-1.5 text-sm text-white"
+                                onClick={() => {
+                                    onAction('delete', confirmDelete);
+                                    setConfirmDelete(null);
+                                }}
+                            >
+                                Delete
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {bulkResult && bulkResult.failures.length > 0 && (
+                <BulkFailureDialog
+                    appliedCount={bulkResult.appliedCount}
+                    failures={bulkResult.failures}
+                    onClose={onBulkResultClose ?? (() => undefined)}
+                />
+            )}
+        </div>
+    );
+}
