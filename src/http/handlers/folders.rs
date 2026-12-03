@@ -1,0 +1,385 @@
+use laravel::auth::Authenticated;
+use laravel::db::{self, col, values};
+use laravel::model::create;
+use laravel::prelude::*;
+use serde_json::{Value, json};
+
+use crate::http::handlers::common::{check_folder_permission, required_id};
+use crate::http::{respond, serialize, validate};
+use crate::models::{Folder, FolderShortcut, User};
+use crate::services::messages;
+
+/// POST /api/folders — chi tiet mot folder: parent, files, children,
+/// files_count, children_count, members. Quyen `read`.
+pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    if let Some(err) = check_folder_permission(&user, id, "read", false).await? {
+        return Ok(err);
+    }
+    let Some(folder) = Folder::find_alive(id).await? else {
+        return Ok(respond::not_found(messages::not_found("Thư mục")));
+    };
+
+    let role_ids = folder_role_ids(&user).await?;
+    let mut value = folder_detail_json(&folder, &user).await?;
+    // Non-admin: gan `role` cho folder, chuoi parent va children.
+    if !user.has_role("admin").await? {
+        if let Some(role) = role_ids.iter().find(|(fid, _)| *fid == folder.id) {
+            value["role"] = json!(role.1);
+        }
+        if let Some(parent) = value.get_mut("parent")
+            && !parent.is_null()
+        {
+            annotate_role(parent, &role_ids);
+        }
+        if let Some(children) = value.get_mut("children").and_then(|c| c.as_array_mut()) {
+            for child in children.iter_mut() {
+                annotate_role(child, &role_ids);
+            }
+        }
+    }
+
+    let members = folder.members().await?;
+    Ok(respond::ok(json!({
+        "folders": value,
+        "members": serialize::members_json(&members),
+    })))
+}
+
+/// `(folder_id, role)` cua user, bo role la (< 3 phan).
+async fn folder_role_ids(user: &User) -> laravel::Result<Vec<(i64, String)>> {
+    let mut out = Vec::new();
+    for role in user.role_names().await? {
+        let parts: Vec<&str> = role.split('.').collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        if let Ok(id) = parts[1].parse::<i64>() {
+            out.push((id, parts[2].to_string()));
+        }
+    }
+    Ok(out)
+}
+
+fn annotate_role(value: &mut Value, role_ids: &[(i64, String)]) {
+    if let Some(id) = value.get("id").and_then(|v| v.as_i64())
+        && let Some((_, role)) = role_ids.iter().find(|(fid, _)| *fid == id)
+    {
+        value["role"] = json!(role);
+    }
+}
+
+/// Folder day du: parent (to cao nhat — nhu goc), files, children, counts.
+async fn folder_detail_json(folder: &Folder, user: &User) -> laravel::Result<Value> {
+    let perms = folder.folder_permission(user).await?;
+    let mut value = serialize::folder_json(folder, &perms);
+
+    // Parent: goc di len toi to cao nhat roi gan vao `parent`.
+    let mut top_parent: Option<Folder> = None;
+    let mut current = folder.parent().await?;
+    while let Some(parent) = current {
+        top_parent = Some(parent.clone());
+        current = parent.parent().await?;
+    }
+    value["parent"] = match top_parent {
+        Some(parent) => {
+            let parent_perms = parent.folder_permission(user).await?;
+            serialize::folder_json(&parent, &parent_perms)
+        }
+        None => Value::Null,
+    };
+
+    let children = Folder::children_alive(folder.id).await?;
+    let mut children_json = Vec::new();
+    for child in &children {
+        let child_perms = child.folder_permission(user).await?;
+        children_json.push(serialize::folder_json(child, &child_perms));
+    }
+    value["children"] = json!(children_json);
+    value["children_count"] = json!(children.len());
+
+    let files = crate::models::File::alive_in_folder(folder.id).await?;
+    let mut files_json = Vec::new();
+    for file in &files {
+        let file_perms = file.file_permissions(user).await?;
+        let upload_by = file.upload_by_name().await?;
+        files_json.push(serialize::file_json(file, &file_perms, &upload_by));
+    }
+    value["files"] = json!(files_json);
+    value["files_count"] = json!(files.len());
+
+    Ok(value)
+}
+
+/// POST /api/folders/create — tao folder con. Body `{id: parent_id, name,
+/// permission?}`.
+pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(parent_id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    if let Some(err) = check_folder_permission(&user, parent_id, "create", false).await? {
+        return Ok(err);
+    }
+    let Some(parent_folder) = Folder::find_alive(parent_id).await? else {
+        return Ok(respond::not_found(messages::not_found("Thư mục")));
+    };
+    let Some(name) = validate::as_str(&body, "name") else {
+        return Ok(respond::bad_request(messages::required("tên")));
+    };
+    if name.trim().is_empty() {
+        return Ok(respond::bad_request(messages::required("tên")));
+    }
+    if let Some(permission_csv) = validate::as_csv(&body, "permission")
+        && let Err(message) = validate::check_csv_values(&permission_csv, &crate::models::PERMISSIONS, "Permission")
+    {
+        return Ok(respond::bad_request(message));
+    }
+    // Ten duy nhat trong cung parent.
+    if Folder::query()
+        .filter(Folder::deleted_at.is_null() & Folder::name.eq(name) & Folder::folder_id.eq(parent_id))
+        .count()
+        .await?
+        > 0
+    {
+        return Ok(respond::bad_request(messages::unique("Tên")));
+    }
+
+    let mut permissions =
+        validate::as_csv(&body, "permission").unwrap_or_else(|| "create,read,update,delete".to_string());
+    if !user.has_role("admin").await? {
+        permissions = parent_folder.permission.clone();
+    }
+
+    let folder: Folder = create!(Folder {
+        name: name.to_string(),
+        folder_id: parent_id,
+        permission: permissions,
+    })
+    .await?;
+
+    folder.init_authored_folder().await?;
+    user.assign_role(&format!("Folder.{}.admin", folder.id)).await?;
+    folder.assign_role_after_create(&parent_folder).await?;
+
+    let perms = folder.folder_permission(&user).await?;
+    let folder_json = serialize::folder_json(&folder, &perms);
+    let members = parent_folder.members().await?;
+    Ok(respond::message_with_data(
+        "Folder created!",
+        json!({ "folder": folder_json, "m": serialize::members_json(&members) }),
+    ))
+}
+
+/// POST /api/folders/update — doi ten / doi parent / doi permission (chi
+/// admin duoc doi permission, kem `updateChildrenPermission` de quy).
+pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(folder) = Folder::find_alive(id).await? else {
+        return Ok(respond::bad_request(messages::exists("Thư mục")));
+    };
+    let Some(name) = validate::as_str(&body, "name") else {
+        return Ok(respond::bad_request(messages::required("tên")));
+    };
+    if let Some(err) = check_folder_permission(&user, id, "update", false).await? {
+        return Ok(err);
+    }
+    // Trung ten trong cung parent (tru chinh no) -> 400. So sanh `folder_id`
+    // o phia Rust vi `eq(NULL)` trong SQL khong bao gio dung (folder goc
+    // co `folder_id = NULL`).
+    let same_name = Folder::query()
+        .filter(Folder::deleted_at.is_null() & Folder::name.eq(name) & Folder::id.ne(id))
+        .get()
+        .await?;
+    if same_name.iter().any(|f| f.folder_id == folder.folder_id) {
+        return Ok(respond::bad_request(messages::unique("Tên thư mục")));
+    }
+
+    db::table("folders")
+        .filter(col("id").eq(id))
+        .update(values! { name: name.to_string() })
+        .await?;
+    if let Some(new_parent) = validate::as_i64(&body, "folder_id") {
+        db::table("folders")
+            .filter(col("id").eq(id))
+            .update(values! { folder_id: new_parent })
+            .await?;
+    }
+    if validate::as_csv(&body, "permission").is_some() && user.has_role("admin").await? {
+        let permissions = validate::as_csv(&body, "permission").unwrap();
+        if let Err(message) = validate::check_csv_values(&permissions, &crate::models::PERMISSIONS, "Permission") {
+            return Ok(respond::bad_request(message));
+        }
+        db::table("folders")
+            .filter(col("id").eq(id))
+            .update(values! { permission: permissions.clone() })
+            .await?;
+        folder.update_children_permission(&permissions).await?;
+    }
+
+    let folder = Folder::find_alive(id).await?.unwrap();
+    let perms = folder.folder_permission(&user).await?;
+    Ok(respond::message_with_data(
+        "Đã chỉnh sửa thư mục!",
+        json!({ "folder": serialize::folder_json(&folder, &perms) }),
+    ))
+}
+
+/// POST /api/folders/delete — 2 tang: chua xoa mem -> soft-delete +
+/// `deleteChildren`; da xoa mem -> xoa file storage + forceDelete.
+pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    if let Some(err) = check_folder_permission(&user, id, "delete", true).await? {
+        return Ok(err);
+    }
+    let Some(mut folder) = Folder::find_with_trashed(id).await? else {
+        return Ok(respond::not_found(messages::not_found("Folder")));
+    };
+
+    let message = if folder.is_trashed() {
+        folder.delete_files_in_storage().await?;
+        folder.force_delete().await?;
+        messages::deleted_permanently("Thư mục")
+    } else {
+        folder.soft_delete().await?;
+        folder.delete_children().await?;
+        messages::deleted("Thư mục")
+    };
+
+    Ok(respond::message_with_data(
+        message,
+        json!({ "folder": { "id": folder.id, "name": folder.name } }),
+    ))
+}
+
+/// POST /api/folders/restore — khoi phuc folder + con (de quy). Quyen
+/// `delete` (nhu goc).
+pub async fn restore(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(mut folder) = Folder::find_with_trashed(id).await? else {
+        return Ok(respond::not_found(messages::not_found("Thư mục")));
+    };
+    if let Some(err) = check_folder_permission(&user, id, "delete", true).await? {
+        return Ok(err);
+    }
+    folder.restore().await?;
+    folder.restore_children().await?;
+
+    Ok(respond::ok_msg(
+        "Thư mục đã được khôi phục!",
+        json!({ "folder": serialize::folder_json(&folder, &folder.folder_permission(&user).await?) }),
+    ))
+}
+
+/// POST /api/folders/delete-permanently — xoa file storage + forceDelete.
+pub async fn delete_permanently(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    if let Some(err) = check_folder_permission(&user, id, "delete", false).await? {
+        return Ok(err);
+    }
+    let Some(folder) = Folder::find_with_trashed(id).await? else {
+        return Ok(respond::not_found(messages::not_found("Thư mục")));
+    };
+    folder.delete_files_in_storage().await?;
+    folder.force_delete().await?;
+    Ok(respond::message_with_data(
+        messages::deleted_permanently("Thư mục"),
+        json!({ "folder": { "id": folder.id, "name": folder.name } }),
+    ))
+}
+
+/// POST /api/folders/file-search — tim file trong folder theo `name`/`path`.
+pub async fn search_file(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    if let Some(err) = check_folder_permission(&user, id, "read", false).await? {
+        return Ok(err);
+    }
+    let Some(folder) = Folder::find_alive(id).await? else {
+        return Ok(respond::not_found(messages::not_found("Thư mục")));
+    };
+    let name = validate::as_str(&body, "name").unwrap_or("");
+    let files = crate::models::File::query()
+        .filter(
+            crate::models::File::deleted_at.is_null()
+                & crate::models::File::folder_id.eq(folder.id)
+                & (crate::models::File::name.contains(name) | crate::models::File::path.contains(name)),
+        )
+        .order_by(crate::models::File::id)
+        .get()
+        .await?;
+    let mut files_json = Vec::new();
+    for file in &files {
+        let perms = file.file_permissions(&user).await?;
+        let upload_by = file.upload_by_name().await?;
+        files_json.push(serialize::file_json(file, &perms, &upload_by));
+    }
+    Ok(respond::ok(json!({ "files": files_json })))
+}
+
+/// POST /api/folders/set-shortcut — them/xoa folder khoi shortcut.
+pub async fn set_shortcut(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(folder_id) = validate::as_i64(&body, "folder_id") else {
+        return Ok(respond::bad_request(messages::required("folder id")));
+    };
+    let Some(shortcut) = validate::as_bool(&body, "shortcut") else {
+        return Ok(respond::bad_request(messages::required("shortcut")));
+    };
+    let Some(folder) = Folder::find_alive(folder_id).await? else {
+        return Ok(respond::not_found(messages::not_found("Thư mục")));
+    };
+
+    if shortcut {
+        let exists = FolderShortcut::query()
+            .filter(FolderShortcut::folder_id.eq(folder.id) & FolderShortcut::user_id.eq(user.id))
+            .count()
+            .await?
+            > 0;
+        if exists {
+            return Ok(respond::fail(400, messages::unique("Folder shortcut")));
+        }
+        let _: FolderShortcut = create!(FolderShortcut {
+            folder_id: folder.id,
+            user_id: user.id,
+        })
+        .await?;
+    } else {
+        let exists = FolderShortcut::query()
+            .filter(FolderShortcut::folder_id.eq(folder.id) & FolderShortcut::user_id.eq(user.id))
+            .count()
+            .await?
+            > 0;
+        if !exists {
+            return Ok(respond::not_found(messages::not_found("Folder shortcut")));
+        }
+        db::table("folder_shortcuts")
+            .filter(col("folder_id").eq(folder.id) & col("user_id").eq(user.id))
+            .delete()
+            .await?;
+    }
+
+    let message = if shortcut {
+        messages::set_to_shortcut("thư mục")
+    } else {
+        messages::set_to_not_shortcut("thư mục")
+    };
+    Ok(Json(json!({ "message": message, "success": true })).into_response())
+}

@@ -1,0 +1,607 @@
+use laravel::auth::{Auth, Authenticated};
+use laravel::config::Section;
+use laravel::model::create;
+use laravel::pagination::{self, Paginator};
+use laravel::prelude::*;
+use serde_json::{Value, json};
+
+use crate::config::JwtConfig;
+use crate::http::handlers::common::required_id;
+use crate::http::{respond, serialize, validate};
+use crate::models::{File, Folder, User};
+use crate::services::{accents, jwt, messages};
+
+/// POST /api/auth/register — chi admin. Tra 201 envelope
+/// `respondWithToken` (co `access_token`/`token_type`/`expires_in`).
+pub async fn register(
+    Authenticated(admin): Authenticated<User>,
+    jwt_config: Section<JwtConfig>,
+    request: Request,
+) -> respond::ApiResult {
+    if !admin.has_role("admin").await? {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    let body = validate::body(&request).await;
+
+    let Some(name) = validate::as_str(&body, "name") else {
+        return Ok(respond::bad_request(messages::required("Họ và tên")));
+    };
+    if let Err(message) = validate::check_name(name) {
+        return Ok(respond::bad_request(message));
+    }
+    let Some(username) = validate::as_str(&body, "username") else {
+        return Ok(respond::bad_request(messages::required("Tài khoản")));
+    };
+    if let Err(message) = validate::check_username(username) {
+        return Ok(respond::bad_request(message));
+    }
+    let Some(password) = validate::as_str(&body, "password") else {
+        return Ok(respond::bad_request(messages::required("Mật khẩu")));
+    };
+    if let Err(message) = validate::check_password(password) {
+        return Ok(respond::bad_request(message));
+    }
+    let Some(password_confirmation) = validate::as_str(&body, "password_confirmation") else {
+        return Ok(respond::bad_request(messages::required("Xác nhận mật khẩu")));
+    };
+    if password != password_confirmation {
+        return Ok(respond::bad_request(messages::confirmed("Xác nhận mật khẩu")));
+    }
+    if User::query().filter(User::name.eq(name)).count().await? > 0 {
+        return Ok(respond::bad_request(messages::unique("Họ và tên")));
+    }
+    if User::query().filter(User::username.eq(username)).count().await? > 0 {
+        return Ok(respond::bad_request(messages::unique("Tài khoản")));
+    }
+
+    let user: User = create!(User {
+        name: name.to_string(),
+        username: username.to_string(),
+        password: password.to_string(),
+    })
+    .await?;
+
+    let token = match jwt::issue_token(&jwt_config, &user, None) {
+        Ok(token) => token,
+        Err(_) => return Ok(respond::fail(500, "Không tạo được mã token.")),
+    };
+    Ok(jwt::respond_with_token(&user, token, &jwt_config, 201))
+}
+
+/// POST /api/auth/login — public. Sai credentials -> 401. Dung -> tao
+/// session (cookie) + tra 200 envelope `respondWithToken` (co
+/// `access_token`/`token_type`/`expires_in`).
+pub async fn login(auth: Auth<User>, jwt_config: Section<JwtConfig>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let username = validate::as_str(&body, "username").unwrap_or("");
+    let password = validate::as_str(&body, "password").unwrap_or("");
+
+    let Some(user) = auth
+        .validate(username, &laravel::hash::Password::from(password))
+        .await?
+    else {
+        return Ok(respond::fail(401, messages::credentials()));
+    };
+    auth.login(&user).await?;
+
+    let token = match jwt::issue_token(&jwt_config, &user, None) {
+        Ok(token) => token,
+        Err(_) => return Ok(respond::fail(500, "Không tạo được mã token.")),
+    };
+    Ok(jwt::respond_with_token(&user, token, &jwt_config, 200))
+}
+
+/// POST /api/auth/logout — blacklist Bearer (neu co) + xoa session +
+/// regenerate CSRF (framework). Tra `{message}` nhu cu (khong envelope
+/// `success`).
+///
+/// Co Bearer nhung decode loi (sai chu ky / thieu claim...) -> van tiep
+/// tuc xoa session, khong 401 — muc dich la thu hoi toi da. Chi blacklist
+/// khi decode duoc (khong validate `exp` de thu hoi duoc ca token da het
+/// han). Loi ghi blacklist (DB) cung khong chan xoa session.
+pub async fn logout(auth: Auth<User>, jwt_config: Section<JwtConfig>, request: Request) -> respond::ApiResult {
+    if let Some(token) = request.bearer_token()
+        && let Some(claims) = jwt::decode_token(&jwt_config, token, false)
+        && let Some(user_id) = jwt::subject_user_id(&claims)
+    {
+        let _ = jwt::blacklist_jti(&claims.jti, user_id, jwt::refresh_window_end(&jwt_config, &claims)).await;
+    }
+    auth.logout().await?;
+    Ok(respond::message_only("Đăng xuất thành công"))
+}
+
+/// POST /api/auth/refresh — cap token moi tu chinh access token hien tai
+/// (khong co refresh token rieng, dung jwt-auth goc). Route dung NGOAI
+/// nhom guard (`src/routes/api.rs`): guard thuong validate `exp` nen
+/// token het han se bi chan 401 truoc khi handler chay.
+///
+/// 1. Khong co Bearer -> 401. 2. Decode voi `validate_exp = false`
+///    (token CO THE da het `exp`) — van verify chu ky + `iss` + du 6 claim.
+/// 3. `jti` cu da blacklist -> 401 (chong replay). 4. Qua cua so
+///    `iat + JWT_REFRESH_TTL` -> 401 + `token_expired()`. 5. Blacklist token
+///    cu. 6. Cap token moi GIU NGUYEN `sub` + `iat` goc (cua so 14 ngay
+///    khong truot), `exp = now + JWT_TTL`, `nbf = now`, `jti` moi. 7. User
+///    khong con ton tai -> 401. Tra 200 envelope `respondWithToken`.
+pub async fn refresh(jwt_config: Section<JwtConfig>, request: Request) -> respond::ApiResult {
+    let Some(token) = request.bearer_token() else {
+        return Ok(respond::fail(401, messages::credentials()));
+    };
+    let Some(claims) = jwt::decode_token(&jwt_config, token, false) else {
+        return Ok(respond::fail(401, messages::credentials()));
+    };
+    if jwt::is_blacklisted(&claims.jti).await? {
+        return Ok(respond::fail(401, messages::credentials()));
+    }
+    if jwt::now_epoch() >= jwt::refresh_window_end(&jwt_config, &claims) {
+        return Ok(respond::fail(401, messages::token_expired()));
+    }
+    let Some(user_id) = jwt::subject_user_id(&claims) else {
+        return Ok(respond::fail(401, messages::credentials()));
+    };
+    let Some(user) = User::find(user_id).await? else {
+        return Ok(respond::fail(401, messages::credentials()));
+    };
+    jwt::blacklist_jti(&claims.jti, user_id, jwt::refresh_window_end(&jwt_config, &claims)).await?;
+    let token = match jwt::issue_token(&jwt_config, &user, Some(claims.iat)) {
+        Ok(token) => token,
+        Err(_) => return Ok(respond::fail(500, "Không tạo được mã token.")),
+    };
+    Ok(jwt::respond_with_token(&user, token, &jwt_config, 200))
+}
+
+/// POST /api/auth/profile — tra TRUC TIEP object user (khong envelope),
+/// nhu goc `response()->json(auth()->user())`.
+pub async fn profile(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Value>> {
+    Ok(Json(serialize::user_json(&user)))
+}
+
+/// POST /api/auth/my-folder — folder cua user, paginate 10/trang.
+pub async fn my_folders(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let _ = request;
+    let page = pagination::current_page();
+    let per_page: u64 = 10;
+
+    if user.has_role("admin").await? {
+        let total = Folder::query().filter(Folder::deleted_at.is_null()).count().await?;
+        let folders = Folder::query()
+            .filter(Folder::deleted_at.is_null())
+            .order_by(Folder::id)
+            .limit(per_page)
+            .offset((page - 1) * per_page)
+            .get()
+            .await?;
+        let mut items = Vec::new();
+        for folder in &folders {
+            let perms = folder.folder_permission(&user).await?;
+            let mut value = serialize::folder_json(folder, &perms);
+            value["role"] = json!("Super admin");
+            value["breadcrumb"] = json!(folder.display_breadcrumb().await?);
+            items.push(value);
+        }
+        let paginator = Paginator::new(items, total as u64, per_page, page);
+        return Ok(respond::ok(json!({ "folders": paginator })));
+    }
+
+    // Non-admin: parse role `Folder.{id}.{name}`; `count < 3 -> skip`.
+    let roles = user.role_names().await?;
+    let mut list_roles: Vec<(i64, String)> = Vec::new();
+    let mut folder_ids: Vec<i64> = Vec::new();
+    for role in &roles {
+        let parts: Vec<&str> = role.split('.').collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        let Ok(folder_id) = parts[1].parse::<i64>() else {
+            continue;
+        };
+        if !folder_ids.contains(&folder_id) {
+            list_roles.push((folder_id, parts[2].to_string()));
+            folder_ids.push(folder_id);
+        }
+    }
+
+    let mut folders_json = Vec::new();
+    for (folder_id, role_name) in &list_roles {
+        let Some(folder) = Folder::find_alive(*folder_id).await? else {
+            continue;
+        };
+        let perms = folder.folder_permission(&user).await?;
+        let mut value = serialize::folder_json(&folder, &perms);
+        value["role"] = json!(role_name);
+        value["breadcrumb"] = json!(breadcrumb_for_roles(&folder, &folder_ids).await?);
+        folders_json.push(value);
+    }
+
+    let total = folders_json.len() as u64;
+    let offset = ((page - 1) as usize) * (per_page as usize);
+    let items: Vec<Value> = folders_json.into_iter().skip(offset).take(per_page as usize).collect();
+    let paginator = Paginator::new(items, total, per_page, page);
+    Ok(respond::ok(json!({ "folders": paginator })))
+}
+
+/// Breadcrumb chi gom cac folder nam trong role list cua user (giong
+/// closure `$setBreadcrumb` trong `myFolders` goc).
+async fn breadcrumb_for_roles(folder: &Folder, role_folder_ids: &[i64]) -> laravel::Result<Vec<String>> {
+    let mut names = Vec::new();
+    let mut current = folder.clone();
+    while let Some(parent) = current.parent().await? {
+        if role_folder_ids.contains(&current.id) {
+            names.push(current.name.clone());
+        }
+        current = parent;
+    }
+    names.reverse();
+    Ok(names)
+}
+
+/// POST /api/auth/my-shortcut — folder/file shortcut cua user.
+/// Luu y goc: `upload_by` cua file shortcut = ten user HIEN TAI (khong
+/// phai nguoi upload that) — giu nguyen hanh vi.
+pub async fn my_shortcuts(Authenticated(user): Authenticated<User>) -> respond::ApiResult {
+    let folder_shortcuts = crate::models::FolderShortcut::query()
+        .filter(crate::models::FolderShortcut::user_id.eq(user.id))
+        .order_by(crate::models::FolderShortcut::id)
+        .get()
+        .await?;
+    let mut folders_json = Vec::new();
+    for shortcut in &folder_shortcuts {
+        let Some(folder) = Folder::find_with_trashed(shortcut.folder_id).await? else {
+            continue;
+        };
+        let perms = folder.folder_permission(&user).await?;
+        folders_json.push(json!({
+            "id": folder.id,
+            "name": folder.name,
+            "permission": serialize::folder_json(&folder, &perms)["permission"],
+            "deleted_at": folder.deleted_at,
+            "created_at": folder.created_at,
+            "updated_at": folder.updated_at,
+        }));
+    }
+
+    let file_shortcuts = crate::models::FileShortcut::query()
+        .filter(crate::models::FileShortcut::user_id.eq(user.id))
+        .order_by(crate::models::FileShortcut::id)
+        .get()
+        .await?;
+    let mut files_json = Vec::new();
+    for shortcut in &file_shortcuts {
+        let Some(file) = File::find_with_trashed(shortcut.file_id).await? else {
+            continue;
+        };
+        let perms = file.file_permissions(&user).await?;
+        let mut value = serialize::file_json(&file, &perms, &user.name);
+        // Goc: shortcut file khong co `permissions`/`_display`/`upload_by`
+        // tinh theo folder — giu cac field co ban + upload_by = user hien tai.
+        value["upload_by"] = json!(user.name);
+        files_json.push(value);
+    }
+
+    Ok(respond::ok(json!({
+        "folders": folders_json,
+        "files": files_json,
+    })))
+}
+
+/// POST /api/trash — thung rac. Admin thay tat ca; non-admin chi trong cac
+/// folder theo role. Folder con khong xuat hien rieng khi parent da trong
+/// trash.
+pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResult {
+    let is_admin = user.has_role("admin").await?;
+    let mut files_json: Vec<Value> = Vec::new();
+    let mut folders_json: Vec<Value> = Vec::new();
+
+    if is_admin {
+        let all_folders = Folder::query().order_by(Folder::id).get().await?;
+        let mut trashed_ids: Vec<i64> = Vec::new();
+        for folder in &all_folders {
+            if folder.is_trashed() {
+                let perms = folder.folder_permission(&user).await?;
+                folders_json.push(serialize::folder_json_raw(folder, &perms));
+                trashed_ids.push(folder.id);
+            } else {
+                for file in File::trashed_in_folder(folder.id).await? {
+                    let perms = file.file_permissions(&user).await?;
+                    let upload_by = file.upload_by_name().await?;
+                    files_json.push(serialize::file_json(&file, &perms, &upload_by));
+                }
+            }
+        }
+        // Loc bo folder con ma parent da nam trong trash.
+        folders_json.retain(|f| {
+            let parent = f["folder_id"].as_i64();
+            !matches!(parent, Some(pid) if trashed_ids.contains(&pid))
+        });
+    } else {
+        let roles = user.role_names().await?;
+        let mut seen_folder_ids: Vec<i64> = Vec::new();
+        let mut seen_file_ids: Vec<i64> = Vec::new();
+        let mut trashed_ids: Vec<i64> = Vec::new();
+        for role in &roles {
+            let parts: Vec<&str> = role.split('.').collect();
+            if parts.len() < 2 {
+                continue;
+            }
+            let Ok(folder_id) = parts[1].parse::<i64>() else {
+                continue;
+            };
+            let Some(folder) = Folder::find_with_trashed(folder_id).await? else {
+                continue;
+            };
+            if folder.is_trashed() {
+                if !seen_folder_ids.contains(&folder.id) {
+                    seen_folder_ids.push(folder.id);
+                    trashed_ids.push(folder.id);
+                    let perms = folder.folder_permission(&user).await?;
+                    folders_json.push(serialize::folder_json(&folder, &perms));
+                }
+                continue;
+            }
+            for file in File::trashed_in_folder(folder_id).await? {
+                if !seen_file_ids.contains(&file.id) {
+                    seen_file_ids.push(file.id);
+                    let perms = file.file_permissions(&user).await?;
+                    let upload_by = file.upload_by_name().await?;
+                    files_json.push(serialize::file_json(&file, &perms, &upload_by));
+                }
+            }
+        }
+        folders_json.retain(|f| {
+            let parent = f["folder_id"].as_i64();
+            !matches!(parent, Some(pid) if trashed_ids.contains(&pid))
+        });
+    }
+
+    Ok(respond::ok(json!({
+        "trash": { "files": files_json, "folders": folders_json }
+    })))
+}
+
+/// POST /api/admin/list-user — chi admin. `get_all=1` -> tat ca, khong thi
+/// paginate 10.
+pub async fn list_users(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+    if !admin.has_role("admin").await? {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    let body = validate::body(&request).await;
+    let get_all = validate::as_bool(&body, "get_all").unwrap_or(false);
+    let page = pagination::current_page();
+
+    if get_all {
+        let users = User::query().order_by(User::id).get().await?;
+        let items: Vec<Value> = users.iter().map(serialize::user_json).collect();
+        return Ok(respond::ok_msg(
+            "Lấy danh sách người dùng thành công",
+            json!({ "users": items }),
+        ));
+    }
+
+    let paginator = User::query().order_by(User::id).paginate(10).await?;
+    let items: Vec<Value> = paginator.items().iter().map(serialize::user_json).collect();
+    let paginator = Paginator::new(items, paginator.total(), 10, page);
+    Ok(respond::ok_msg(
+        "Lấy danh sách người dùng thành công",
+        json!({ "users": paginator }),
+    ))
+}
+
+/// POST /api/admin/edit-user — chi admin.
+/// DOI SO VOI GOC: goc `unset($user->username)` khi edit admin (chi lam
+/// response thieu field, khong doi DB); ban nay bo qua field username khi
+/// edit admin va response van du username.
+pub async fn edit_user(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+    if !admin.has_role("admin").await? {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(mut target) = User::find(id).await? else {
+        return Ok(respond::bad_request(messages::not_found("Người dùng")));
+    };
+
+    let Some(name) = validate::as_str(&body, "name") else {
+        return Ok(respond::bad_request(messages::required("Họ và tên")));
+    };
+    if let Err(message) = validate::check_name(name) {
+        return Ok(respond::bad_request(message));
+    }
+    let Some(username) = validate::as_str(&body, "username") else {
+        return Ok(respond::bad_request(messages::required("Tài khoản")));
+    };
+    if let Err(message) = validate::check_username(username) {
+        return Ok(respond::bad_request(message));
+    }
+    if let Some(password) = validate::as_str(&body, "password")
+        && !password.is_empty()
+        && let Err(message) = validate::check_password(password)
+    {
+        return Ok(respond::bad_request(message));
+    }
+
+    if User::query()
+        .filter(User::name.eq(name) & User::id.ne(id))
+        .count()
+        .await?
+        > 0
+    {
+        return Ok(respond::bad_request(messages::unique("Họ và tên")));
+    }
+    if User::query()
+        .filter(User::username.eq(username) & User::id.ne(id))
+        .count()
+        .await?
+        > 0
+    {
+        return Ok(respond::bad_request(messages::unique("Tài khoản")));
+    }
+
+    let target_is_admin = target.has_role("admin").await?;
+    laravel::model::update!(target { name: name.to_string() }).await?;
+    if !target_is_admin {
+        laravel::model::update!(target {
+            username: username.to_string()
+        })
+        .await?;
+    }
+    if let Some(password) = validate::as_str(&body, "password")
+        && !password.is_empty()
+    {
+        laravel::model::update!(target {
+            password: password.to_string()
+        })
+        .await?;
+    }
+
+    Ok(respond::ok_msg(
+        messages::updated("Người dùng"),
+        json!({ "user": serialize::user_json(&target) }),
+    ))
+}
+
+/// POST /api/admin/delete-user — chi admin; khong duoc xoa admin.
+pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+    if !admin.has_role("admin").await? {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(target) = User::find(id).await? else {
+        return Ok(respond::bad_request(messages::not_found("Người dùng")));
+    };
+    if target.has_role("admin").await? {
+        return Ok(respond::bad_request(messages::cannot_delete("Admin")));
+    }
+    let value = serialize::user_json(&target);
+    target.delete().await?;
+    Ok(respond::ok_msg(
+        messages::deleted("Người dùng"),
+        json!({ "user": value }),
+    ))
+}
+
+/// POST /api/file/search — tim file + folder theo ten. Admin tim toan cuc;
+/// non-admin chi trong folder co quyen `read` (kem so sanh khong dau cho
+/// ten folder). `is_trashed` -> chi tim trong trash.
+pub async fn search_file(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let name = validate::as_str(&body, "name").unwrap_or("");
+    let is_trashed = validate::as_bool(&body, "is_trashed").unwrap_or(false);
+    let is_admin = user.has_role("admin").await?;
+
+    let mut files_json: Vec<Value> = Vec::new();
+    let mut folders_json: Vec<Value> = Vec::new();
+
+    if is_admin {
+        let files = if is_trashed {
+            File::query()
+                .filter(File::deleted_at.is_not_null() & (File::name.contains(name) | File::path.contains(name)))
+                .order_by(File::id)
+                .get()
+                .await?
+        } else {
+            File::query()
+                .filter(File::deleted_at.is_null() & (File::name.contains(name) | File::path.contains(name)))
+                .order_by(File::id)
+                .get()
+                .await?
+        };
+        for file in &files {
+            let perms = file.file_permissions(&user).await?;
+            let upload_by = file.upload_by_name().await?;
+            files_json.push(serialize::file_json(file, &perms, &upload_by));
+        }
+        let folders = if is_trashed {
+            Folder::query()
+                .filter(Folder::deleted_at.is_not_null() & Folder::name.contains(name))
+                .order_by(Folder::id)
+                .get()
+                .await?
+        } else {
+            Folder::query()
+                .filter(Folder::deleted_at.is_null() & Folder::name.contains(name))
+                .order_by(Folder::id)
+                .get()
+                .await?
+        };
+        for folder in &folders {
+            let perms = folder.folder_permission(&user).await?;
+            folders_json.push(serialize::folder_json(folder, &perms));
+        }
+    } else {
+        let roles = user.role_names().await?;
+        let mut seen_file_ids: Vec<i64> = Vec::new();
+        let mut seen_folder_ids: Vec<i64> = Vec::new();
+        let wanted = accents::search_key(name);
+        for role in &roles {
+            let parts: Vec<&str> = role.split('.').collect();
+            if parts.len() < 2 {
+                continue;
+            }
+            let Ok(folder_id) = parts[1].parse::<i64>() else {
+                continue;
+            };
+            let folder = if is_trashed {
+                Folder::find_with_trashed(folder_id).await?
+            } else {
+                Folder::find_alive(folder_id).await?
+            };
+            let Some(folder) = folder else { continue };
+            if is_trashed && !folder.is_trashed() {
+                // Van tim file trashed trong folder chua xoa (goc: chi
+                // check folder ton tai, khong check folder co trashed khong).
+            }
+            if !folder.permission.contains("read") && !is_admin {
+                // Goc check chuoi CSV `permission` cua folder co chua 'read'.
+                // (Quyen thuc te tinh qua spatie; giu them dieu kien nay
+                // dung nhu goc.)
+                continue;
+            }
+            let files = if is_trashed {
+                File::query()
+                    .filter(
+                        File::deleted_at.is_not_null()
+                            & File::folder_id.eq(folder_id)
+                            & (File::name.contains(name) | File::path.contains(name)),
+                    )
+                    .order_by(File::id)
+                    .get()
+                    .await?
+            } else {
+                File::query()
+                    .filter(
+                        File::deleted_at.is_null()
+                            & File::folder_id.eq(folder_id)
+                            & (File::name.contains(name) | File::path.contains(name)),
+                    )
+                    .order_by(File::id)
+                    .get()
+                    .await?
+            };
+            for file in &files {
+                if !seen_file_ids.contains(&file.id) {
+                    seen_file_ids.push(file.id);
+                    let perms = file.file_permissions(&user).await?;
+                    let upload_by = file.upload_by_name().await?;
+                    files_json.push(serialize::file_json(file, &perms, &upload_by));
+                }
+            }
+            if accents::search_key(&folder.name).contains(&wanted)
+                && !seen_folder_ids.contains(&folder.id)
+                && (!is_trashed || folder.is_trashed())
+            {
+                seen_folder_ids.push(folder.id);
+                let perms = folder.folder_permission(&user).await?;
+                folders_json.push(serialize::folder_json(&folder, &perms));
+            }
+        }
+    }
+
+    Ok(respond::ok(json!({
+        "files": files_json,
+        "folders": folders_json,
+    })))
+}

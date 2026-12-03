@@ -1,0 +1,482 @@
+use base64::Engine;
+use laravel::auth::Authenticated;
+use laravel::db::{self, col, values};
+use laravel::http::{Streamed, UploadedFile};
+use laravel::model::create;
+use laravel::prelude::*;
+use laravel::storage;
+use laravel::stream::TryStreamExt;
+use serde_json::json;
+
+use crate::http::handlers::common::{check_folder_permission, required_id};
+use crate::http::{respond, serialize, validate};
+use crate::models::{File, FileShortcut, Folder, User};
+use crate::services::{messages, storage as storage_service};
+
+/// Body cua `POST /api/file/upload` (multipart `files[]` hoac JSON link).
+/// FE Angular gui `folder_id`, `type`, `path` (`'_'` khi upload file),
+/// `name`, `files[]`. `#[laravel::input]` (khong `fills`) de
+/// `request.parse()` doc duoc ca multipart lan JSON (requests.md:521:
+/// `Vec<UploadedFile>` cho input `files[]` multiple).
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UploadInput {
+    folder_id: Option<i64>,
+    #[serde(rename = "type")]
+    file_type: Option<String>,
+    name: Option<String>,
+    path: Option<String>,
+    size: Option<String>,
+    #[serde(default)]
+    files: Vec<UploadedFile>,
+}
+
+/// POST /api/file — chi tiet mot file (khong co object `user`, co
+/// `upload_by`). Quyen `read` tren folder cua file.
+pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(file) = File::find_alive(id).await? else {
+        return Ok(respond::not_found("Không tìm thấy tập tin"));
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+        return Ok(err);
+    }
+    let perms = file.file_permissions(&user).await?;
+    let upload_by = file.upload_by_name().await?;
+    Ok(respond::ok(json!({
+        "file": serialize::file_json(&file, &perms, &upload_by),
+    })))
+}
+
+/// POST /api/file/upload — upload nhieu file hoac tao link.
+/// Tra `{message, data:{files}}` — KHONG co `success:true` (nhu goc).
+///
+/// LECH framework: `request.parse()` chi doc non-file input nen field
+/// `files` luon rong — file bat buoc phai qua extractor `Valid<T>`
+/// (requests.md: file chi co trong struct `Valid`, khong co API
+/// `request.files()` rieng). Vi vay endpoint nay dung `Valid<UploadInput>`;
+/// loi decode kieu scalar (vd `folder_id` khong phai so) tra 422 cua
+/// framework thay vi 400 envelope; cac loi nghiep vu van tra 400 nhu cu.
+/// `Valid` phai la argument cuoi cua handler.
+pub async fn store(Authenticated(user): Authenticated<User>, Valid(input): Valid<UploadInput>) -> respond::ApiResult {
+    let input = input;
+
+    // Validate nhu `rules()` goc: type bat buoc thuoc File::TYPE,
+    // folder_id bat buoc + ton tai.
+    let Some(file_type) = input.file_type.as_deref() else {
+        return Ok(respond::bad_request(messages::required("type")));
+    };
+    if !crate::models::TYPES.contains(&file_type) {
+        return Ok(respond::bad_request(messages::in_list("Type")));
+    }
+    let Some(folder_id) = input.folder_id else {
+        return Ok(respond::bad_request(messages::required("folder")));
+    };
+    if Folder::find_alive(folder_id).await?.is_none() {
+        return Ok(respond::bad_request(messages::exists("Folder")));
+    }
+    if let Some(name) = input.name.as_deref()
+        && File::query()
+            .filter(File::deleted_at.is_null() & File::name.eq(name) & File::folder_id.eq(folder_id))
+            .count()
+            .await?
+            > 0
+    {
+        return Ok(respond::bad_request(messages::unique("Name")));
+    }
+
+    if let Some(err) = check_folder_permission(&user, folder_id, "create", false).await? {
+        return Ok(err);
+    }
+    if !user.has_role("admin").await? && !user.has_permission_to(&format!("Folder.{folder_id}.create")).await? {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+
+    let has_files = !input.files.is_empty();
+    let has_path = input.path.as_deref().is_some_and(|p| !p.is_empty() && p != "_");
+    if !has_files && !has_path {
+        return Ok(respond::bad_request(messages::required("File or path")));
+    }
+
+    let mut files_json = Vec::new();
+
+    if has_files {
+        for upload in &input.files {
+            let mime = guess_mime(upload);
+            // MIME check TRUOC khi ghi disk (lech nho so voi goc: goc ghi
+            // file roi moi check MIME nen file bi tu choi van nam lai
+            // trong storage; ban nay khong de lai object mo coi).
+            if !crate::models::is_uploadable_mime(&mime) {
+                return Ok(respond::bad_request(
+                    "File chỉ chấp nhận các định dạng Hình ảnh, PDF, Word, Excel, Powerpoint",
+                ));
+            }
+            let original = upload.client_name();
+            let stored_name = storage_service::unique_name(original).await?;
+            let path = storage_service::store_upload(upload, &stored_name).await?;
+            let file_type = crate::models::determine_file_type(&mime);
+            let name = input.name.clone().unwrap_or(stored_name);
+            let file: File = create!(File {
+                name: Some(name),
+                path: Some(path),
+                file_type: file_type.to_string(),
+                size: upload.size().to_string(),
+                folder_id: folder_id,
+                user_id: user.id,
+            })
+            .await?;
+            let perms = file.file_permissions(&user).await?;
+            files_json.push(serialize::file_json(&file, &perms, &user.name));
+        }
+    } else {
+        // Tao link: path phai la URL hop le, type='link'.
+        let path = input.path.clone().unwrap();
+        if !validate::is_valid_url(&path) {
+            return Ok(respond::bad_request(messages::invalid_type(
+                "Path",
+                "URL (https://domain.com)",
+            )));
+        }
+        let Some(name) = input.name.clone() else {
+            return Ok(respond::bad_request(messages::required("Name")));
+        };
+        let file: File = create!(File {
+            name: Some(name),
+            path: Some(path),
+            file_type: "link".to_string(),
+            size: input.size.clone().unwrap_or_else(|| "0".to_string()),
+            folder_id: folder_id,
+            user_id: user.id,
+        })
+        .await?;
+        let perms = file.file_permissions(&user).await?;
+        files_json.push(serialize::file_json(&file, &perms, &user.name));
+    }
+
+    Ok(respond::message_with_data(
+        "Tải lên thành công!",
+        json!({ "files": files_json }),
+    ))
+}
+
+/// MIME that: `content_type()` doc tu magic bytes; neu khong nhan ra thi
+/// doan theo duoi file (vd `.txt` khong co magic bytes).
+fn guess_mime(upload: &UploadedFile) -> String {
+    if let Some(mime) = upload.content_type() {
+        return mime.to_string();
+    }
+    let ext = upload.client_name().rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg".to_string(),
+        "png" => "image/png".to_string(),
+        "gif" => "image/gif".to_string(),
+        "bmp" => "image/bmp".to_string(),
+        "svg" => "image/svg+xml".to_string(),
+        "webp" => "image/webp".to_string(),
+        "pdf" => "application/pdf".to_string(),
+        "doc" => "application/msword".to_string(),
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+        "xls" => "application/vnd.ms-excel".to_string(),
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+        "ppt" => "application/vnd.ms-powerpoint".to_string(),
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation".to_string(),
+        "zip" => "application/zip".to_string(),
+        "7z" => "application/x-7z-compressed".to_string(),
+        "tar" => "application/x-tar".to_string(),
+        "gz" => "application/x-gzip".to_string(),
+        _ => "application/octet-stream".to_string(),
+    }
+}
+
+/// POST /api/file/update — doi ten / doi folder / doi path (link).
+pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("file")));
+    };
+    let Some(file) = File::find_alive(id).await? else {
+        return Ok(respond::bad_request(messages::exists("File")));
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "update", false).await? {
+        return Ok(err);
+    }
+
+    // Chuyen sang folder khac: check quyen `update` tren ca folder moi.
+    let target_folder = validate::as_i64(&body, "folder_id").unwrap_or(file.folder_id);
+    if target_folder != file.folder_id {
+        if let Some(err) = check_folder_permission(&user, target_folder, "update", false).await? {
+            return Ok(err);
+        }
+        if !user.has_role("admin").await?
+            && !user
+                .has_permission_to(&format!("Folder.{target_folder}.update"))
+                .await?
+        {
+            return Ok(respond::forbidden(messages::permission_denied()));
+        }
+    }
+
+    let Some(name) = validate::as_str(&body, "name") else {
+        return Ok(respond::bad_request(messages::required("Name")));
+    };
+    if name.trim().is_empty() {
+        return Ok(respond::bad_request(messages::required("Name")));
+    }
+    if File::query()
+        .filter(File::deleted_at.is_null() & File::id.ne(id) & File::folder_id.eq(target_folder) & File::name.eq(name))
+        .count()
+        .await?
+        > 0
+    {
+        return Ok(respond::bad_request(messages::unique("Name")));
+    }
+    if file.file_type == "link"
+        && let Some(path) = validate::as_str(&body, "path")
+        && !validate::is_valid_url(path)
+    {
+        return Ok(respond::bad_request(messages::invalid_type(
+            "Path",
+            "URL (https://domain.com)",
+        )));
+    }
+
+    db::table("files")
+        .filter(col("id").eq(id))
+        .update(values! {
+            name: name.to_string(),
+            folder_id: target_folder,
+        })
+        .await?;
+    if let Some(path) = validate::as_str(&body, "path") {
+        db::table("files")
+            .filter(col("id").eq(id))
+            .update(values! { path: path.to_string() })
+            .await?;
+    }
+
+    let file = File::find_alive(id).await?.unwrap();
+    let perms = file.file_permissions(&user).await?;
+    let upload_by = file.upload_by_name().await?;
+    Ok(respond::message_with_data(
+        "Tập tin đã được cập nhật!",
+        json!({ "file": serialize::file_json(&file, &perms, &upload_by) }),
+    ))
+}
+
+/// POST /api/file/delete — 2 tang: chua xoa mem -> soft-delete; da xoa mem
+/// -> forceDelete + xoa object storage.
+pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(mut file) = File::find_with_trashed(id).await? else {
+        return Ok(respond::not_found("Không tìm thấy tập tin"));
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "delete", false).await? {
+        return Ok(err);
+    }
+
+    if file.is_trashed() {
+        let path = file.path.clone();
+        let file_type = file.file_type.clone();
+        file.force_delete().await?;
+        if file_type != "link"
+            && let Some(path) = path
+        {
+            storage_service::delete_object(&path).await?;
+        }
+    } else {
+        file.soft_delete().await?;
+    }
+
+    let perms = file.file_permissions(&user).await?;
+    let upload_by = file.upload_by_name().await?;
+    Ok(respond::message_with_data(
+        "Đã xóa thành công!",
+        json!({ "file": serialize::file_json(&file, &perms, &upload_by) }),
+    ))
+}
+
+/// POST /api/file/restore — khoi phuc file. Quyen `delete` (nhu goc).
+pub async fn restore(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("file")));
+    };
+    let Some(mut file) = File::find_with_trashed(id).await? else {
+        return Ok(respond::not_found("Không tìm thấy tập tin"));
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "delete", false).await? {
+        return Ok(err);
+    }
+    if !user.has_role("admin").await?
+        && !user
+            .has_permission_to(&format!("Folder.{}.delete", file.folder_id))
+            .await?
+    {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    file.restore().await?;
+    let perms = file.file_permissions(&user).await?;
+    let upload_by = file.upload_by_name().await?;
+    Ok(respond::ok_msg(
+        "Đã khôi phục tập tin!",
+        json!({ "file": serialize::file_json(&file, &perms, &upload_by) }),
+    ))
+}
+
+/// POST /api/file/delete-permanently — forceDelete + xoa object storage.
+pub async fn delete_permanently(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(file) = File::find_with_trashed(id).await? else {
+        return Ok(respond::not_found("File not found"));
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "delete", false).await? {
+        return Ok(err);
+    }
+    let path = file.path.clone();
+    let file_type = file.file_type.clone();
+    let perms = file.file_permissions(&user).await?;
+    let upload_by = file.upload_by_name().await?;
+    let value = serialize::file_json(&file, &perms, &upload_by);
+    file.force_delete().await?;
+    if file_type != "link"
+        && let Some(path) = path
+    {
+        storage_service::delete_object(&path).await?;
+    }
+    Ok(respond::message_with_data("File deleted!", json!({ "file": value })))
+}
+
+/// POST /api/getfile — URL ky tam thoi (mac dinh 3 phut) de xem/tai file.
+/// Khong thay file -> 200 `{success:false}` (giu nhu goc).
+pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(raw_path) = validate::as_str(&body, "path") else {
+        return Ok(respond::bad_request(messages::required("path")));
+    };
+    let basename = raw_path.rsplit('/').next().unwrap_or(raw_path);
+    let db_path = format!("files/{basename}");
+    let Some(file) = File::query().filter(File::path.eq(db_path)).first().await? else {
+        return Ok(Json(json!({ "success": false, "message": "Không tìm thấy tập tin này!" })).into_response());
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+        return Ok(err);
+    }
+    if !user.has_role("admin").await? {
+        let role_folder_ids: Vec<i64> = user
+            .role_names()
+            .await?
+            .iter()
+            .filter_map(|role| {
+                let parts: Vec<&str> = role.split('.').collect();
+                if parts.len() >= 2 {
+                    parts[1].parse::<i64>().ok()
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if !role_folder_ids.contains(&file.folder_id) {
+            return Ok(respond::forbidden(messages::permission_denied()));
+        }
+    }
+
+    let exp_minutes = validate::as_i64(&body, "exp").unwrap_or(3);
+    // Goc (PHP + Angular): getfile nhan basename (`dot.png`), khong phai
+    // full path (`files/dot.png`); viewFile ben kia prepend `files/`.
+    // Encode basename de ca hai kieu goi deu dung.
+    let encoded = base64::engine::general_purpose::STANDARD.encode(basename);
+    let url = storage_service::temporary_file_url(&encoded, exp_minutes)?;
+    Ok(respond::ok(json!({ "url": url })))
+}
+
+/// GET /view/{path} — tra file qua Disk da cau hinh (local/S3).
+/// Sai chu ky -> 401 (nhu goc `abort(401)`); khong co file -> 404.
+pub async fn view_file(Params(path): Params<String>, request: Request) -> laravel::Result<Response> {
+    if !request.has_valid_signature() {
+        return Ok(respond::fail(401, "Chữ ký không hợp lệ.").into_response());
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(&path)
+        .map_err(|_| laravel::abort(404))?;
+    let decoded = String::from_utf8(decoded).map_err(|_| laravel::abort(404))?;
+    let storage_path = format!("files/{decoded}");
+
+    if !storage::exists(&storage_path).await? {
+        return Ok(respond::not_found("Không tìm thấy tập tin").into_response());
+    }
+    let mime = storage::mime_type(&storage_path)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+    let filename = decoded.rsplit('/').next().unwrap_or(&decoded).to_string();
+    let mut file = storage::read_stream(&storage_path).await?;
+    let streamed = Streamed::channel(async move |sender| {
+        while let Some(chunk) = file.stream.try_next().await? {
+            sender.send(chunk).await?;
+        }
+        Ok(())
+    })
+    .content_type(mime)
+    .with_header("content-disposition", format!("filename={filename}"));
+    Ok(streamed.into_response())
+}
+
+/// POST /api/file/set-shortcut — them/xoa file khoi shortcut.
+pub async fn set_shortcut(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(file_id) = validate::as_i64(&body, "file_id") else {
+        return Ok(respond::bad_request(messages::required("file id")));
+    };
+    let Some(shortcut) = validate::as_bool(&body, "shortcut") else {
+        return Ok(respond::bad_request(messages::required("shortcut")));
+    };
+    let Some(file) = File::find_alive(file_id).await? else {
+        return Ok(respond::not_found(messages::not_found("File")));
+    };
+
+    if shortcut {
+        let exists = FileShortcut::query()
+            .filter(FileShortcut::file_id.eq(file.id) & FileShortcut::user_id.eq(user.id))
+            .count()
+            .await?
+            > 0;
+        if exists {
+            return Ok(respond::fail(400, messages::unique("File shortcut")));
+        }
+        let _: FileShortcut = create!(FileShortcut {
+            file_id: file.id,
+            user_id: user.id,
+        })
+        .await?;
+    } else {
+        let exists = FileShortcut::query()
+            .filter(FileShortcut::file_id.eq(file.id) & FileShortcut::user_id.eq(user.id))
+            .count()
+            .await?
+            > 0;
+        if !exists {
+            return Ok(respond::not_found(messages::not_found("File shortcut")));
+        }
+        db::table("file_shortcuts")
+            .filter(col("file_id").eq(file.id) & col("user_id").eq(user.id))
+            .delete()
+            .await?;
+    }
+
+    let message = if shortcut {
+        messages::set_to_shortcut("tập tin")
+    } else {
+        messages::set_to_not_shortcut("tập tin")
+    };
+    Ok(Json(json!({ "message": message, "success": true })).into_response())
+}

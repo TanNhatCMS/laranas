@@ -1,0 +1,176 @@
+use laravel::db::{self, col, values};
+use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::time::Timestamp;
+
+use crate::models::User;
+use crate::services::permissions::FolderPermissions;
+
+pub const TYPES: [&str; 6] = ["link", "document", "image", "video", "audio", "file"];
+pub const IMAGE_MIME: [&str; 6] = [
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/bmp",
+    "image/svg+xml",
+    "image/webp",
+];
+pub const VIDEO_MIME: [&str; 3] = ["video/mp4", "video/ogg", "video/webm"];
+pub const AUDIO_MIME: [&str; 3] = ["audio/mpeg", "audio/ogg", "audio/wav"];
+pub const DOCUMENT_MIME: [&str; 11] = [
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/zip",
+    "application/x-7z-compressed",
+    "application/x-tar",
+    "application/x-gzip",
+];
+
+/// MIME duoc phep upload (goc: chi image + document; video/audio bi chan
+/// o buoc MIME check trong `store()` du `determineFileType` van phan biet
+/// chung — giu dung hanh vi nay).
+pub fn is_uploadable_mime(mime: &str) -> bool {
+    IMAGE_MIME.contains(&mime) || DOCUMENT_MIME.contains(&mime)
+}
+
+/// Port `FileController::determineFileType` goc.
+pub fn determine_file_type(mime: &str) -> &'static str {
+    if IMAGE_MIME.contains(&mime) {
+        "image"
+    } else if VIDEO_MIME.contains(&mime) {
+        "video"
+    } else if AUDIO_MIME.contains(&mime) {
+        "audio"
+    } else if DOCUMENT_MIME.contains(&mime) {
+        "document"
+    } else {
+        "file"
+    }
+}
+
+#[model]
+pub struct File {
+    pub id: i64,
+    pub name: Option<String>,
+    pub path: Option<String>,
+    #[column("type")]
+    pub file_type: String,
+    pub size: String,
+    pub folder_id: i64,
+    pub user_id: i64,
+    pub deleted_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl File {
+    pub async fn find_alive(id: i64) -> laravel::Result<Option<Self>> {
+        Self::query()
+            .filter(Self::deleted_at.is_null() & Self::id.eq(id))
+            .first()
+            .await
+    }
+
+    pub async fn find_with_trashed(id: i64) -> laravel::Result<Option<Self>> {
+        Self::find(id).await
+    }
+
+    /// File chua xoa mem trong mot folder.
+    pub async fn alive_in_folder(folder_id: i64) -> laravel::Result<Vec<Self>> {
+        Self::query()
+            .filter(Self::deleted_at.is_null() & Self::folder_id.eq(folder_id))
+            .order_by(Self::id)
+            .get()
+            .await
+    }
+
+    /// File da xoa mem trong mot folder.
+    pub async fn trashed_in_folder(folder_id: i64) -> laravel::Result<Vec<Self>> {
+        Self::query()
+            .filter(Self::deleted_at.is_not_null() & Self::folder_id.eq(folder_id))
+            .order_by(Self::id)
+            .get()
+            .await
+    }
+
+    /// Tat ca file trong mot folder (ke ca da xoa mem).
+    pub async fn all_in_folder(folder_id: i64) -> laravel::Result<Vec<Self>> {
+        Self::query()
+            .filter(Self::folder_id.eq(folder_id))
+            .order_by(Self::id)
+            .get()
+            .await
+    }
+
+    pub async fn count_alive_in_folder(folder_id: i64) -> laravel::Result<u64> {
+        Self::query()
+            .filter(Self::deleted_at.is_null() & Self::folder_id.eq(folder_id))
+            .count()
+            .await
+    }
+
+    pub fn is_trashed(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
+    pub async fn soft_delete(&mut self) -> laravel::Result<()> {
+        let now: Timestamp = laravel::now().into();
+        db::table("files")
+            .filter(col("id").eq(self.id))
+            .update(values! { deleted_at: now })
+            .await?;
+        self.deleted_at = Some(now);
+        Ok(())
+    }
+
+    pub async fn restore(&mut self) -> laravel::Result<()> {
+        db::table("files")
+            .filter(col("id").eq(self.id))
+            .update(values! { deleted_at: None::<Timestamp> })
+            .await?;
+        self.deleted_at = None;
+        Ok(())
+    }
+
+    pub async fn force_delete(&self) -> laravel::Result<()> {
+        self.clone().delete().await?;
+        Ok(())
+    }
+
+    pub async fn has_permission(&self, user: &User, permission: &str) -> laravel::Result<bool> {
+        user.has_permission_to(&format!("Folder.{}.{}", self.folder_id, permission))
+            .await
+    }
+
+    pub async fn file_permissions(&self, user: &User) -> laravel::Result<FolderPermissions> {
+        user.folder_permissions(self.folder_id).await
+    }
+
+    /// Ten nguoi upload (dung cho field dong `upload_by`).
+    pub async fn upload_by_name(&self) -> laravel::Result<String> {
+        match User::find(self.user_id).await? {
+            Some(user) => Ok(user.name),
+            None => Ok(String::new()),
+        }
+    }
+}
+
+#[factory(File)]
+pub struct FileFactory;
+
+impl FileFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<File> {
+        create!(File {
+            name: Some(fake.unique().word()),
+            path: None::<String>,
+            file_type: "document".to_string(),
+            size: "0".to_string(),
+            folder_id: 1,
+            user_id: 1,
+        })
+    }
+}

@@ -1,0 +1,42 @@
+use laravel::prelude::*;
+use serde_json::{Value, json};
+
+/// Envelope JSON goc: `{success, message?, data?}`. Loi validation -> 400,
+/// khong tim thay -> 404, khong quyen -> 403, chua dang nhap -> 401 (do
+/// middleware `Authenticate` tra truoc khi vao handler).
+///
+/// Tat ca helper tra `Response` (khong phai `Json`) de `.with_status()`
+/// dung duoc: `Json::with_status` tra `Response`, khong tra lai `Json`.
+pub type ApiResult = laravel::Result<Response>;
+
+pub fn ok(data: Value) -> Response {
+    Json(json!({ "success": true, "data": data })).into_response()
+}
+
+pub fn ok_msg(message: impl Into<String>, data: Value) -> Response {
+    Json(json!({ "success": true, "message": message.into(), "data": data })).into_response()
+}
+
+pub fn message_only(message: impl Into<String>) -> Response {
+    Json(json!({ "message": message.into() })).into_response()
+}
+
+pub fn message_with_data(message: impl Into<String>, data: Value) -> Response {
+    Json(json!({ "message": message.into(), "data": data })).into_response()
+}
+
+pub fn fail(status: u16, message: impl Into<String>) -> Response {
+    Json(json!({ "success": false, "message": message.into() })).with_status(status)
+}
+
+pub fn bad_request(message: impl Into<String>) -> Response {
+    fail(400, message)
+}
+
+pub fn not_found(message: impl Into<String>) -> Response {
+    fail(404, message)
+}
+
+pub fn forbidden(message: impl Into<String>) -> Response {
+    fail(403, message)
+}

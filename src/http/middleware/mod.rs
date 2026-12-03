@@ -1,0 +1,11 @@
+mod bearer_skips_forgery;
+mod handle_inertia_requests;
+#[path = "require_admin.rs"]
+mod require_admin_module;
+
+pub use bearer_skips_forgery::BearerSkipsForgery;
+pub use handle_inertia_requests::HandleInertiaRequests;
+// Ten module va ten fn giong nhau (`require_admin`) gay xung dot E0255
+// neu `mod require_admin;` + `pub use require_admin::require_admin;`
+// cung nam trong mod nay — doi ten module o day, fn giu nguyen.
+pub use require_admin_module::require_admin;

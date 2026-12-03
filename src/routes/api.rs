@@ -1,0 +1,89 @@
+use laravel::auth::Authenticate;
+use laravel::prelude::*;
+
+use crate::http::guards::JwtAuth;
+use crate::http::handlers::{auth, authorize, files, folders};
+use crate::http::middleware::BearerSkipsForgery;
+use crate::http::middleware::require_admin;
+
+/// Tat ca API goc deu POST, giu nguyen method + envelope
+/// `{success, message?, data?}` (ke-hoach §5). JWT tro lai (vong JWT):
+/// login/register/refresh tra envelope `respondWithToken`
+/// (`access_token`/`token_type:"bearer"`/`expires_in`); logout blacklist
+/// Bearer (neu co) + xoa session.
+///
+/// LUU Y DANG KY: cac route nay duoc dang ky trong nhom `web` (co session)
+/// — nhom `api` cua framework la stateless nen session guard khong chay
+/// tren do. File nay chi dinh nghia route; `src/routes/web.rs` goi no
+/// trong `prefix("/api")`.
+///
+/// BAO VE: nhom protected dung `Authenticate::via::<JwtAuth>()` (dual
+/// auth session OR Bearer, xem `src/http/guards.rs`). Rieng
+/// `POST /api/auth/refresh` dung NGOAI nhom guard: guard thuong validate
+/// `exp` nen token het han se bi chan 401 truoc khi handler refresh kip
+/// chay — handler tu decode voi `validate_exp = false`.
+///
+/// CSRF: `login` + `refresh` mien han (client chua co token luc
+/// bootstrap); cac route con lai co Bearer thi wrapper
+/// `BearerSkipsForgery` (xem `src/app.rs`) cho qua, khong Bearer thi
+/// van chiu CSRF nhu cu.
+///
+/// Mien tru phai nham dung type `BearerSkipsForgery` — middleware CSRF
+/// trong nhom `web` hien la wrapper nay, khong con la
+/// `PreventRequestForgery` (xem `src/app.rs`). `.without_middleware`
+/// cua framework loai theo `TypeId` nen mien tru theo
+/// `PreventRequestForgery` la mien tru chet: wrapper van chay va tra
+/// 419 cho login tran (vong test JWT, `.bangiao/ket-qua-test-jwt.md`
+/// §1). Khong mien theo URI trong wrapper (phuong an (a)): danh sach
+/// URI dang chuoi se la ban sao thu hai cua danh sach route, de lech
+/// khi doi ten/duong dan, trong khi mien tru theo type gan ngay tren
+/// dinh nghia route.
+pub fn routes(route: &mut Router) {
+    // Login public (rate-limit o app.rs neu can them sau).
+    route
+        .post("/auth/login", auth::login)
+        .without_middleware::<BearerSkipsForgery>();
+    // Refresh public-guard (Bearer) — ngoai nhom guard (xem ghi chu tren).
+    route
+        .post("/auth/refresh", auth::refresh)
+        .without_middleware::<BearerSkipsForgery>();
+
+    route.middleware(Authenticate::via::<JwtAuth>()).group(|route| {
+        route.post("/auth/register", auth::register);
+        route.post("/auth/logout", auth::logout);
+        route.post("/auth/profile", auth::profile);
+        route.post("/auth/my-folder", auth::my_folders);
+        route.post("/auth/my-shortcut", auth::my_shortcuts);
+
+        route.post("/folders", folders::index);
+        route.post("/folders/create", folders::store);
+        route.post("/folders/update", folders::update);
+        route.post("/folders/delete", folders::destroy);
+        route.post("/folders/restore", folders::restore);
+        route.post("/folders/delete-permanently", folders::delete_permanently);
+        route.post("/folders/file-search", folders::search_file);
+        route.post("/folders/set-shortcut", folders::set_shortcut);
+
+        route.post("/file", files::index);
+        route.post("/file/upload", files::store);
+        route.post("/file/update", files::update);
+        route.post("/file/delete", files::destroy);
+        route.post("/trash", auth::trash);
+        route.post("/file/restore", files::restore);
+        route.post("/file/delete-permanently", files::delete_permanently);
+        route.post("/file/search", auth::search_file);
+        route.post("/getfile", files::get_file_url);
+        route.post("/file/set-shortcut", files::set_shortcut);
+
+        route.prefix("/admin").middleware(require_admin).group(|route| {
+            route.post("/folder/add-user", authorize::add_user_to_folder);
+            route.post("/folder/remove-user", authorize::remove_user_from_folder);
+            route.post("/folder/list-user", authorize::list_user_in_folder);
+            route.post("/folder/home", authorize::folders_home);
+            route.post("/list-user", auth::list_users);
+            route.post("/list-folder-of-user", authorize::list_folders_of_user);
+            route.post("/edit-user", auth::edit_user);
+            route.post("/delete-user", auth::delete_user);
+        });
+    });
+}
