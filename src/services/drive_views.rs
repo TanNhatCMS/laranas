@@ -14,8 +14,9 @@ use crate::models::{File, Folder, ShareLink, User};
 use crate::services::permissions;
 use crate::services::share_links::{ShareableKind, is_active};
 
-/// So ngay giu trong thung rac truoc khi xoa vinh vien (Req 9.5, 9.6).
-pub const TRASH_RETENTION_DAYS: i64 = 30;
+/// So ngay giu trong thung rac truoc khi xoa vinh vien (Req 9.5, 9.6): dung
+/// chung mot hang so voi Trash_Purger.
+pub use crate::services::trash_purge::TRASH_RETENTION_DAYS;
 /// So muc moi trang cua Recent (Req 9.10).
 pub const RECENT_PAGE_SIZE: u64 = 50;
 
