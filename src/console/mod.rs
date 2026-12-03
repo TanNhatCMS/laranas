@@ -12,4 +12,6 @@ fn schedule(schedule: &mut Schedule) {
     schedule.command("inspire").hourly();
     // Req 9.9: xoa vinh vien item thung rac qua han, moi ngay mot lan.
     schedule.job(crate::jobs::TrashPurgeJob).daily();
+    // Req 11.6: het han phien upload chia manh khong hoat dong 24 gio.
+    schedule.job(crate::jobs::UploadSessionExpiryJob).hourly();
 }

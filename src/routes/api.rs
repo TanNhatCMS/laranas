@@ -66,6 +66,10 @@ pub fn routes(route: &mut Router) {
         .post("/share/content", share_links::content)
         .without_middleware::<BearerSkipsForgery>();
 
+    route
+        .post("/share/thumbnail", share_links::thumbnail)
+        .without_middleware::<BearerSkipsForgery>();
+
     route.middleware(Authenticate::via::<JwtAuth>()).group(|route| {
         route.post("/auth/register", auth::register);
         route.post("/auth/profile", auth::profile);
@@ -88,6 +92,7 @@ pub fn routes(route: &mut Router) {
         route.post("/trash", auth::trash);
         route.post("/file/restore", files::restore);
         route.post("/file/delete-permanently", files::delete_permanently);
+        route.post("/file/thumbnail", files::thumbnail);
         route.post("/file/versions", files::versions);
         route.post("/file/versions/restore", files::restore_version);
         route.post("/file/search", auth::search_file);
