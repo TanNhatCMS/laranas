@@ -7,4 +7,5 @@ pub mod permissions;
 pub mod quota;
 pub mod share_links;
 pub mod storage;
+pub mod thumbnails;
 pub mod trash_purge;
