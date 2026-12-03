@@ -9,7 +9,7 @@ use crate::config::JwtConfig;
 use crate::http::handlers::common::required_id;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, User};
-use crate::services::{accents, jwt, messages};
+use crate::services::{accents, drive_views, jwt, messages};
 
 /// POST /api/v1/auth/register — chi admin. Tra 201 envelope
 /// `respondWithToken` (co `access_token`/`token_type`/`expires_in`).
@@ -381,13 +381,17 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
         for folder in &all_folders {
             if folder.is_trashed() {
                 let perms = folder.folder_permission(&user).await?;
-                folders_json.push(serialize::folder_json_raw(folder, &perms));
+                let mut value = serialize::folder_json_raw(folder, &perms);
+                drive_views::add_days_remaining(&mut value, folder.deleted_at);
+                folders_json.push(value);
                 trashed_ids.push(folder.id);
             } else {
                 for file in File::trashed_in_folder(folder.id).await? {
                     let perms = file.file_permissions(&user).await?;
                     let upload_by = file.upload_by_name().await?;
-                    files_json.push(serialize::file_json(&file, &perms, &upload_by));
+                    let mut value = serialize::file_json(&file, &perms, &upload_by);
+                    drive_views::add_days_remaining(&mut value, file.deleted_at);
+                    files_json.push(value);
                 }
             }
         }
@@ -417,7 +421,9 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
                     seen_folder_ids.push(folder.id);
                     trashed_ids.push(folder.id);
                     let perms = folder.folder_permission(&user).await?;
-                    folders_json.push(serialize::folder_json(&folder, &perms));
+                    let mut value = serialize::folder_json(&folder, &perms);
+                    drive_views::add_days_remaining(&mut value, folder.deleted_at);
+                    folders_json.push(value);
                 }
                 continue;
             }
@@ -426,7 +432,9 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
                     seen_file_ids.push(file.id);
                     let perms = file.file_permissions(&user).await?;
                     let upload_by = file.upload_by_name().await?;
-                    files_json.push(serialize::file_json(&file, &perms, &upload_by));
+                    let mut value = serialize::file_json(&file, &perms, &upload_by);
+                    drive_views::add_days_remaining(&mut value, file.deleted_at);
+                    files_json.push(value);
                 }
             }
         }
