@@ -8,7 +8,8 @@
 //! role, or a global admin), folders the actor cannot access, soft-deleted
 //! folders and files, and files with `updated_at` values drawn from a small
 //! range so ties occur. The expected set is computed independently from the
-//! generated data. Every page must hold at most 50 items; the pages together
+//! generated data (for a global admin: every live item created so far, since
+//! all cases share one database). Every page must hold at most 50 items; the pages together
 //! must contain exactly the accessible items, ordered by `updated_at`
 //! descending.
 
@@ -132,7 +133,11 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64, updated: u8, dele
         .expect("file id"))
 }
 
-async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
+async fn check_case(
+    app: &Application,
+    c: &Case,
+    world: &mut HashMap<(&'static str, i64), u8>,
+) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let tag = uuid::Uuid::new_v4();
     let owner = insert_user().await.map_err(e)?;
@@ -150,9 +155,18 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             .await
             .map_err(e)?;
         if f.readable {
-            permissions::assign_role(actor.id, &format!("Folder.{folder}.admin"))
+            let role = format!("Folder.{folder}.admin");
+            permissions::assign_role(actor.id, &role).await.map_err(e)?;
+            let role_id = permissions::ensure_role(&role).await.map_err(e)?;
+            let perm_id = permissions::ensure_permission(&format!("Folder.{folder}.read"))
                 .await
                 .map_err(e)?;
+            permissions::give_permission_to_role(role_id, perm_id).await.map_err(e)?;
+        }
+        // A global admin sees every live folder in the shared database,
+        // including those created by earlier cases (kept in `world`).
+        if !f.deleted {
+            world.insert(("folder", folder), f.updated);
         }
         let visible_folder = !f.deleted && (c.global_admin || f.readable);
         if visible_folder {
@@ -162,10 +176,17 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             let file = insert_file(&format!("file-{i}-{j}-{tag}"), folder, owner.id, *updated, *deleted)
                 .await
                 .map_err(e)?;
+            if !f.deleted && !deleted {
+                world.insert(("file", file), *updated);
+            }
             if visible_folder && !deleted {
                 expected.insert(("file", file), *updated);
             }
         }
+    }
+
+    if c.global_admin {
+        expected = world.clone();
     }
 
     let pages = expected.len().div_ceil(PAGE_SIZE).max(1);
@@ -196,7 +217,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             let key: (&'static str, i64) = (if kind == "file" { "file" } else { "folder" }, id);
             let updated = *expected
                 .get(&key)
-                .ok_or_else(|| format!("page {page} returned inaccessible or deleted item {kind}#{id}"))?;
+                .ok_or_else(|| format!("page {page} returned inaccessible or deleted item {kind}#{id}: {item}; tag {tag}"))?;
             seen.push(((kind, id), updated));
         }
     }
@@ -230,8 +251,9 @@ fn recent_view_is_ordered_and_capped_correctly() {
         .build()
         .unwrap()
         .block_on(app.scope(async || {
+            let mut world = HashMap::new();
             for (n, c) in cases.iter().enumerate() {
-                if let Err(message) = check_case(&handle, c).await {
+                if let Err(message) = check_case(&handle, c, &mut world).await {
                     panic!("case {n} failed: {message}\ncase: {c:#?}");
                 }
             }
