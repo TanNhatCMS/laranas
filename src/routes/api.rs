@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
 use crate::http::guards::JwtAuth;
-use crate::http::handlers::{auth, authorize, files, folders, quota, share_links};
+use crate::http::handlers::{auth, authorize, drive, files, folders, quota, share_links};
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
 
@@ -94,6 +94,10 @@ pub fn routes(route: &mut Router) {
         route.post("/getfile", files::get_file_url);
         route.post("/file/set-shortcut", files::set_shortcut);
         route.post("/storage/usage", quota::usage);
+        route.post("/stars/set", drive::set_star);
+        route.post("/starred", drive::starred);
+        route.post("/recent", drive::recent);
+        route.post("/shared-with-me", drive::shared_with_me);
 
         route.post("/share-links/create", share_links::create);
         route.post("/share-links/list", share_links::list);
