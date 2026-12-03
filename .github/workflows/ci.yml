@@ -53,7 +53,11 @@ jobs:
               run: cargo clippy --all-targets -- -D warnings
 
             - name: Test
-              run: cargo test
+              # Tests read .env.testing/.env, with process env taking
+              # precedence; CI has no .env file, and JWT_SECRET is
+              # required to boot, so generate a throwaway test secret
+              # for this run only (never committed anywhere).
+              run: JWT_SECRET=$(openssl rand -hex 32) cargo test
 
     frontend:
         name: Frontend
