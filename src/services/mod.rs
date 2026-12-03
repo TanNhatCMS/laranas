@@ -9,3 +9,4 @@ pub mod share_links;
 pub mod storage;
 pub mod thumbnails;
 pub mod trash_purge;
+pub mod upload_sessions;

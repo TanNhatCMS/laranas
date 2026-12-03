@@ -16,6 +16,7 @@ use crate::models::{File, Folder};
 use crate::services::file_versions::FileVersionService;
 use crate::services::quota::QuotaService;
 use crate::services::storage as storage_service;
+use crate::services::thumbnails::ThumbnailService;
 
 /// So ngay giu item trong thung rac truoc khi xoa vinh vien (Req 9.5). Dung
 /// chung voi phep tinh "so ngay con lai" cua danh sach thung rac (Req 9.6).
@@ -140,6 +141,7 @@ impl TrashPurger {
         })
         .await?;
         FileVersionService::delete_objects(&version_paths).await;
+        ThumbnailService::delete(file.id).await;
         if file_type != "link"
             && let Some(path) = path
         {
@@ -154,23 +156,26 @@ impl TrashPurger {
             return Ok(());
         };
         folder.delete_files_in_storage().await?;
-        let version_paths = db::transaction(async |_tx| {
+        let (version_paths, file_ids) = db::transaction(async |_tx| {
             QuotaService::release_folder_tree(folder.id).await?;
             let mut paths = Vec::new();
+            let mut file_ids = Vec::new();
             let mut stack = vec![folder.id];
             while let Some(folder_id) = stack.pop() {
                 for file in File::all_in_folder(folder_id).await? {
                     paths.extend(FileVersionService::detach_all(file.id).await?);
+                    file_ids.push(file.id);
                 }
                 for child in Folder::children_with_trashed(folder_id).await? {
                     stack.push(child.id);
                 }
             }
             folder.force_delete().await?;
-            Ok(paths)
+            Ok((paths, file_ids))
         })
         .await?;
         FileVersionService::delete_objects(&version_paths).await;
+        ThumbnailService::delete_many(&file_ids).await;
         Ok(())
     }
 }
