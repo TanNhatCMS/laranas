@@ -16,6 +16,7 @@ use crate::jobs::ThumbnailJob;
 use crate::models::{File, FileShortcut, Folder, User};
 use crate::services::file_versions::{FileVersion, FileVersionService, VersionError};
 use crate::services::quota::{self, QuotaService};
+use crate::services::thumbnails::{ThumbnailImage, ThumbnailService};
 use crate::services::{messages, storage as storage_service};
 
 /// Body cua `POST /api/v1/file/upload` (multipart `files[]` hoac JSON link).
@@ -54,6 +55,42 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
     Ok(respond::ok(json!({
         "file": serialize::file_json(&file, &perms, &upload_by),
     })))
+}
+
+/// Dong goi thumbnail (hoac icon thay the) thanh response anh. Dung chung cho
+/// route xac thuc va route Share_Link.
+pub fn thumbnail_response(image: ThumbnailImage) -> Response {
+    let bytes = storage::Bytes::from(image.bytes);
+    let cache = if image.placeholder {
+        "private, no-cache"
+    } else {
+        "private, max-age=300"
+    };
+    Streamed::channel(async move |sender| {
+        sender.send(bytes).await?;
+        Ok(())
+    })
+    .content_type(image.content_type)
+    .with_header("cache-control", cache)
+    .into_response()
+}
+
+/// POST /api/v1/file/thumbnail — `{id}`. Cung kiem tra quyen voi file goc
+/// (`read` tren folder cua file, Req 10.2): 404 khi file khong ton tai, 403
+/// khi khong du quyen. Thumbnail thieu / loi / file SVG -> icon SVG theo loai
+/// (Req 10.3).
+pub async fn thumbnail(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Response> {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(file) = File::find_alive(id).await? else {
+        return Ok(respond::not_found("Không tìm thấy tập tin"));
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+        return Ok(err);
+    }
+    Ok(thumbnail_response(ThumbnailService::load_or_placeholder(&file).await))
 }
 
 /// POST /api/v1/file/upload — upload nhieu file hoac tao link.
@@ -369,6 +406,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
         })
         .await?;
         FileVersionService::delete_objects(&version_paths).await;
+        ThumbnailService::delete(file.id).await;
         if file_type != "link"
             && let Some(path) = path
         {
@@ -439,6 +477,7 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     })
     .await?;
     FileVersionService::delete_objects(&version_paths).await;
+    ThumbnailService::delete(file.id).await;
     if file_type != "link"
         && let Some(path) = path
     {

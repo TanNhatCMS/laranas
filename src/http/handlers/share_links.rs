@@ -9,8 +9,10 @@ use laravel::stream::TryStreamExt;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
+use crate::http::handlers::files;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, ShareLink, User};
+use crate::services::thumbnails::ThumbnailService;
 use crate::services::share_links::{CreateError, ResolvedShareLink, ShareLinkService, ShareableKind};
 use crate::services::{messages, permissions::FolderPermissions};
 
@@ -215,6 +217,38 @@ pub async fn access(request: Request) -> respond::ApiResult {
             })))
         }
     }
+}
+
+/// POST /api/v1/share/thumbnail — cong khai, `{token, file_id?}`. Cung dieu
+/// kien truy cap voi `content` che do preview (link con hieu luc, file nam
+/// trong pham vi link, quyen `read`); `block_download` van cho xem thumbnail.
+pub async fn thumbnail(request: Request) -> laravel::Result<Response> {
+    let body = validate::body(&request).await;
+    let Some(token) = validate::as_str(&body, "token") else {
+        return Ok(invalid_link());
+    };
+    let Some(resolved) = ShareLinkService::resolve(token).await? else {
+        return Ok(invalid_link());
+    };
+    let file_id = match resolved.kind {
+        ShareableKind::File => resolved.link.shareable_id,
+        ShareableKind::Folder => match validate::as_i64(&body, "file_id") {
+            Some(id) => id,
+            None => return Ok(respond::bad_request(messages::required("file_id"))),
+        },
+    };
+    let Some(file) = File::find_alive(file_id).await? else {
+        return Ok(invalid_link());
+    };
+    if resolved.kind == ShareableKind::Folder && !folder_in_subtree(resolved.link.shareable_id, file.folder_id).await? {
+        return Ok(invalid_link());
+    }
+    if !resolved.access.read {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    Ok(files::thumbnail_response(
+        ThumbnailService::load_or_placeholder(&file).await,
+    ))
 }
 
 /// POST /api/v1/share/content — cong khai, `{token, file_id?, mode}` voi

@@ -10,6 +10,7 @@ use crate::models::{File, Folder, FolderShortcut, User};
 use crate::services::file_versions::FileVersionService;
 use crate::services::messages;
 use crate::services::quota::QuotaService;
+use crate::services::thumbnails::ThumbnailService;
 
 /// POST /api/v1/folders — chi tiet mot folder: parent, files, children,
 /// files_count, children_count, members. Quyen `read`.
@@ -266,24 +267,28 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
 /// Xoa vinh vien folder va giai phong quota cua moi file trong cay, cung
 /// mot transaction (Req 8.4).
 async fn force_delete_with_quota(folder: &Folder) -> laravel::Result<()> {
-    let version_paths = db::transaction(async |_tx| {
+    let (version_paths, file_ids) = db::transaction(async |_tx| {
         QuotaService::release_folder_tree(folder.id).await?;
         // Go phien ban cua moi file trong cay (Req 7.7); object xoa sau commit.
         let mut paths = Vec::new();
+        let mut file_ids = Vec::new();
         let mut stack = vec![folder.id];
         while let Some(folder_id) = stack.pop() {
             for file in File::all_in_folder(folder_id).await? {
                 paths.extend(FileVersionService::detach_all(file.id).await?);
+                file_ids.push(file.id);
             }
             for child in Folder::children_with_trashed(folder_id).await? {
                 stack.push(child.id);
             }
         }
         folder.force_delete().await?;
-        Ok(paths)
+        Ok((paths, file_ids))
     })
     .await?;
     FileVersionService::delete_objects(&version_paths).await;
+    // Thumbnail cua file trong cay (Req 10.5), xoa sau commit.
+    ThumbnailService::delete_many(&file_ids).await;
     Ok(())
 }
 
