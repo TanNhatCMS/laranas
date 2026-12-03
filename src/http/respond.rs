@@ -32,6 +32,16 @@ pub fn fail(status: u16, message: impl Into<String>) -> Response {
     Json(json!({ "success": false, "message": message.into() })).with_status(status)
 }
 
+/// HTTP 413 khi upload vuot quota (Req 8.3): tra used va quota bytes.
+pub fn quota_exceeded(used_bytes: i64, quota_bytes: i64) -> Response {
+    Json(json!({
+        "success": false,
+        "message": "Dung lượng lưu trữ vượt quá hạn mức.",
+        "data": { "used_bytes": used_bytes, "quota_bytes": quota_bytes },
+    }))
+    .with_status(413)
+}
+
 pub fn bad_request(message: impl Into<String>) -> Response {
     fail(400, message)
 }

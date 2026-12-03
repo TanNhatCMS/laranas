@@ -85,6 +85,16 @@ mọi khẳng định về Drive đều có nguồn 2026.
   `temporary-directory`. Các mục còn lại tự viết (quota, `share_links`, versions, comments,
   permission giữ lớp tự viết).
 
+## Quyết định thumbnail: do code LaraNAS tạo
+
+Theo `docs/laranas-compatibility-report.md` (mục laravel-medialibrary-rust, khuyến nghị
+`build in LaraNAS`), **thumbnail được tạo bởi code LaraNAS** (job trong hàng đợi `jobs` +
+`storage`), không dùng conversions của `laravel-medialibrary-rust`. Lý do chính: package đòi
+`laravel-rust =0.1.0` trong khi LaraNAS khóa 0.1.5, schema `media` không được docs mô tả, và
+package lưu thêm một bản file riêng. Các câu ở §2, §3 và §5 nói `medialibrary` conversions sinh
+thumbnail chỉ là kết quả đối chiếu ban đầu, nay được thay bằng quyết định này (Requirement 10.7,
+không áp dụng 10.6). `image-optimizer` vẫn chỉ là tùy chọn tối ưu ảnh, không sinh thumbnail.
+
 ## Phụ lục: các package Spatie Rust đối chiếu (nghiên cứu, chưa áp dụng)
 
 Đọc ngày 2026-12-03 từ 12 trang docs chính thức tại `spatie.be/docs/*-rust` + trang tổng quan

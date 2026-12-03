@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::http::handlers::common::{check_folder_permission, required_id};
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, FileShortcut, Folder, User};
+use crate::services::quota::{self, QuotaService};
 use crate::services::{messages, storage as storage_service};
 
 /// Body cua `POST /api/v1/file/upload` (multipart `files[]` hoac JSON link).
@@ -101,6 +102,19 @@ pub async fn store(Authenticated(user): Authenticated<User>, Valid(input): Valid
         return Ok(respond::bad_request(messages::required("File or path")));
     }
 
+    // Quota (Req 8.3): kiem tra TRUOC khi ghi bat ky noi dung nao.
+    let incoming: i64 = if has_files {
+        input
+            .files
+            .iter()
+            .fold(0i64, |acc, f| acc.saturating_add(i64::try_from(f.size()).unwrap_or(i64::MAX)))
+    } else {
+        quota::parse_size(0, input.size.as_deref().unwrap_or("0"))
+    };
+    if let Some(exceeded) = QuotaService::check_upload(user.id, incoming).await? {
+        return Ok(respond::quota_exceeded(exceeded.used_bytes, exceeded.quota_bytes));
+    }
+
     let mut files_json = Vec::new();
 
     if has_files {
@@ -119,13 +133,20 @@ pub async fn store(Authenticated(user): Authenticated<User>, Valid(input): Valid
             let path = storage_service::store_upload(upload, &stored_name).await?;
             let file_type = crate::models::determine_file_type(&mime);
             let name = input.name.clone().unwrap_or(stored_name);
-            let file: File = create!(File {
-                name: Some(name),
-                path: Some(path),
-                file_type: file_type.to_string(),
-                size: upload.size().to_string(),
-                folder_id: folder_id,
-                user_id: user.id,
+            let size = upload.size().to_string();
+            let size_bytes = quota::parse_size(0, &size);
+            let user_id = user.id;
+            let file: File = db::transaction(async |_tx| {
+                QuotaService::adjust(user_id, size_bytes).await?;
+                create!(File {
+                    name: Some(name),
+                    path: Some(path),
+                    file_type: file_type.to_string(),
+                    size: size,
+                    folder_id: folder_id,
+                    user_id: user_id,
+                })
+                .await
             })
             .await?;
             let perms = file.file_permissions(&user).await?;
@@ -143,13 +164,20 @@ pub async fn store(Authenticated(user): Authenticated<User>, Valid(input): Valid
         let Some(name) = input.name.clone() else {
             return Ok(respond::bad_request(messages::required("Name")));
         };
-        let file: File = create!(File {
-            name: Some(name),
-            path: Some(path),
-            file_type: "link".to_string(),
-            size: input.size.clone().unwrap_or_else(|| "0".to_string()),
-            folder_id: folder_id,
-            user_id: user.id,
+        let size = input.size.clone().unwrap_or_else(|| "0".to_string());
+        let size_bytes = quota::parse_size(0, &size);
+        let user_id = user.id;
+        let file: File = db::transaction(async |_tx| {
+            QuotaService::adjust(user_id, size_bytes).await?;
+            create!(File {
+                name: Some(name),
+                path: Some(path),
+                file_type: "link".to_string(),
+                size: size,
+                folder_id: folder_id,
+                user_id: user_id,
+            })
+            .await
         })
         .await?;
         let perms = file.file_permissions(&user).await?;
@@ -283,7 +311,11 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     if file.is_trashed() {
         let path = file.path.clone();
         let file_type = file.file_type.clone();
-        file.force_delete().await?;
+        db::transaction(async |_tx| {
+            QuotaService::release_file(&file).await?;
+            file.force_delete().await
+        })
+        .await?;
         if file_type != "link"
             && let Some(path) = path
         {
@@ -346,7 +378,11 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     let value = serialize::file_json(&file, &perms, &upload_by);
-    file.force_delete().await?;
+    db::transaction(async |_tx| {
+        QuotaService::release_file(&file).await?;
+        file.force_delete().await
+    })
+    .await?;
     if file_type != "link"
         && let Some(path) = path
     {

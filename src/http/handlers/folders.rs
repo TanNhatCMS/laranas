@@ -8,6 +8,7 @@ use crate::http::handlers::common::{check_folder_permission, required_id};
 use crate::http::{respond, serialize, validate};
 use crate::models::{Folder, FolderShortcut, User};
 use crate::services::messages;
+use crate::services::quota::QuotaService;
 
 /// POST /api/v1/folders — chi tiet mot folder: parent, files, children,
 /// files_count, children_count, members. Quyen `read`.
@@ -247,7 +248,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
 
     let message = if folder.is_trashed() {
         folder.delete_files_in_storage().await?;
-        folder.force_delete().await?;
+        force_delete_with_quota(&folder).await?;
         messages::deleted_permanently("Thư mục")
     } else {
         folder.soft_delete().await?;
@@ -259,6 +260,16 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
         message,
         json!({ "folder": { "id": folder.id, "name": folder.name } }),
     ))
+}
+
+/// Xoa vinh vien folder va giai phong quota cua moi file trong cay, cung
+/// mot transaction (Req 8.4).
+async fn force_delete_with_quota(folder: &Folder) -> laravel::Result<()> {
+    db::transaction(async |_tx| {
+        QuotaService::release_folder_tree(folder.id).await?;
+        folder.force_delete().await
+    })
+    .await
 }
 
 /// POST /api/v1/folders/restore — khoi phuc folder + con (de quy). Quyen
@@ -296,7 +307,7 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
         return Ok(respond::not_found(messages::not_found("Thư mục")));
     };
     folder.delete_files_in_storage().await?;
-    folder.force_delete().await?;
+    force_delete_with_quota(&folder).await?;
     Ok(respond::message_with_data(
         messages::deleted_permanently("Thư mục"),
         json!({ "folder": { "id": folder.id, "name": folder.name } }),

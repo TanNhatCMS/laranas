@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
 use crate::http::guards::JwtAuth;
-use crate::http::handlers::{auth, authorize, files, folders};
+use crate::http::handlers::{auth, authorize, files, folders, quota};
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
 
@@ -82,6 +82,7 @@ pub fn routes(route: &mut Router) {
         route.post("/file/search", auth::search_file);
         route.post("/getfile", files::get_file_url);
         route.post("/file/set-shortcut", files::set_shortcut);
+        route.post("/storage/usage", quota::usage);
 
         route.prefix("/admin").middleware(require_admin).group(|route| {
             route.post("/folder/add-user", authorize::add_user_to_folder);
@@ -92,6 +93,8 @@ pub fn routes(route: &mut Router) {
             route.post("/list-folder-of-user", authorize::list_folders_of_user);
             route.post("/edit-user", auth::edit_user);
             route.post("/delete-user", auth::delete_user);
+            route.post("/quota/set", quota::set_quota);
+            route.post("/quota/recalculate", quota::recalculate);
         });
     });
 }
