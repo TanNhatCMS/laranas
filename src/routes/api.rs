@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
 use crate::http::guards::JwtAuth;
-use crate::http::handlers::{auth, authorize, files, folders, quota};
+use crate::http::handlers::{auth, authorize, files, folders, quota, share_links};
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
 
@@ -57,6 +57,15 @@ pub fn routes(route: &mut Router) {
     // XSRF; co Bearer thi wrapper `BearerSkipsForgery` cho qua.
     route.post("/auth/logout", auth::logout);
 
+    // Truy cap Share_Link bang token (Req 6.2): khong can tai khoan, nen
+    // ngoai nhom guard va mien CSRF nhu login (khong co session/Bearer).
+    route
+        .post("/share/access", share_links::access)
+        .without_middleware::<BearerSkipsForgery>();
+    route
+        .post("/share/content", share_links::content)
+        .without_middleware::<BearerSkipsForgery>();
+
     route.middleware(Authenticate::via::<JwtAuth>()).group(|route| {
         route.post("/auth/register", auth::register);
         route.post("/auth/profile", auth::profile);
@@ -79,10 +88,16 @@ pub fn routes(route: &mut Router) {
         route.post("/trash", auth::trash);
         route.post("/file/restore", files::restore);
         route.post("/file/delete-permanently", files::delete_permanently);
+        route.post("/file/versions", files::versions);
+        route.post("/file/versions/restore", files::restore_version);
         route.post("/file/search", auth::search_file);
         route.post("/getfile", files::get_file_url);
         route.post("/file/set-shortcut", files::set_shortcut);
         route.post("/storage/usage", quota::usage);
+
+        route.post("/share-links/create", share_links::create);
+        route.post("/share-links/list", share_links::list);
+        route.post("/share-links/revoke", share_links::revoke);
 
         route.prefix("/admin").middleware(require_admin).group(|route| {
             route.post("/folder/add-user", authorize::add_user_to_folder);
