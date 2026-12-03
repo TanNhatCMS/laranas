@@ -11,6 +11,7 @@
         "ssr": "node bootstrap/ssr/app.js",
         "types:check": "tsc --noEmit",
         "test": "bun test resources/js",
+        "test:ui": "vitest run",
         "check": "vp check",
         "check:fix": "vp check --fix"
     },
@@ -29,13 +30,17 @@
         "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
     },
     "devDependencies": {
+        "@testing-library/react": "^16.3.3",
         "@types/node": "^26.0.0",
         "@vgpu/wgsl": "^0.6.0",
         "bun-types": "^1.4.5",
         "concurrently": "^10.0.6",
+        "fast-check": "^4.11.0",
+        "jsdom": "^31.0.1",
         "laravel-vite-plugin": "^3.2.0",
         "nodemon": "3.1.14",
-        "vite-plus": "1.9.0"
+        "vite-plus": "1.9.0",
+        "vitest": "^5.1.2"
     },
     "overrides": {
         "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
