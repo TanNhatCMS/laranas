@@ -22,40 +22,40 @@ mọi khẳng định về Drive đều có nguồn 2026.
 
 ## 2. Ma trận đối chiếu
 
-| Nhóm | Google Drive | LaraNAS hiện tại | Khoảng trống | Ưu tiên |
-|---|---|---|---|---|
-| Lưu trữ & quota | 15 GB miễn phí (tài khoản mới 5 GB tới khi xác minh SĐT), tới 5 TB/user trả phí; đồng hồ dung lượng | Không có quota, không có đồng hồ dung lượng, không có giới hạn theo user | Bảng quota + tính dung lượng đã dùng + chặn upload khi đầy | P0 |
-| Upload | Kéo thả, upload cả thư mục, nối lại khi đứt, file tới 5 TB | Upload đơn, tối đa 100 MiB | Upload thư mục, chunked/resumable upload, tăng giới hạn | P0 |
-| Chia sẻ link | Link cho người cụ thể / cả tổ chức / anyone with link; hạn dùng; chặn tải/in/copy | Không có share link | Bảng `share_links` (token, scope, role, expires_at, chặn download) + endpoint tạo/thu hồi + trang quản lý link | P0 |
-| Quyền trên file | Viewer / Commenter / Editor từng file/folder; kế thừa từ folder cha | Gán user vào folder (admin/editor/viewer kiểu Spatie); chưa có quyền riêng từng file | Mở rộng `check_folder_permission` xuống file + vai trò commenter + hết hạn quyền | P0 |
-| Shared drives | Ổ nhóm thuộc về team (tới 600 thành viên, 500k item), file không mất khi người rời đi | Chưa có; shortcut chỉ trỏ tới file/folder cá nhân | Loại folder `shared_drive` sở hữu bởi team + quyền quản trị riêng | P1 |
-| Versions | Lưu mọi phiên bản, đặt tên version, khôi phục bất kỳ bản nào | Không có bảng versions; upload đè là mất bản cũ | Bảng `file_versions` (file_id, version, size, hash, created_by) + giữ N bản + khôi phục | P0 |
-| Thùng rác | Tự xóa sau 30 ngày | Xóa mềm + khôi phục + xóa vĩnh viễn bằng tay; không tự xóa | Job dọn rác 30 ngày + hiển thị ngày còn lại | P0 |
-| Chế độ xem | My Drive, Shared with me, Recent, Starred, Trash, tìm kiếm | Chỉ Home + TrashList + UserManager | Trang Starred, Recent, Shared with me (bảng `file_stars`, truy vấn theo `updated_at`/quyền) | P0 |
-| Preview | Xem ảnh/video/PDF/Office ngay trong trình duyệt, thumbnail | Chỉ URL có ký mở file gốc; không thumbnail, không preview | Thumbnail (ảnh/video/PDF) + panel preview dùng `@harryy/react-file-browser` | P0 |
-| Tìm kiếm | Full-text trong nội dung, OCR ảnh/PDF, lọc loại/chủ/ngày; Gemini tìm + tóm tắt | Chỉ tên/đường dẫn | Lọc theo loại/ngày/chủ + tìm nội dung (text extraction cho txt/pdf/docx, FTS Postgres) + OCR sau; AI để P2 | P1 |
-| Bình luận & hoạt động | Comment, gợi ý, @mention, activity dashboard, thông báo | Không có comment, không có activity log | Bảng `comments` + `activity_log` (upload/sửa/share/xóa) + feed Hoạt động | P1 |
-| Đồng bộ & offline | Drive for desktop (stream/mirror, tới 4 tài khoản), app mobile, scan tài liệu thành PDF tìm được | Không có client; chỉ web | App desktop sync (Tauri/Electron, dùng API + delta sync) + PWA offline cơ bản; app mobile để sau | P2 |
-| Sửa tài liệu | Docs/Sheets/Slides sửa chung thời gian thực | Không có | KHÔNG tự build — tích hợp OnlyOffice hoặc Collabora qua WOPI | P2 |
-| Admin | Admin Console, Vault, DLP, phát hiện ransomware, mã hóa phía client | UserManager + gán user vào folder | Dashboard admin (dung lượng, user, file), audit log xem được, chính sách chia sẻ | P1 |
-| AI | Gemini trong Drive: tìm, tóm tắt, phân tích file | Không có | Để sau khi xong P0/P1; dùng VLM/model local đã có trên flex làm bước đầu | P2 |
-| Khác | File request (nhờ người khác upload vào folder), eSignature, labels | Không có | File request là P1 rẻ (link upload không cần đăng nhập + giới hạn folder); eSignature bỏ | P1/P2 |
+| Nhóm | Google Drive | LaraNAS hiện tại | Khoảng trống | Spatie Rust áp dụng được | Ưu tiên |
+|---|---|---|---|---|---|
+| Lưu trữ & quota | 15 GB miễn phí (tài khoản mới 5 GB tới khi xác minh SĐT), tới 5 TB/user trả phí; đồng hồ dung lượng | Không có quota, không có đồng hồ dung lượng, không có giới hạn theo user | Bảng quota + tính dung lượng đã dùng + chặn upload khi đầy | `health` — `UsedDiskSpaceCheck` gắn với đồng hồ dung lượng (gián tiếp); quota/chặn upload vẫn tự viết | P0 |
+| Upload | Kéo thả, upload cả thư mục, nối lại khi đứt, file tới 5 TB | Upload đơn, tối đa 100 MiB | Upload thư mục, chunked/resumable upload, tăng giới hạn | `temporary-directory` — thư mục tạm cho các part upload chunked (hạ tầng, gián tiếp) | P0 |
+| Chia sẻ link | Link cho người cụ thể / cả tổ chức / anyone with link; hạn dùng; chặn tải/in/copy | Không có share link | Bảng `share_links` (token, scope, role, expires_at, chặn download) + endpoint tạo/thu hồi + trang quản lý link | `url-signer` — trùng cơ chế ký URL đã có; chỉ dùng nếu chuẩn hóa lại cách ký | P0 |
+| Quyền trên file | Viewer / Commenter / Editor từng file/folder; kế thừa từ folder cha | Gán user vào folder (admin/editor/viewer kiểu Spatie); chưa có quyền riêng từng file | Mở rộng `check_folder_permission` xuống file + vai trò commenter + hết hạn quyền | `permission` — thay lớp tự viết, không thêm tính năng; mới test trên SQLite | P0 |
+| Shared drives | Ổ nhóm thuộc về team (tới 600 thành viên, 500k item), file không mất khi người rời đi | Chưa có; shortcut chỉ trỏ tới file/folder cá nhân | Loại folder `shared_drive` sở hữu bởi team + quyền quản trị riêng | — | P1 |
+| Versions | Lưu mọi phiên bản, đặt tên version, khôi phục bất kỳ bản nào | Không có bảng versions; upload đè là mất bản cũ | Bảng `file_versions` (file_id, version, size, hash, created_by) + giữ N bản + khôi phục | — | P0 |
+| Thùng rác | Tự xóa sau 30 ngày | Xóa mềm + khôi phục + xóa vĩnh viễn bằng tay; không tự xóa | Job dọn rác 30 ngày + hiển thị ngày còn lại | — | P0 |
+| Chế độ xem | My Drive, Shared with me, Recent, Starred, Trash, tìm kiếm | Chỉ Home + TrashList + UserManager | Trang Starred, Recent, Shared with me (bảng `file_stars`, truy vấn theo `updated_at`/quyền) | — | P0 |
+| Preview | Xem ảnh/video/PDF/Office ngay trong trình duyệt, thumbnail | Chỉ URL có ký mở file gốc; không thumbnail, không preview | Thumbnail (ảnh/video/PDF) + panel preview dùng `@harryy/react-file-browser` | `medialibrary` — conversions sinh thumbnail (trực tiếp) + `image-optimizer` — tối ưu ảnh (gián tiếp) | P0 |
+| Tìm kiếm | Full-text trong nội dung, OCR ảnh/PDF, lọc loại/chủ/ngày; Gemini tìm + tóm tắt | Chỉ tên/đường dẫn | Lọc theo loại/ngày/chủ + tìm nội dung (text extraction cho txt/pdf/docx, FTS Postgres) + OCR sau; AI để P2 | `query-builder` — lọc theo loại/ngày/chủ (gián tiếp); không làm full-text/OCR | P1 |
+| Bình luận & hoạt động | Comment, gợi ý, @mention, activity dashboard, thông báo | Không có comment, không có activity log | Bảng `comments` + `activity_log` (upload/sửa/share/xóa) + feed Hoạt động | `activitylog` — ghi `activity_log` + observer tự động (trực tiếp, khớp nhất) | P1 |
+| Đồng bộ & offline | Drive for desktop (stream/mirror, tới 4 tài khoản), app mobile, scan tài liệu thành PDF tìm được | Không có client; chỉ web | App desktop sync (Tauri/Electron, dùng API + delta sync) + PWA offline cơ bản; app mobile để sau | — | P2 |
+| Sửa tài liệu | Docs/Sheets/Slides sửa chung thời gian thực | Không có | KHÔNG tự build — tích hợp OnlyOffice hoặc Collabora qua WOPI | — | P2 |
+| Admin | Admin Console, Vault, DLP, phát hiện ransomware, mã hóa phía client | UserManager + gán user vào folder | Dashboard admin (dung lượng, user, file), audit log xem được, chính sách chia sẻ | `health` — dashboard dung lượng (trực tiếp) + `activitylog` — audit log xem được + `suspicious-login` — phát hiện đăng nhập lạ (gián tiếp) | P1 |
+| AI | Gemini trong Drive: tìm, tóm tắt, phân tích file | Không có | Để sau khi xong P0/P1; dùng VLM/model local đã có trên flex làm bước đầu | — | P2 |
+| Khác | File request (nhờ người khác upload vào folder), eSignature, labels | Không có | File request là P1 rẻ (link upload không cần đăng nhập + giới hạn folder); eSignature bỏ | — | P1/P2 |
 
 ## 3. Lộ trình đề xuất
 
 ### Giai đoạn 1 — parity lõi (để dùng thay Drive cá nhân được)
-1. Share link + quyền file (viewer/editor, hạn dùng, chặn download) — bảng `share_links`.
+1. Share link + quyền file (viewer/editor, hạn dùng, chặn download) — bảng `share_links`. (`url-signer` trùng cơ chế ký đã có, chỉ dùng nếu chuẩn hóa lại.)
 2. File versions (giữ 10–30 bản, khôi phục).
-3. Quota + đồng hồ dung lượng (mặc định 15 GB/user như Drive, chỉnh được).
+3. Quota + đồng hồ dung lượng (mặc định 15 GB/user như Drive, chỉnh được). (`health` check dung lượng đĩa gắn với đồng hồ dung lượng.)
 4. Starred / Recent / Shared with me + trash tự xóa 30 ngày.
-5. Thumbnail + preview (dùng `@harryy/react-file-browser` đã đánh giá 03/12, hoặc panel preview riêng).
-6. Upload thư mục + chunked/resumable upload (nâng trần 100 MiB lên theo quota).
+5. Thumbnail + preview (dùng `@harryy/react-file-browser` đã đánh giá 03/12, hoặc panel preview riêng). (`medialibrary` conversions sinh thumbnail + `image-optimizer` tối ưu ảnh.)
+6. Upload thư mục + chunked/resumable upload (nâng trần 100 MiB lên theo quota). (`temporary-directory` làm thư mục tạm cho các part upload.)
 
 ### Giai đoạn 2 — làm việc nhóm
 7. Shared drives (ổ nhóm).
-8. Comments + @mention + activity feed + thông báo.
-9. Tìm kiếm nâng cao (lọc loại/ngày/chủ + full-text nội dung).
-10. File request + dashboard admin (audit log xem được).
+8. Comments + @mention + activity feed + thông báo. (`activitylog` ghi bảng `activity_log`.)
+9. Tìm kiếm nâng cao (lọc loại/ngày/chủ + full-text nội dung). (`query-builder` cho phần lọc theo loại/ngày/chủ.)
+10. File request + dashboard admin (audit log xem được). (`health` check dung lượng + `activitylog` audit log.)
 
 ### Giai đoạn 3 — hệ sinh thái
 11. App desktop đồng bộ (Tauri, delta sync qua API) + PWA offline.
@@ -79,6 +79,11 @@ mọi khẳng định về Drive đều có nguồn 2026.
   `PermissionDialog`, `VersionHistory`, `StorageMeter`, `PreviewPane`; mở rộng `MainList`.
 - Thứ tự làm: share + versions + quota trước (3 cái này chạm cùng tầng storage/permission),
   rồi tới views + preview, cuối cùng mới comments/activity.
+- Áp dụng Spatie Rust (nghiên cứu, chưa gắn vào code — xem Phụ lục): `activity_log` →
+  `activitylog`; thumbnail → `medialibrary` conversions (+ `image-optimizer`); `storage/usage` →
+  `health` checks; lọc/sắp xếp danh sách → `query-builder`; thư mục tạm cho chunked upload →
+  `temporary-directory`. Các mục còn lại tự viết (quota, `share_links`, versions, comments,
+  permission giữ lớp tự viết).
 
 ## Phụ lục: các package Spatie Rust đối chiếu (nghiên cứu, chưa áp dụng)
 
@@ -90,8 +95,9 @@ expect changes, and check each package's docs before you start."
 
 **Quyết định đang giữ (03/12, không đổi): đừng gắn package Spatie Rust nào vào LaraNAS lúc này.**
 Tất cả còn 0.1.x, mới soát API công khai, Spatie khuyên thử ở side project trước vì API còn đổi.
-Mục này chỉ ĐỐI CHIẾU package nào có thể lấp mục parity nào trong file này — không phải đề xuất
-cài đặt, không sửa code LaraNAS. Version dưới đây là version ghi trên chính trang docs của từng
+Mục này chỉ ĐỐI CHIẾU package nào có thể lấp mục parity nào trong file này — đã áp dụng vào
+ma trận §2 (cột "Spatie Rust áp dụng được"), lộ trình §3 và thay đổi kỹ thuật §5. Không phải đề
+xuất cài đặt, không sửa code LaraNAS. Version dưới đây là version ghi trên chính trang docs của từng
 package ngày 03/12 (một số đã lên 0.1.1/0.1.2, không còn đồng loạt 0.1.0 như ghi nhận ban đầu);
 chỗ nào docs không ghi version thì ghi rõ "chưa xác minh".
 
