@@ -1,34 +1,124 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# LaraNAS
 
-## About Laravel
+[![CI](https://github.com/TanNhatCMS/laranas/actions/workflows/ci.yml/badge.svg)](https://github.com/TanNhatCMS/laranas/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+File manager kiểu NAS, chạy trên disk S3 — quản lý file, thư mục, chia sẻ và phân quyền qua giao diện web. Port từ bản gốc Laravel PHP 11 + Angular sang [Laravel Rust](https://laravel.com/rust/docs/) (Inertia + React).
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+## Tính năng
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- Quản lý file và thư mục: tạo, đổi tên, di chuyển, xóa, thùng rác, khôi phục, xóa vĩnh viễn.
+- Shortcut cho file và thư mục.
+- Phân quyền theo thư mục (kiểu Spatie): vai trò `viewer` / `editor` / ..., quyền kế thừa xuống thư mục con.
+- Tìm kiếm không phân biệt dấu tiếng Việt.
+- Link xem/tải file có chữ ký, hết hạn theo thời gian.
+- Quản trị người dùng: tạo/sửa/xóa user, phân trang, gán vai trò trong thư mục.
+- Lưu trữ: disk local hoặc S3 tương thích (MinIO / RustFS), chuyển đổi bằng `FILESYSTEM_DISK`.
+- Xác thực kép: JWT (Bearer) cho API + session cho giao diện web.
 
-## Learning Laravel
+## Công nghệ
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+- Backend: Laravel Rust 0.1.4, Rust 1.99, PostgreSQL 16, Redis (tùy chọn), S3.
+- Frontend: Inertia v3 + React 19 + TypeScript + Tailwind CSS 4, Vite Plus.
+- Tooling: Bun 1.4.5, `cargo test` / clippy / rustfmt.
+- CI: GitHub Actions — job Rust (fmt, clippy, test trên PostgreSQL) và job Frontend (bun: install, typecheck, check, build).
 
-## Code of Conduct
+## Yêu cầu
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+- Rust 1.99+ (`rustup` toolchain stable mới nhất dùng được)
+- Bun 1.4.5
+- PostgreSQL 16 (tạo database + user riêng, xem `.env.example`)
+- Tùy chọn: Redis 7+ và S3 tương thích (MinIO hoặc RustFS) nếu muốn dùng disk S3.
 
-## Security Vulnerabilities
+## Chạy local
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```bash
+git clone https://github.com/TanNhatCMS/laranas.git
+cd laranas
 
-## License
+cp .env.example .env
+# Sửa .env: DATABASE_URL trỏ PostgreSQL của bạn,
+# và đặt JWT_SECRET (xem mục dưới) — thiếu là app không boot.
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+bun install
+bun run build
+
+cargo run -- migrate
+SEED_ADMIN_PASSWORD=<mat-khau-manh> cargo run -- laranas:seed-admin
+
+cargo run
+# Mở http://localhost:8000
+```
+
+### JWT_SECRET (bắt buộc)
+
+App dùng JWT HS256 cho API. `JWT_SECRET` phải có ít nhất 32 ký tự, sinh bằng:
+
+```bash
+openssl rand -hex 32
+```
+
+Đặt giá trị đó vào `.env`. Mặc định theo bản gốc: access token sống 144000 phút (100 ngày), refresh 20160 phút (14 ngày, tính từ `iat` gốc). Đăng xuất đưa `jti` của token vào blacklist trong database.
+
+### Dùng disk S3
+
+```bash
+FILESYSTEM_DISK=s3 \
+AWS_ENDPOINT=http://127.0.0.1:9000 \
+AWS_BUCKET=laranas \
+AWS_ACCESS_KEY_ID=<key> \
+AWS_SECRET_ACCESS_KEY=<secret> \
+AWS_DEFAULT_REGION=us-east-1 \
+AWS_USE_PATH_STYLE_ENDPOINT=true \
+cargo run
+```
+
+Để trống `REDIS_URL` là tắt Redis (không tự fallback về `127.0.0.1:6379`); session/cache/queue khi đó dùng database.
+
+## API
+
+Mọi route API nằm trong nhóm `web` (session + CSRF), tiền tố `/api` — xem `src/routes/web.rs` và `src/routes/api.rs`. Response theo envelope của bản gốc:
+
+```json
+{ "success": true, "data": { "..." : "..." } }
+```
+
+Lỗi validation trả 400 với `{ "success": false, "message": "..." }`. Route `/api/*` chấp nhận Bearer JWT; không có Bearer thì fallback sang session. `POST /api/auth/refresh` nằm ngoài nhóm guard để token hết hạn vẫn refresh được.
+
+## Kiểm thử
+
+```bash
+cargo test            # 59 test, chạy trên PostgreSQL thật
+cargo clippy --all-targets   # phải 0 warning
+cargo fmt --check
+bun run types:check   # tsc --noEmit
+bun run check         # lint/format frontend
+bun run build
+```
+
+Test đọc `.env` local (không dùng `.env.testing`); cần `JWT_SECRET` và `DATABASE_URL` hợp lệ thì test mới chạy được.
+
+## Cấu trúc
+
+```
+src/app.rs            Cấu hình app, middleware, CSRF
+src/routes/           web.rs, api.rs, channels.rs
+src/http/handlers/    auth, folders, files, authorize, pages
+src/http/guards.rs    Guard dual-auth JwtAuth
+src/models/           User, Folder, File, Shortcut, Role, Permission
+src/services/         permissions, storage, messages, accents
+src/config/           filesystems (local/S3), redis, jwt
+database/migrations/  10 migration, forward-only
+resources/js/         Pages Inertia React + components
+tests/                auth, folders, files, jwt, admin, search
+```
+
+Chi tiết quá trình port (kế hoạch, thay đổi, kết quả test, phán quyết review) nằm trong `.bangiao/` — thư mục này không commit lên GitHub.
+
+## Trạng thái
+
+Laravel Rust vẫn đang beta (0.1.x), nên một số giới hạn của framework còn nguyên: body request khoảng 16 MiB trở lên có thể bị từ chối (413), và một số hành vi mặc định của framework (ví dụ thiếu `Accept: application/json` thì redirect về `/login`) vẫn giữ nguyên.
+
+## Giấy phép
+
+MIT — xem [LICENSE.md](LICENSE.md). Bản gốc File Manager (Laravel PHP + Angular) là mã nguồn trong `cloudnas-source`, được port lại tại đây.
