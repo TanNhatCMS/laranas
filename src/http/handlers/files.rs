@@ -1,5 +1,6 @@
 use base64::Engine;
 use laravel::auth::Authenticated;
+use laravel::config::Section;
 use laravel::db::{self, col, values};
 use laravel::http::{Streamed, UploadedFile};
 use laravel::model::create;
@@ -8,9 +9,11 @@ use laravel::storage;
 use laravel::stream::TryStreamExt;
 use serde_json::json;
 
+use crate::config::UploadConfig;
 use crate::http::handlers::common::{check_folder_permission, required_id};
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, FileShortcut, Folder, User};
+use crate::services::file_versions::{FileVersion, FileVersionService, VersionError};
 use crate::services::quota::{self, QuotaService};
 use crate::services::{messages, storage as storage_service};
 
@@ -62,7 +65,11 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 /// loi decode kieu scalar (vd `folder_id` khong phai so) tra 422 cua
 /// framework thay vi 400 envelope; cac loi nghiep vu van tra 400 nhu cu.
 /// `Valid` phai la argument cuoi cua handler.
-pub async fn store(Authenticated(user): Authenticated<User>, Valid(input): Valid<UploadInput>) -> respond::ApiResult {
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    upload_config: Section<UploadConfig>,
+    Valid(input): Valid<UploadInput>,
+) -> respond::ApiResult {
     let input = input;
 
     // Validate nhu `rules()` goc: type bat buoc thuoc File::TYPE,
@@ -79,7 +86,10 @@ pub async fn store(Authenticated(user): Authenticated<User>, Valid(input): Valid
     if Folder::find_alive(folder_id).await?.is_none() {
         return Ok(respond::bad_request(messages::exists("Folder")));
     }
-    if let Some(name) = input.name.as_deref()
+    // Upload file trung ten trong folder = thay the co phien ban (Req 11.9);
+    // chi tao link moi phai giu rule ten duy nhat.
+    if input.files.is_empty()
+        && let Some(name) = input.name.as_deref()
         && File::query()
             .filter(File::deleted_at.is_null() & File::name.eq(name) & File::folder_id.eq(folder_id))
             .count()
@@ -129,6 +139,37 @@ pub async fn store(Authenticated(user): Authenticated<User>, Valid(input): Valid
                 ));
             }
             let original = upload.client_name();
+
+            // Trung ten trong folder dich -> thay the noi dung, giu ban cu
+            // thanh File_Version (Req 7.1, 11.9). Can quyen sua tren folder.
+            let target_name = input.name.as_deref().unwrap_or(original);
+            if let Some(existing) = File::query()
+                .filter(
+                    File::deleted_at.is_null() & File::name.eq(target_name) & File::folder_id.eq(folder_id),
+                )
+                .first()
+                .await?
+            {
+                if let Some(err) = check_folder_permission(&user, folder_id, "update", false).await? {
+                    return Ok(err);
+                }
+                if !user.has_role("admin").await?
+                    && !user.has_permission_to(&format!("Folder.{folder_id}.update")).await?
+                {
+                    return Ok(respond::forbidden(messages::permission_denied()));
+                }
+                let bytes = upload.bytes().await?;
+                let limit = upload_config.max_file_versions;
+                let replaced = match FileVersionService::replace(&existing, bytes.into(), user.id, limit).await {
+                    Ok(file) => file,
+                    Err(err) => return version_error_response(err),
+                };
+                let perms = replaced.file_permissions(&user).await?;
+                let upload_by = replaced.upload_by_name().await?;
+                files_json.push(serialize::file_json(&replaced, &perms, &upload_by));
+                continue;
+            }
+
             let stored_name = storage_service::unique_name(original).await?;
             let path = storage_service::store_upload(upload, &stored_name).await?;
             let file_type = crate::models::determine_file_type(&mime);
@@ -311,11 +352,14 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     if file.is_trashed() {
         let path = file.path.clone();
         let file_type = file.file_type.clone();
-        db::transaction(async |_tx| {
+        let version_paths = db::transaction(async |_tx| {
             QuotaService::release_file(&file).await?;
-            file.force_delete().await
+            let paths = FileVersionService::detach_all(file.id).await?;
+            file.force_delete().await?;
+            Ok(paths)
         })
         .await?;
+        FileVersionService::delete_objects(&version_paths).await;
         if file_type != "link"
             && let Some(path) = path
         {
@@ -378,11 +422,14 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     let value = serialize::file_json(&file, &perms, &upload_by);
-    db::transaction(async |_tx| {
+    let version_paths = db::transaction(async |_tx| {
         QuotaService::release_file(&file).await?;
-        file.force_delete().await
+        let paths = FileVersionService::detach_all(file.id).await?;
+        file.force_delete().await?;
+        Ok(paths)
     })
     .await?;
+    FileVersionService::delete_objects(&version_paths).await;
     if file_type != "link"
         && let Some(path) = path
     {
@@ -515,4 +562,89 @@ pub async fn set_shortcut(Authenticated(user): Authenticated<User>, request: Req
         messages::set_to_not_shortcut("tập tin")
     };
     Ok(Json(json!({ "message": message, "success": true })).into_response())
+}
+
+/// Anh xa loi `FileVersionService` sang response (Req 7.6, 8.3).
+fn version_error_response(err: VersionError) -> laravel::Result<Response> {
+    match err {
+        VersionError::NotFound => Ok(respond::not_found(messages::not_found("Tập tin hoặc phiên bản"))),
+        VersionError::NoContent => Ok(respond::bad_request(messages::unique("Name"))),
+        VersionError::QuotaExceeded(exceeded) => Ok(respond::quota_exceeded(exceeded.used_bytes, exceeded.quota_bytes)),
+        VersionError::HashMismatch => Ok(respond::fail(
+            409,
+            "Nội dung phiên bản không còn khớp với mã băm đã lưu.",
+        )),
+        VersionError::Db(err) => Err(err),
+    }
+}
+
+async fn version_json(version: &FileVersion) -> laravel::Result<serde_json::Value> {
+    let created_by_name = match User::find(version.created_by).await? {
+        Some(creator) => creator.name,
+        None => String::new(),
+    };
+    Ok(json!({
+        "id": version.id,
+        "file_id": version.file_id,
+        "version_number": version.version_number,
+        "size": version.size.parse::<i64>().unwrap_or(0),
+        "content_hash": version.content_hash,
+        "created_by": version.created_by,
+        "created_by_name": created_by_name,
+        "created_at": version.created_at,
+    }))
+}
+
+/// POST /api/v1/file/versions — `{id}`. Phien ban cua file, version_number
+/// giam dan (Req 7.5). File khong co -> 404, khong du quyen `read` -> 403
+/// (Req 7.6).
+pub async fn versions(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(file) = File::find_alive(id).await? else {
+        return Ok(respond::not_found("Không tìm thấy tập tin"));
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+        return Ok(err);
+    }
+    let mut items = Vec::new();
+    for version in FileVersionService::list(file.id).await? {
+        items.push(version_json(&version).await?);
+    }
+    Ok(respond::ok(json!({ "versions": items })))
+}
+
+/// POST /api/v1/file/versions/restore — `{id, version_number}`. Can quyen sua
+/// (`update`) tren folder cua file (Req 7.4, 7.6).
+pub async fn restore_version(
+    Authenticated(user): Authenticated<User>,
+    upload_config: Section<UploadConfig>,
+    request: Request,
+) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(id) = required_id(&body) else {
+        return Ok(respond::bad_request(messages::required("ID")));
+    };
+    let Some(version_number) = validate::as_i64(&body, "version_number") else {
+        return Ok(respond::bad_request(messages::required("version_number")));
+    };
+    let Some(file) = File::find_alive(id).await? else {
+        return Ok(respond::not_found("Không tìm thấy tập tin"));
+    };
+    if let Some(err) = check_folder_permission(&user, file.folder_id, "update", false).await? {
+        return Ok(err);
+    }
+    let restored =
+        match FileVersionService::restore(&file, version_number, user.id, upload_config.max_file_versions).await {
+            Ok(file) => file,
+            Err(err) => return version_error_response(err),
+        };
+    let perms = restored.file_permissions(&user).await?;
+    let upload_by = restored.upload_by_name().await?;
+    Ok(respond::ok_msg(
+        "Đã khôi phục phiên bản!",
+        json!({ "file": serialize::file_json(&restored, &perms, &upload_by) }),
+    ))
 }
