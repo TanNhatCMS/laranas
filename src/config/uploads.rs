@@ -14,4 +14,7 @@ use laravel::config::Section;
 pub struct UploadConfig {
     #[env("UPLOAD_MAX_SIZE_MB", default = 100)]
     pub max_size_mb: usize,
+    /// So File_Version toi da giu cho moi file (Req 7.3).
+    #[env("FILE_VERSIONS_LIMIT", default = 20)]
+    pub max_file_versions: usize,
 }
