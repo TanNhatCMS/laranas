@@ -3,7 +3,7 @@
 [![CI](https://github.com/TanNhatCMS/laranas/actions/workflows/ci.yml/badge.svg)](https://github.com/TanNhatCMS/laranas/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-File manager kiểu NAS, chạy trên disk S3 — quản lý file, thư mục, chia sẻ và phân quyền qua giao diện web. Port từ bản gốc Laravel PHP 11 + Angular sang [Laravel Rust](https://laravel.com/rust/docs/) (Inertia + React).
+File manager kiểu NAS, chạy trên disk S3 — quản lý file, thư mục, chia sẻ và phân quyền qua giao diện web, xây bằng [Laravel Rust](https://laravel.com/rust/docs/) (Inertia + React).
 
 ## Tính năng
 
@@ -113,7 +113,7 @@ resources/js/         Pages Inertia React + components
 tests/                auth, folders, files, jwt, admin, search
 ```
 
-Chi tiết quá trình port (kế hoạch, thay đổi, kết quả test, phán quyết review) nằm trong `.bangiao/` — thư mục này không commit lên GitHub.
+Chi tiết kế hoạch, thay đổi, kết quả test và phán quyết review nằm trong `.bangiao/` — thư mục này không commit lên GitHub.
 
 ## Trạng thái
 
@@ -121,4 +121,4 @@ Laravel Rust vẫn đang beta (0.1.x), nên một số giới hạn của framew
 
 ## Giấy phép
 
-MIT — xem [LICENSE.md](LICENSE.md). Bản gốc File Manager (Laravel PHP + Angular) là mã nguồn trong `cloudnas-source`, được port lại tại đây.
+MIT — xem [LICENSE.md](LICENSE.md).
