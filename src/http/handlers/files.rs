@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::config::UploadConfig;
 use crate::http::handlers::common::{check_folder_permission, required_id};
 use crate::http::{respond, serialize, validate};
+use crate::jobs::ThumbnailJob;
 use crate::models::{File, FileShortcut, Folder, User};
 use crate::services::file_versions::{FileVersion, FileVersionService, VersionError};
 use crate::services::quota::{self, QuotaService};
@@ -164,6 +165,9 @@ pub async fn store(
                     Ok(file) => file,
                     Err(err) => return version_error_response(err),
                 };
+                if replaced.file_type == "image" {
+                    ThumbnailJob::queue_for(replaced.id).await;
+                }
                 let perms = replaced.file_permissions(&user).await?;
                 let upload_by = replaced.upload_by_name().await?;
                 files_json.push(serialize::file_json(&replaced, &perms, &upload_by));
@@ -190,6 +194,11 @@ pub async fn store(
                 .await
             })
             .await?;
+            // Thumbnail (Req 10.1, 10.3): queue sau khi transaction commit;
+            // loi chi duoc ghi log, khong lam hong upload.
+            if file.file_type == "image" {
+                ThumbnailJob::queue_for(file.id).await;
+            }
             let perms = file.file_permissions(&user).await?;
             files_json.push(serialize::file_json(&file, &perms, &user.name));
         }
