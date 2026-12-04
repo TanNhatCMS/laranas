@@ -1,4 +1,6 @@
 pub mod accents;
+pub mod activity_log;
+pub mod comments;
 pub mod drive_views;
 pub mod file_versions;
 pub mod jwt;
@@ -9,4 +11,5 @@ pub mod share_links;
 pub mod storage;
 pub mod thumbnails;
 pub mod trash_purge;
+pub mod upload_paths;
 pub mod upload_sessions;
