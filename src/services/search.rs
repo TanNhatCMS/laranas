@@ -179,22 +179,22 @@ fn extract_docx(bytes: &[u8]) -> Result<String, String> {
     let mut in_text = false;
     loop {
         match reader.read_event().map_err(|e| format!("bad xml: {e}"))? {
-            Event::Start(e) if e.local_name().as_ref() == b"t" => in_text = true,
+            Event::Start(e) if e.local_name().as_ref() == "t" => in_text = true,
             Event::End(e) => match e.local_name().as_ref() {
-                b"t" => in_text = false,
-                b"p" => out.push('\n'),
+                "t" => in_text = false,
+                "p" => out.push('\n'),
                 _ => {}
             },
-            Event::Empty(e) if matches!(e.local_name().as_ref(), b"tab" | b"br") => out.push(' '),
-            Event::Text(t) if in_text => out.push_str(&t.decode().map_err(|e| format!("bad text: {e}"))?),
+            Event::Empty(e) if matches!(e.local_name().as_ref(), "tab" | "br") => out.push(' '),
+            Event::Text(t) if in_text => out.push_str(&Ok::<_, String>(t.xml10_content()).map_err(|e| format!("bad text: {e}"))?),
             Event::GeneralRef(r) if in_text => match r.resolve_char_ref() {
                 Ok(Some(c)) => out.push(c),
                 _ => match r.as_ref() {
-                    b"amp" => out.push('&'),
-                    b"lt" => out.push('<'),
-                    b"gt" => out.push('>'),
-                    b"quot" => out.push('"'),
-                    b"apos" => out.push('\''),
+                    "amp" => out.push('&'),
+                    "lt" => out.push('<'),
+                    "gt" => out.push('>'),
+                    "quot" => out.push('"'),
+                    "apos" => out.push('\''),
                     _ => {}
                 },
             },
@@ -290,7 +290,8 @@ impl ContentIndex {
             "%{}%",
             needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
         );
-        let rows = db::query!("SELECT file_id FROM file_contents WHERE content LIKE {pattern} ESCAPE '\\'")
+        let esc = "\\";
+        let rows = db::query!("SELECT file_id FROM file_contents WHERE content LIKE {pattern} ESCAPE {esc}")
             .select()
             .await?;
         rows.iter().map(|r| r.try_get::<i64>("file_id")).collect()
