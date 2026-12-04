@@ -21,6 +21,8 @@ export interface InitRequest {
     relativePath?: string;
     /** True when the upload replaces an existing file (Requirement 11.19). */
     replace?: boolean;
+    /** File bytes; held client-side by the transport, never sent through the queue. */
+    file?: Blob;
 }
 
 export interface InitResponse {
