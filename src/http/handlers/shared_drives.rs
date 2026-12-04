@@ -59,7 +59,7 @@ pub async fn list(_request: Request) -> respond::ApiResult {
 /// POST /api/v1/admin/shared-drives/members — `{drive_id}`.
 pub async fn members(request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(drive_id) = validate::as_i64(&body, "drive_id") else {
+    let Some(drive_id) = validate::as_u64(&body, "drive_id") else {
         return Ok(respond::bad_request(messages::required("drive_id")));
     };
     match SharedDriveService::members(drive_id).await {
@@ -92,10 +92,10 @@ enum MemberOp {
 
 async fn member_change(request: Request, op: MemberOp) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(drive_id) = validate::as_i64(&body, "drive_id") else {
+    let Some(drive_id) = validate::as_u64(&body, "drive_id") else {
         return Ok(respond::bad_request(messages::required("drive_id")));
     };
-    let Some(user_id) = validate::as_i64(&body, "user_id") else {
+    let Some(user_id) = validate::as_u64(&body, "user_id") else {
         return Ok(respond::bad_request(messages::required("user_id")));
     };
     let role = validate::as_str(&body, "role");
@@ -123,7 +123,7 @@ async fn member_change(request: Request, op: MemberOp) -> respond::ApiResult {
 /// POST /api/v1/admin/shared-drives/quota/set — `{drive_id, quota_bytes}`.
 pub async fn set_quota(request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(drive_id) = validate::as_i64(&body, "drive_id") else {
+    let Some(drive_id) = validate::as_u64(&body, "drive_id") else {
         return Ok(respond::bad_request(messages::required("drive_id")));
     };
     let Some(quota_bytes) = validate::as_i64(&body, "quota_bytes") else {

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Runs the CI lint/format steps before each commit (enabled by `bun install` via core.hooksPath).
+# Bypass once with `git commit --no-verify`.
+set -e
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+fail() {
+    echo "pre-commit: $1" >&2
+    exit 1
+}
+
+# vp check also formats Cargo.toml, YAML and JSON, so it runs on every commit.
+echo "pre-commit: vp check"
+bun run --silent check || fail "frontend lint/format failed — run \`bun run check:fix\`"
+
+if echo "$staged" | grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$'; then
+    echo "pre-commit: cargo fmt --check"
+    cargo fmt --check || fail "Rust formatting failed — run \`cargo fmt\`"
+    echo "pre-commit: cargo clippy --all-targets -- -D warnings"
+    cargo clippy --quiet --all-targets -- -D warnings || fail "clippy failed"
+fi
+
+if echo "$staged" | grep -qE '\.(ts|tsx)$|(^|/)tsconfig.*\.json$'; then
+    echo "pre-commit: tsc --noEmit"
+    bun run --silent types:check || fail "typecheck failed"
+fi

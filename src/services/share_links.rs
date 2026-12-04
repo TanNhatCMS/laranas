@@ -123,9 +123,9 @@ pub struct ShareLinkService;
 impl ShareLinkService {
     /// Tao Share_Link (Req 6.1). Goi sau khi da kiem tra `can_manage`.
     pub async fn create(
-        created_by: i64,
+        created_by: u64,
         kind: ShareableKind,
-        shareable_id: i64,
+        shareable_id: u64,
         role: &str,
         expires_at: Option<Timestamp>,
         block_download: bool,
@@ -194,7 +194,7 @@ impl ShareLinkService {
     /// Liet ke moi Share_Link con hieu luc cua mot muc (Req 6.6), moi nhat
     /// truoc. Token tho khong con (chi co hash): handler tra `id` + cac
     /// truong con lai.
-    pub async fn list_active(kind: ShareableKind, shareable_id: i64) -> laravel::Result<Vec<ShareLink>> {
+    pub async fn list_active(kind: ShareableKind, shareable_id: u64) -> laravel::Result<Vec<ShareLink>> {
         let now: Timestamp = laravel::now().into();
         let rows = ShareLink::query()
             .filter(ShareLink::shareable_type.eq(kind.as_str()) & ShareLink::shareable_id.eq(shareable_id))
@@ -210,17 +210,17 @@ impl ShareLinkService {
     }
 
     /// Co it nhat mot Share_Link con hieu luc tren muc nay (Req 6.13).
-    pub async fn has_active(kind: ShareableKind, shareable_id: i64) -> laravel::Result<bool> {
+    pub async fn has_active(kind: ShareableKind, shareable_id: u64) -> laravel::Result<bool> {
         Ok(!Self::list_active(kind, shareable_id).await?.is_empty())
     }
 
-    pub async fn find(id: i64) -> laravel::Result<Option<ShareLink>> {
+    pub async fn find(id: u64) -> laravel::Result<Option<ShareLink>> {
         ShareLink::query().filter(ShareLink::id.eq(id)).first().await
     }
 
     /// Thu hoi (Req 6.5): mot chieu, idempotent (giu `revoked_at` dau tien).
     /// Tra `false` neu id khong ton tai.
-    pub async fn revoke(id: i64) -> laravel::Result<bool> {
+    pub async fn revoke(id: u64) -> laravel::Result<bool> {
         let Some(link) = Self::find(id).await? else {
             return Ok(false);
         };
@@ -234,7 +234,7 @@ impl ShareLinkService {
         Ok(true)
     }
 
-    async fn target_alive(kind: ShareableKind, id: i64) -> laravel::Result<bool> {
+    async fn target_alive(kind: ShareableKind, id: u64) -> laravel::Result<bool> {
         Ok(match kind {
             ShareableKind::File => File::find_alive(id).await?.is_some(),
             ShareableKind::Folder => Folder::find_alive(id).await?.is_some(),
@@ -244,7 +244,7 @@ impl ShareLinkService {
     /// Chu so huu hoac admin cua folder (Req 6.7): admin toan cuc, chu file
     /// (voi file), hoac role `Folder.{id}.admin` tren folder (voi file thi la
     /// folder cha).
-    pub async fn can_manage(user_id: i64, kind: ShareableKind, shareable_id: i64) -> laravel::Result<bool> {
+    pub async fn can_manage(user_id: u64, kind: ShareableKind, shareable_id: u64) -> laravel::Result<bool> {
         if permissions::has_role(user_id, "admin").await? {
             return Ok(true);
         }
@@ -267,7 +267,7 @@ impl ShareLinkService {
 /// Quyen hieu luc cua user tren file (Req 6.8): neu user co bat ky quyen
 /// cap file (`File.{id}.{create|read|update|delete}`) thi dung bo quyen do;
 /// nguoc lai ap quyen role cua folder cha.
-pub async fn file_permissions(user_id: i64, file: &File) -> laravel::Result<FolderPermissions> {
+pub async fn file_permissions(user_id: u64, file: &File) -> laravel::Result<FolderPermissions> {
     if permissions::has_role(user_id, "admin").await? {
         return Ok(FolderPermissions::all_true());
     }

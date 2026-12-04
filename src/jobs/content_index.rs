@@ -6,7 +6,7 @@ use crate::services::search::ContentIndex;
 /// chi ghi log va khong thu lai; dispatch loi khong lam hong upload.
 #[derive(Queueable)]
 pub struct ContentIndexJob {
-    pub file_id: i64,
+    pub file_id: u64,
 }
 
 #[job(tries = 2, backoff = [30.seconds()])]
@@ -22,7 +22,7 @@ impl ContentIndexJob {
 
 impl ContentIndexJob {
     /// Xep job neu chi muc bat; loi dispatch chi duoc ghi log.
-    pub async fn queue_for(file_id: i64) {
+    pub async fn queue_for(file_id: u64) {
         if !crate::services::search::content_index_enabled() {
             return;
         }

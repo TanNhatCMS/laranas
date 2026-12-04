@@ -127,12 +127,12 @@ impl DashboardService {
     pub async fn total_used_bytes() -> laravel::Result<i64> {
         let mut total: i64 = 0;
         for row in db::query!("SELECT id, size FROM files").select().await? {
-            let id: i64 = row.try_get("id")?;
+            let id: u64 = row.try_get("id")?;
             let size: String = row.try_get("size")?;
             total = total.saturating_add(parse_size(id, &size));
         }
         for row in db::query!("SELECT file_id, size FROM file_versions").select().await? {
-            let file_id: i64 = row.try_get("file_id")?;
+            let file_id: u64 = row.try_get("file_id")?;
             let size: String = row.try_get("size")?;
             total = total.saturating_add(parse_size(file_id, &size));
         }

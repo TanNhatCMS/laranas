@@ -88,7 +88,7 @@ async fn check_upload_rejects_without_writing(_app: laravel::Application) -> lar
     let strategy = amounts();
     for case in 0..CASES {
         let (used, quota, incoming) = strategy.new_tree(&mut runner).expect("generate").current();
-        let user_id = i64::from(case) + 1;
+        let user_id = u64::from(case) + 1;
         let username = format!("u{user_id}");
         db::query!(
             "INSERT INTO users (id, name, username, password, created_at, updated_at) \

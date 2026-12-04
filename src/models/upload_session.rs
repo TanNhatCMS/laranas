@@ -5,9 +5,9 @@ use laravel::time::Timestamp;
 /// `expired`. `last_activity_at` la moc de quet het han 24 gio.
 #[model(table = "upload_sessions")]
 pub struct UploadSession {
-    pub id: i64,
-    pub user_id: i64,
-    pub folder_id: i64,
+    pub id: u64,
+    pub user_id: u64,
+    pub folder_id: u64,
     pub file_name: String,
     pub declared_size: i64,
     pub part_size: i64,

@@ -10,11 +10,11 @@ pub const ROLES: [&str; 3] = ["admin", "editor", "viewer"];
 
 #[model]
 pub struct Folder {
-    pub id: i64,
+    pub id: u64,
     pub name: String,
     #[default]
     pub permission: String,
-    pub folder_id: Option<i64>,
+    pub folder_id: Option<u64>,
     pub deleted_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -29,18 +29,18 @@ pub struct Members {
 }
 
 impl Folder {
-    pub async fn find_alive(id: i64) -> laravel::Result<Option<Self>> {
+    pub async fn find_alive(id: u64) -> laravel::Result<Option<Self>> {
         Self::query()
             .filter(Self::deleted_at.is_null() & Self::id.eq(id))
             .first()
             .await
     }
 
-    pub async fn find_with_trashed(id: i64) -> laravel::Result<Option<Self>> {
+    pub async fn find_with_trashed(id: u64) -> laravel::Result<Option<Self>> {
         Self::find(id).await
     }
 
-    pub async fn find_trashed(id: i64) -> laravel::Result<Option<Self>> {
+    pub async fn find_trashed(id: u64) -> laravel::Result<Option<Self>> {
         Self::query()
             .filter(Self::deleted_at.is_not_null() & Self::id.eq(id))
             .first()
@@ -48,7 +48,7 @@ impl Folder {
     }
 
     /// Tat ca folder con truc tiep (chua xoa mem).
-    pub async fn children_alive(parent_id: i64) -> laravel::Result<Vec<Self>> {
+    pub async fn children_alive(parent_id: u64) -> laravel::Result<Vec<Self>> {
         Self::query()
             .filter(Self::deleted_at.is_null() & Self::folder_id.eq(parent_id))
             .order_by(Self::id)
@@ -57,7 +57,7 @@ impl Folder {
     }
 
     /// Tat ca folder con truc tiep, ke ca da xoa mem.
-    pub async fn children_with_trashed(parent_id: i64) -> laravel::Result<Vec<Self>> {
+    pub async fn children_with_trashed(parent_id: u64) -> laravel::Result<Vec<Self>> {
         Self::query()
             .filter(Self::folder_id.eq(parent_id))
             .order_by(Self::id)
@@ -66,7 +66,7 @@ impl Folder {
     }
 
     /// Tat ca folder con truc tiep da xoa mem.
-    pub async fn children_trashed(parent_id: i64) -> laravel::Result<Vec<Self>> {
+    pub async fn children_trashed(parent_id: u64) -> laravel::Result<Vec<Self>> {
         Self::query()
             .filter(Self::deleted_at.is_not_null() & Self::folder_id.eq(parent_id))
             .order_by(Self::id)
@@ -301,7 +301,7 @@ impl Folder {
 
     /// Tat ca folder con cua `parent_id` (mac dinh 1 — folder goc), moi
     /// node kem `childrens` de quy. Dung cho `foldersHome`.
-    pub async fn get_all_children(parent_id: i64) -> laravel::Result<Vec<Self>> {
+    pub async fn get_all_children(parent_id: u64) -> laravel::Result<Vec<Self>> {
         Self::children_alive(parent_id).await
     }
 }
@@ -313,7 +313,7 @@ impl FolderFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<Folder> {
         create!(Folder {
             name: fake.unique().name(),
-            folder_id: None::<i64>,
+            folder_id: None::<u64>,
         })
     }
 }

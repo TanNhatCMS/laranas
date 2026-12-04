@@ -100,7 +100,7 @@ async fn folder_factory_name_is_person_name(app: Application) -> laravel::Result
 async fn folder_factory_names_are_unique_under_same_parent(app: Application) -> laravel::Result<()> {
     let parent = create!(Folder {
         name: "Parent Folder",
-        folder_id: None::<i64>,
+        folder_id: None::<u64>,
     })
     .await?;
 
@@ -130,7 +130,7 @@ async fn make_file_owner() -> laravel::Result<(User, Folder)> {
     .await?;
     let root = create!(Folder {
         name: "File Root",
-        folder_id: None::<i64>,
+        folder_id: None::<u64>,
     })
     .await?;
     Ok((user, root))

@@ -19,7 +19,7 @@ use laravel::time::Timestamp;
 use regression_support::*;
 use serde_json::{Value, json};
 
-async fn setup(app: &Application) -> (app::models::User, i64) {
+async fn setup(app: &Application) -> (app::models::User, u64) {
     let _ = app;
     let admin = make_admin("admin").await;
     let root = make_root("Home").await;
@@ -45,7 +45,7 @@ fn share_link_routes_create_list_access_content_thumbnail_revoke() {
         assert_eq!(status, 200, "{created}");
         assert_eq!(created["success"], json!(true));
         let token = created["data"]["token"].as_str().expect("token").to_string();
-        let link_id = created["data"]["id"].as_i64().unwrap();
+        let link_id = created["data"]["id"].as_u64().unwrap();
         assert!(created["data"].get("token_hash").is_none());
 
         let (status, listed) = post(
@@ -69,7 +69,7 @@ fn share_link_routes_create_list_access_content_thumbnail_revoke() {
             &body["data"]["link"],
             &["role", "expires_at", "block_download", "can_download"],
         );
-        assert_eq!(body["data"]["file"]["id"].as_i64(), Some(file_id));
+        assert_eq!(body["data"]["file"]["id"].as_u64(), Some(file_id));
 
         let res = app
             .post("/api/v1/share/content")
@@ -127,7 +127,7 @@ fn share_link_routes_create_list_access_content_thumbnail_revoke() {
         // revoke, then the token stops working.
         let (status, revoked) = post(&app, "/api/v1/share-links/revoke", &admin, json!({ "id": link_id })).await;
         assert_eq!(status, 200, "{revoked}");
-        assert_eq!(revoked["data"]["id"].as_i64(), Some(link_id));
+        assert_eq!(revoked["data"]["id"].as_u64(), Some(link_id));
         let res = app.post("/api/v1/share/access").json(json!({ "token": token })).await;
         assert_eq!(res.status().as_u16(), 404);
 
@@ -352,7 +352,7 @@ fn chunked_upload_init_part_status_complete_routes() {
         .await;
         assert_eq!(status, 200, "{init}");
         assert_keys(&init["data"], &["session_id", "part_size", "part_count"]);
-        let session = init["data"]["session_id"].as_i64().unwrap();
+        let session = init["data"]["session_id"].as_u64().unwrap();
 
         // Complete before any part: 422 with missing_parts, session kept.
         let (status, body) = post(
@@ -635,7 +635,7 @@ fn quota_and_shared_drive_routes() {
         for key in ["id", "name", "used_bytes", "quota_bytes", "file_count"] {
             assert!(drive.get(key).is_some(), "shared_drive keeps `{key}`: {drive}");
         }
-        let drive_id = drive["id"].as_i64().unwrap();
+        let drive_id = drive["id"].as_u64().unwrap();
         let (status, _) = post(
             &app,
             "/api/v1/admin/shared-drives/create",
@@ -704,7 +704,7 @@ fn quota_and_shared_drive_routes() {
 
 // -------------------------------------------------------------------- jobs
 
-async fn insert_file_row(name: &str, path: &str, folder_id: i64, user_id: i64) -> i64 {
+async fn insert_file_row(name: &str, path: &str, folder_id: u64, user_id: u64) -> u64 {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, {path}, 'file', '5', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -713,7 +713,7 @@ async fn insert_file_row(name: &str, path: &str, folder_id: i64, user_id: i64) -
     .await
     .expect("insert file");
     db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await
         .expect("select file")
         .expect("file id")
@@ -767,7 +767,7 @@ fn upload_session_expiry_job_expires_idle_sessions() {
             json!({ "folder_id": root, "file_name": "idle.png", "size": bytes.len() }),
         )
         .await;
-        let idle = init["data"]["session_id"].as_i64().unwrap();
+        let idle = init["data"]["session_id"].as_u64().unwrap();
         let (_, init) = post(
             &app,
             "/api/v1/upload/init",
@@ -775,7 +775,7 @@ fn upload_session_expiry_job_expires_idle_sessions() {
             json!({ "folder_id": root, "file_name": "fresh.png", "size": bytes.len() }),
         )
         .await;
-        let fresh = init["data"]["session_id"].as_i64().unwrap();
+        let fresh = init["data"]["session_id"].as_u64().unwrap();
         app.post(format!("/api/v1/upload/part?session_id={idle}&index=0"))
             .acting_as(&admin)
             .header("content-type", "application/octet-stream")
@@ -791,7 +791,7 @@ fn upload_session_expiry_job_expires_idle_sessions() {
 
         UploadSessionExpiryJob.handle().await.expect("expiry job");
 
-        let status = |id: i64| {
+        let status = |id: u64| {
             let app = app.clone();
             let admin = admin.clone();
             async move {
@@ -852,7 +852,7 @@ fn content_index_job_indexes_text_files_for_content_search() {
         .await;
         assert_eq!(status, 200, "{body}");
         let files: &Vec<Value> = body["data"]["files"].as_array().unwrap();
-        assert!(files.iter().any(|f| f["id"].as_i64() == Some(file_id)), "{body}");
+        assert!(files.iter().any(|f| f["id"].as_u64() == Some(file_id)), "{body}");
         // Without `content` the response shape is the old one and the match is by name only.
         let (_, body) = post(&app, "/api/v1/file/search", &admin, json!({ "name": "zebra" })).await;
         assert_eq!(body["data"]["files"].as_array().map(Vec::len), Some(0));

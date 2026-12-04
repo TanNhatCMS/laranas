@@ -37,9 +37,9 @@ pub(crate) fn parse_expiry(body: &Value) -> Result<Option<Timestamp>, ()> {
     }
 }
 
-fn parse_target(body: &Value) -> Option<(ShareableKind, i64)> {
+fn parse_target(body: &Value) -> Option<(ShareableKind, u64)> {
     let kind = ShareableKind::parse(validate::as_str(body, "shareable_type")?)?;
-    let id = validate::as_i64(body, "shareable_id")?;
+    let id = validate::as_u64(body, "shareable_id")?;
     Some((kind, id))
 }
 
@@ -108,7 +108,7 @@ pub async fn list(Authenticated(user): Authenticated<User>, request: Request) ->
 /// POST /api/v1/share-links/revoke — `{id}`. Idempotent.
 pub async fn revoke(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(id) = validate::as_i64(&body, "id") else {
+    let Some(id) = validate::as_u64(&body, "id") else {
         return Ok(respond::bad_request(messages::required("ID")));
     };
     let Some(link) = ShareLinkService::find(id).await? else {
@@ -158,7 +158,7 @@ fn access_perms(resolved: &ResolvedShareLink) -> FolderPermissions {
 }
 
 /// Folder `target` nam trong cay con cua `root` (hoac chinh `root`).
-async fn folder_in_subtree(root: i64, target: i64) -> laravel::Result<bool> {
+async fn folder_in_subtree(root: u64, target: u64) -> laravel::Result<bool> {
     let mut current = Some(target);
     // Gioi han do sau de khong lap vo han neu du lieu bi vong.
     for _ in 0..1024 {
@@ -206,7 +206,7 @@ pub async fn access(request: Request) -> respond::ApiResult {
         }
         ShareableKind::Folder => {
             let root_id = resolved.link.shareable_id;
-            let folder_id = validate::as_i64(&body, "folder_id").unwrap_or(root_id);
+            let folder_id = validate::as_u64(&body, "folder_id").unwrap_or(root_id);
             if !folder_in_subtree(root_id, folder_id).await? {
                 return Ok(invalid_link());
             }
@@ -247,7 +247,7 @@ pub async fn thumbnail(request: Request) -> laravel::Result<Response> {
     };
     let file_id = match resolved.kind {
         ShareableKind::File => resolved.link.shareable_id,
-        ShareableKind::Folder => match validate::as_i64(&body, "file_id") {
+        ShareableKind::Folder => match validate::as_u64(&body, "file_id") {
             Some(id) => id,
             None => return Ok(respond::bad_request(messages::required("file_id"))),
         },
@@ -285,7 +285,7 @@ pub async fn content(request: Request) -> laravel::Result<Response> {
 
     let file_id = match resolved.kind {
         ShareableKind::File => resolved.link.shareable_id,
-        ShareableKind::Folder => match validate::as_i64(&body, "file_id") {
+        ShareableKind::Folder => match validate::as_u64(&body, "file_id") {
             Some(id) => id,
             None => return Ok(respond::bad_request(messages::required("file_id"))),
         },

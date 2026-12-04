@@ -8,7 +8,7 @@ use crate::services::permissions;
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
-    pub id: i64,
+    pub id: u64,
     pub name: String,
     #[auth(username)]
     pub username: String,
@@ -46,7 +46,7 @@ impl User {
     }
 
     /// Bo 4 quyen cua user tren mot folder.
-    pub async fn folder_permissions(&self, folder_id: i64) -> laravel::Result<permissions::FolderPermissions> {
+    pub async fn folder_permissions(&self, folder_id: u64) -> laravel::Result<permissions::FolderPermissions> {
         permissions::folder_permissions(self.id, folder_id).await
     }
 }

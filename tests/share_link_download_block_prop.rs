@@ -93,7 +93,7 @@ fn application() -> laravel::Application {
         .create()
 }
 
-async fn seed() -> laravel::Result<(i64, i64, i64)> {
+async fn seed() -> laravel::Result<(u64, u64, u64)> {
     let username = format!("u-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO users (name, username, password, created_at, updated_at) \
@@ -102,7 +102,7 @@ async fn seed() -> laravel::Result<(i64, i64, i64)> {
     .insert()
     .await?;
     let user_id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     let folder_name = format!("root-{}", uuid::Uuid::new_v4());
@@ -113,7 +113,7 @@ async fn seed() -> laravel::Result<(i64, i64, i64)> {
     .insert()
     .await?;
     let folder_id = db::query!("SELECT id FROM folders WHERE name = {folder_name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     let file_name = format!("f-{}", uuid::Uuid::new_v4());
@@ -124,13 +124,13 @@ async fn seed() -> laravel::Result<(i64, i64, i64)> {
     .insert()
     .await?;
     let file_id = db::query!("SELECT id FROM files WHERE name = {file_name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id");
     Ok((user_id, folder_id, file_id))
 }
 
-async fn check(case: &Case, user_id: i64, folder_id: i64, file_id: i64) -> Result<(), String> {
+async fn check(case: &Case, user_id: u64, folder_id: u64, file_id: u64) -> Result<(), String> {
     let (kind, id) = if case.folder {
         (ShareableKind::Folder, folder_id)
     } else {

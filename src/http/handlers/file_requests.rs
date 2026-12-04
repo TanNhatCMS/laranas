@@ -31,7 +31,7 @@ fn invalid_request_link() -> Response {
 /// chi tra o day, mot lan duy nhat.
 pub async fn create(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(folder_id) = validate::as_i64(&body, "folder_id") else {
+    let Some(folder_id) = validate::as_u64(&body, "folder_id") else {
         return Ok(respond::bad_request(messages::required("folder_id")));
     };
     let Ok(expires_at) = parse_expiry(&body) else {
@@ -78,7 +78,7 @@ pub struct PublicUploadInput {
 }
 
 /// Ten chua trung trong folder: them hau to ` (n)` truoc phan mo rong.
-async fn free_name_in_folder(folder_id: i64, wanted: &str) -> laravel::Result<String> {
+async fn free_name_in_folder(folder_id: u64, wanted: &str) -> laravel::Result<String> {
     let (base, ext) = match wanted.rfind('.') {
         Some(i) if i > 0 => (&wanted[..i], &wanted[i..]),
         _ => (wanted, ""),

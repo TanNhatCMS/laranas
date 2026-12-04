@@ -111,13 +111,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, created_at, updated_at) \
          VALUES ({name}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -125,7 +125,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     Folder::find_alive(id)
@@ -136,7 +136,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     Ok(id)
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -144,13 +144,13 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
 
 /// Inserts an activity row with an explicit timestamp; returns its id.
-async fn insert_activity(model: &str, subject_id: i64, causer: i64, offset: i64) -> laravel::Result<i64> {
+async fn insert_activity(model: &str, subject_id: u64, causer: u64, offset: i64) -> laravel::Result<u64> {
     let at = laravel::time::Timestamp::from_second(BASE + offset).expect("timestamp");
     let subject = subject_id.to_string();
     let causer = causer.to_string();
@@ -162,7 +162,7 @@ async fn insert_activity(model: &str, subject_id: i64, causer: i64, offset: i64)
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM activity_log WHERE description = {tag}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("activity id"))
 }
@@ -173,10 +173,10 @@ async fn post(app: &Application, actor: &User, body: serde_json::Value) -> (u16,
     (status, response.json())
 }
 
-fn ids_of(json: &serde_json::Value) -> Vec<i64> {
+fn ids_of(json: &serde_json::Value) -> Vec<u64> {
     json["data"]["activities"]
         .as_array()
-        .map(|a| a.iter().map(|e| e["id"].as_i64().expect("entry id")).collect())
+        .map(|a| a.iter().map(|e| e["id"].as_u64().expect("entry id")).collect())
         .unwrap_or_default()
 }
 
@@ -222,7 +222,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let subject_id = if c.item_exists { real_id } else { real_id + 1_000_000 };
 
     // Entries are inserted in a scrambled order so id order differs from time order.
-    let mut expected: Vec<(i64, i64)> = Vec::new(); // (offset, id)
+    let mut expected: Vec<(i64, u64)> = Vec::new(); // (offset, id)
     for off in &c.target_offsets {
         let id = insert_activity(model, subject_id, owner.id, *off).await.map_err(e)?;
         expected.push((*off, id));
@@ -241,7 +241,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             .map_err(e)?;
     }
     expected.sort_by(|a, b| b.cmp(a));
-    let expected_ids: Vec<i64> = expected.iter().map(|(_, id)| *id).collect();
+    let expected_ids: Vec<u64> = expected.iter().map(|(_, id)| *id).collect();
 
     let can_read = !matches!(c.actor, Actor::Nobody | Actor::OtherFolderAdmin);
     let body = |page: i64, per_page: i64| serde_json::json!({ "subject_type": kind, "subject_id": subject_id, "page": page, "per_page": per_page });

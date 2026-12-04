@@ -166,7 +166,7 @@ async fn demo_folder_existing_is_kept(app: Application) -> laravel::Result<()> {
         .insert(values! {
             id: 1,
             name: "Home",
-            folder_id: None::<i64>,
+            folder_id: None::<u64>,
             permission: "create,read,update,delete",
             created_at: now,
             updated_at: now,

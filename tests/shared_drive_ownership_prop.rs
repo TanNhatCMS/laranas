@@ -79,13 +79,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, {parent}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -93,7 +93,7 @@ async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> 
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }

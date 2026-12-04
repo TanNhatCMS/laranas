@@ -56,22 +56,22 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 }
 
 /// `(folder_id, role)` cua user, bo role la (< 3 phan).
-async fn folder_role_ids(user: &User) -> laravel::Result<Vec<(i64, String)>> {
+async fn folder_role_ids(user: &User) -> laravel::Result<Vec<(u64, String)>> {
     let mut out = Vec::new();
     for role in user.role_names().await? {
         let parts: Vec<&str> = role.split('.').collect();
         if parts.len() < 3 {
             continue;
         }
-        if let Ok(id) = parts[1].parse::<i64>() {
+        if let Ok(id) = parts[1].parse::<u64>() {
             out.push((id, parts[2].to_string()));
         }
     }
     Ok(out)
 }
 
-fn annotate_role(value: &mut Value, role_ids: &[(i64, String)]) {
-    if let Some(id) = value.get("id").and_then(|v| v.as_i64())
+fn annotate_role(value: &mut Value, role_ids: &[(u64, String)]) {
+    if let Some(id) = value.get("id").and_then(|v| v.as_u64())
         && let Some((_, role)) = role_ids.iter().find(|(fid, _)| *fid == id)
     {
         value["role"] = json!(role);
@@ -212,7 +212,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
         .filter(col("id").eq(id))
         .update(values! { name: name.to_string() })
         .await?;
-    if let Some(new_parent) = validate::as_i64(&body, "folder_id") {
+    if let Some(new_parent) = validate::as_u64(&body, "folder_id") {
         db::table("folders")
             .filter(col("id").eq(id))
             .update(values! { folder_id: new_parent })
@@ -386,7 +386,7 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
 /// POST /api/v1/folders/set-shortcut — them/xoa folder khoi shortcut.
 pub async fn set_shortcut(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(folder_id) = validate::as_i64(&body, "folder_id") else {
+    let Some(folder_id) = validate::as_u64(&body, "folder_id") else {
         return Ok(respond::bad_request(messages::required("folder id")));
     };
     let Some(shortcut) = validate::as_bool(&body, "shortcut") else {

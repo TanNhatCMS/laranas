@@ -17,7 +17,7 @@ use tracing::{Event, Level, Metadata, Subscriber};
 #[derive(Debug, Default, Clone)]
 struct Captured {
     level: Option<Level>,
-    item_id: Option<i64>,
+    item_id: Option<u64>,
     error: String,
 }
 
@@ -27,13 +27,13 @@ struct FieldVisitor(Captured);
 impl Visit for FieldVisitor {
     fn record_i64(&mut self, field: &Field, value: i64) {
         if field.name() == "item_id" {
-            self.0.item_id = Some(value);
+            self.0.item_id = u64::try_from(value).ok();
         }
     }
 
     fn record_u64(&mut self, field: &Field, value: u64) {
         if field.name() == "item_id" {
-            self.0.item_id = i64::try_from(value).ok();
+            self.0.item_id = Some(value);
         }
     }
 
@@ -74,8 +74,8 @@ impl Subscriber for Collector {
 
 /// A batch of distinct ids plus the position of the one id whose purge fails
 /// and the error text it fails with.
-fn batch() -> impl Strategy<Value = (Vec<i64>, usize, String)> {
-    proptest::collection::btree_set(1i64..=10_000, 1..=20)
+fn batch() -> impl Strategy<Value = (Vec<u64>, usize, String)> {
+    proptest::collection::btree_set(1u64..=10_000, 1..=20)
         .prop_map(|set| set.into_iter().collect::<Vec<_>>())
         .prop_shuffle()
         .prop_flat_map(|ids| {
@@ -119,7 +119,7 @@ proptest! {
         prop_assert_eq!(&*attempted.lock().unwrap(), &ids);
 
         // Every other item was purged; only the failing one is reported as failed.
-        let expected_ok: Vec<i64> = ids.iter().copied().filter(|id| *id != failing).collect();
+        let expected_ok: Vec<u64> = ids.iter().copied().filter(|id| *id != failing).collect();
         prop_assert_eq!(ok, expected_ok);
         prop_assert_eq!(failed, vec![failing]);
 

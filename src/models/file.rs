@@ -54,33 +54,33 @@ pub fn determine_file_type(mime: &str) -> &'static str {
 
 #[model]
 pub struct File {
-    pub id: i64,
+    pub id: u64,
     pub name: Option<String>,
     pub path: Option<String>,
     #[column("type")]
     pub file_type: String,
     pub size: String,
-    pub folder_id: i64,
-    pub user_id: i64,
+    pub folder_id: u64,
+    pub user_id: u64,
     pub deleted_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
 impl File {
-    pub async fn find_alive(id: i64) -> laravel::Result<Option<Self>> {
+    pub async fn find_alive(id: u64) -> laravel::Result<Option<Self>> {
         Self::query()
             .filter(Self::deleted_at.is_null() & Self::id.eq(id))
             .first()
             .await
     }
 
-    pub async fn find_with_trashed(id: i64) -> laravel::Result<Option<Self>> {
+    pub async fn find_with_trashed(id: u64) -> laravel::Result<Option<Self>> {
         Self::find(id).await
     }
 
     /// File chua xoa mem trong mot folder.
-    pub async fn alive_in_folder(folder_id: i64) -> laravel::Result<Vec<Self>> {
+    pub async fn alive_in_folder(folder_id: u64) -> laravel::Result<Vec<Self>> {
         Self::query()
             .filter(Self::deleted_at.is_null() & Self::folder_id.eq(folder_id))
             .order_by(Self::id)
@@ -89,7 +89,7 @@ impl File {
     }
 
     /// File da xoa mem trong mot folder.
-    pub async fn trashed_in_folder(folder_id: i64) -> laravel::Result<Vec<Self>> {
+    pub async fn trashed_in_folder(folder_id: u64) -> laravel::Result<Vec<Self>> {
         Self::query()
             .filter(Self::deleted_at.is_not_null() & Self::folder_id.eq(folder_id))
             .order_by(Self::id)
@@ -98,7 +98,7 @@ impl File {
     }
 
     /// Tat ca file trong mot folder (ke ca da xoa mem).
-    pub async fn all_in_folder(folder_id: i64) -> laravel::Result<Vec<Self>> {
+    pub async fn all_in_folder(folder_id: u64) -> laravel::Result<Vec<Self>> {
         Self::query()
             .filter(Self::folder_id.eq(folder_id))
             .order_by(Self::id)
@@ -106,7 +106,7 @@ impl File {
             .await
     }
 
-    pub async fn count_alive_in_folder(folder_id: i64) -> laravel::Result<u64> {
+    pub async fn count_alive_in_folder(folder_id: u64) -> laravel::Result<u64> {
         Self::query()
             .filter(Self::deleted_at.is_null() & Self::folder_id.eq(folder_id))
             .count()

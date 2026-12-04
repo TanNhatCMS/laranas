@@ -21,7 +21,7 @@ pub async fn usage(Authenticated(user): Authenticated<User>) -> respond::ApiResu
 /// `/admin` da co `require_admin`).
 pub async fn set_quota(request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(user_id) = validate::as_i64(&body, "user_id") else {
+    let Some(user_id) = validate::as_u64(&body, "user_id") else {
         return Ok(respond::bad_request(messages::required("user_id")));
     };
     let Some(quota_bytes) = validate::as_i64(&body, "quota_bytes") else {
@@ -47,7 +47,7 @@ pub async fn set_quota(request: Request) -> respond::ApiResult {
 /// tinh lai cho moi user (Req 8.5).
 pub async fn recalculate(request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let user_id = validate::as_i64(&body, "user_id");
+    let user_id = validate::as_u64(&body, "user_id");
     if let Some(id) = user_id
         && User::find(id).await?.is_none()
     {

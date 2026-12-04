@@ -17,14 +17,14 @@ use crate::services::permissions;
 use crate::services::quota::QuotaService;
 
 /// Folder Home, cha cua moi folder goc cua drive.
-const HOME_FOLDER_ID: i64 = 1;
+const HOME_FOLDER_ID: u64 = 1;
 
 #[derive(Debug, Clone)]
 pub struct SharedDrive {
-    pub id: i64,
+    pub id: u64,
     pub name: String,
-    pub root_folder_id: i64,
-    pub created_by: i64,
+    pub root_folder_id: u64,
+    pub created_by: u64,
 }
 
 impl SharedDrive {
@@ -70,7 +70,7 @@ fn row_to_drive(row: &db::AnyRow) -> laravel::Result<SharedDrive> {
 }
 
 impl SharedDriveService {
-    pub async fn find(drive_id: i64) -> laravel::Result<Option<SharedDrive>> {
+    pub async fn find(drive_id: u64) -> laravel::Result<Option<SharedDrive>> {
         let row = db::query!("SELECT id, name, root_folder_id, created_by FROM shared_drives WHERE id = {drive_id}")
             .select_one()
             .await?;
@@ -119,7 +119,7 @@ impl SharedDriveService {
             .insert()
             .await?;
             let id = db::query!("SELECT id FROM shared_drives WHERE root_folder_id = {root_id}")
-                .scalar::<i64>()
+                .scalar::<u64>()
                 .await?
                 .unwrap_or(0);
             QuotaService::ensure_drive_row(id).await?;
@@ -129,7 +129,7 @@ impl SharedDriveService {
         Self::find(drive_id).await?.ok_or(DriveError::DriveNotFound)
     }
 
-    async fn root_of(drive_id: i64) -> Result<(SharedDrive, Folder), DriveError> {
+    async fn root_of(drive_id: u64) -> Result<(SharedDrive, Folder), DriveError> {
         let drive = Self::find(drive_id).await?.ok_or(DriveError::DriveNotFound)?;
         let root = Folder::find_with_trashed(drive.root_folder_id)
             .await?
@@ -148,13 +148,13 @@ impl SharedDriveService {
     }
 
     /// Thanh vien `{admin, editors, viewers}` cua folder goc.
-    pub async fn members(drive_id: i64) -> Result<crate::models::Members, DriveError> {
+    pub async fn members(drive_id: u64) -> Result<crate::models::Members, DriveError> {
         let (_, root) = Self::root_of(drive_id).await?;
         Ok(root.members().await?)
     }
 
     /// Them thanh vien voi mot role (de quy xuong cay folder cua drive).
-    pub async fn add_member(drive_id: i64, user_id: i64, role: &str) -> Result<(), DriveError> {
+    pub async fn add_member(drive_id: u64, user_id: u64, role: &str) -> Result<(), DriveError> {
         if !ROLES.contains(&role) {
             return Err(DriveError::InvalidRole);
         }
@@ -168,7 +168,7 @@ impl SharedDriveService {
     }
 
     /// Doi role thanh vien: go moi role cu, gan role moi (khac role cu thi moi doi).
-    pub async fn change_role(drive_id: i64, user_id: i64, role: &str) -> Result<(), DriveError> {
+    pub async fn change_role(drive_id: u64, user_id: u64, role: &str) -> Result<(), DriveError> {
         if !ROLES.contains(&role) {
             return Err(DriveError::InvalidRole);
         }
@@ -190,7 +190,7 @@ impl SharedDriveService {
     }
 
     /// Go thanh vien (Req 14.2): chi go role, KHONG dong den file.
-    pub async fn remove_member(drive_id: i64, user_id: i64) -> Result<(), DriveError> {
+    pub async fn remove_member(drive_id: u64, user_id: u64) -> Result<(), DriveError> {
         let (_, root) = Self::root_of(drive_id).await?;
         let user = User::find(user_id).await?.ok_or(DriveError::UserNotFound)?;
         if Self::member_role(&root, &user).await?.is_none() {
@@ -209,7 +209,7 @@ impl SharedDriveService {
     /// Goi TRUOC khi xoa user (Req 14.2): chuyen noi dung user da dua vao cac
     /// drive cho custodian de cascade xoa user khong xoa file cua drive.
     /// Custodian = admin toan cuc khac user (uu tien nguoi tao drive).
-    pub async fn detach_user(user_id: i64) -> Result<(), DriveError> {
+    pub async fn detach_user(user_id: u64) -> Result<(), DriveError> {
         let drives = Self::list().await?;
         if drives.is_empty() {
             return Ok(());
@@ -251,12 +251,12 @@ impl SharedDriveService {
     }
 
     /// Quota + usage cua drive.
-    pub async fn usage(drive_id: i64) -> Result<crate::services::quota::Usage, DriveError> {
+    pub async fn usage(drive_id: u64) -> Result<crate::services::quota::Usage, DriveError> {
         Self::find(drive_id).await?.ok_or(DriveError::DriveNotFound)?;
         Ok(QuotaService::drive_usage(drive_id).await?)
     }
 
-    pub async fn set_quota(drive_id: i64, quota_bytes: i64) -> Result<(), DriveError> {
+    pub async fn set_quota(drive_id: u64, quota_bytes: i64) -> Result<(), DriveError> {
         Self::find(drive_id).await?.ok_or(DriveError::DriveNotFound)?;
         QuotaService::set_drive_quota(drive_id, quota_bytes).await?;
         Ok(())

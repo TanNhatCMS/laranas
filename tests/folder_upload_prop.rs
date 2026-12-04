@@ -79,7 +79,7 @@ async fn insert_admin() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     permissions::assign_role(id, "admin").await?;
@@ -87,7 +87,7 @@ async fn insert_admin() -> laravel::Result<User> {
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_root(name: &str) -> laravel::Result<i64> {
+async fn insert_root(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, created_at, updated_at) \
          VALUES ({name}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -95,7 +95,7 @@ async fn insert_root(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     Folder::find_alive(id)
@@ -120,17 +120,17 @@ async fn folder_total() -> Result<i64, String> {
 }
 
 /// Alive child folder ids named `name` under `parent`.
-async fn children(parent: i64, name: &str) -> Result<Vec<i64>, String> {
+async fn children(parent: u64, name: &str) -> Result<Vec<u64>, String> {
     let rows = db::query!("SELECT id FROM folders WHERE folder_id = {parent} AND name = {name} AND deleted_at IS NULL")
         .select()
         .await
         .map_err(|e| format!("{e:?}"))?;
     rows.iter()
-        .map(|row| row.try_get::<i64>("id").map_err(|e| format!("{e:?}")))
+        .map(|row| row.try_get::<u64>("id").map_err(|e| format!("{e:?}")))
         .collect()
 }
 
-async fn alive_files(folder: i64, name: &str) -> Result<i64, String> {
+async fn alive_files(folder: u64, name: &str) -> Result<i64, String> {
     db::query!("SELECT COUNT(*) FROM files WHERE folder_id = {folder} AND name = {name} AND deleted_at IS NULL")
         .scalar::<i64>()
         .await
@@ -138,7 +138,7 @@ async fn alive_files(folder: i64, name: &str) -> Result<i64, String> {
         .map(|n| n.unwrap_or(0))
 }
 
-async fn alive_files_in(folder: i64) -> Result<i64, String> {
+async fn alive_files_in(folder: u64) -> Result<i64, String> {
     db::query!("SELECT COUNT(*) FROM files WHERE folder_id = {folder} AND deleted_at IS NULL")
         .scalar::<i64>()
         .await
@@ -182,7 +182,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         if status != 200 {
             return Err(format!("init {relative:?}: status {status} ({json})"));
         }
-        let session = json["data"]["session_id"].as_i64().ok_or("missing session_id")?;
+        let session = json["data"]["session_id"].as_u64().ok_or("missing session_id")?;
         let part = app
             .post(format!("/api/v1/upload/part?session_id={session}&index=0"))
             .acting_as(&admin)
@@ -213,7 +213,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     if created != prefixes.len() as i64 {
         return Err(format!("created {created} folders, expected {}", prefixes.len()));
     }
-    let mut ids: std::collections::BTreeMap<Vec<String>, i64> = std::collections::BTreeMap::new();
+    let mut ids: std::collections::BTreeMap<Vec<String>, u64> = std::collections::BTreeMap::new();
     ids.insert(Vec::new(), root);
     for prefix in &prefixes {
         let parent = ids[&prefix[..prefix.len() - 1].to_vec()];

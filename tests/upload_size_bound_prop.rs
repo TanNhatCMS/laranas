@@ -82,7 +82,7 @@ fn application() -> laravel::Application {
         .create()
 }
 
-async fn insert_user() -> laravel::Result<i64> {
+async fn insert_user() -> laravel::Result<u64> {
     let username = format!("u-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO users (name, username, password, created_at, updated_at) \
@@ -91,12 +91,12 @@ async fn insert_user() -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -104,12 +104,12 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn session_count(user_id: i64) -> laravel::Result<i64> {
+async fn session_count(user_id: u64) -> laravel::Result<i64> {
     Ok(
         db::query!("SELECT COUNT(*) FROM upload_sessions WHERE user_id = {user_id}")
             .scalar::<i64>()
@@ -134,7 +134,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
 
     if c.size <= remaining {
         let init = result.map_err(|err| format!("init rejected a size within remaining quota: {err:?}"))?;
-        if init.session_id <= 0 || sessions != 1 {
+        if init.session_id == 0 || sessions != 1 {
             return Err(format!(
                 "accepted but session id {} / row count {sessions}",
                 init.session_id

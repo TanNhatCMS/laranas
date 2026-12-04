@@ -33,7 +33,7 @@ struct Entry {
     actor: Option<i64>,
     action: usize,
     folder: bool,
-    subject_id: i64,
+    subject_id: u64,
     at: i64,
 }
 
@@ -42,7 +42,7 @@ struct Filters {
     actor: Option<i64>,
     action: Option<usize>,
     /// `Some((folder?, id?))`: subject_type, optional subject_id.
-    subject: Option<(bool, Option<i64>)>,
+    subject: Option<(bool, Option<u64>)>,
     from: Option<i64>,
     to: Option<i64>,
     from_rfc3339: bool,
@@ -60,7 +60,7 @@ fn entry() -> impl Strategy<Value = Entry> {
         prop::option::of(1i64..=3),
         0usize..ACTIONS.len(),
         any::<bool>(),
-        1i64..=3,
+        1u64..=3,
         0i64..SPAN,
     )
         .prop_map(|(actor, action, folder, subject_id, off)| Entry {
@@ -76,7 +76,7 @@ fn filters() -> impl Strategy<Value = Filters> {
     (
         prop::option::of(1i64..=3),
         prop::option::of(0usize..ACTIONS.len()),
-        prop::option::of((any::<bool>(), prop::option::of(1i64..=3))),
+        prop::option::of((any::<bool>(), prop::option::of(1u64..=3))),
         prop::option::of(0i64..SPAN),
         prop::option::of(0i64..SPAN),
         any::<bool>(),
@@ -132,7 +132,7 @@ async fn insert_user(prefix: &str) -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))

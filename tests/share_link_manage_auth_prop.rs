@@ -103,13 +103,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, {parent}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -117,12 +117,12 @@ async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> 
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -130,7 +130,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
@@ -141,7 +141,7 @@ async fn post(app: &Application, uri: &str, actor: &User, body: serde_json::Valu
     (status, response.json())
 }
 
-async fn link_count(shareable_id: i64, kind: ShareableKind) -> Result<i64, String> {
+async fn link_count(shareable_id: u64, kind: ShareableKind) -> Result<i64, String> {
     let kind = kind.as_str();
     db::query!("SELECT COUNT(*) FROM share_links WHERE shareable_type = {kind} AND shareable_id = {shareable_id}")
         .scalar::<i64>()

@@ -39,7 +39,7 @@ impl Subscriber for Capture {
     fn exit(&self, _: &Id) {}
 }
 
-fn run(file_id: i64, raw: &str) -> (i64, Vec<(Level, String)>) {
+fn run(file_id: u64, raw: &str) -> (i64, Vec<(Level, String)>) {
     let capture = Capture::default();
     let value = tracing::subscriber::with_default(capture.clone(), || parse_size(file_id, raw));
     let events = capture.0.lock().unwrap().clone();
@@ -68,7 +68,7 @@ proptest! {
     // **Validates: Requirements 8.7**
     #[test]
     fn unparseable_size_is_zero_with_warning_containing_file_id(
-        file_id in 1i64..i64::MAX,
+        file_id in 1u64..i64::MAX as u64,
         raw in unparseable(),
     ) {
         let (value, events) = run(file_id, &raw);
@@ -82,7 +82,7 @@ proptest! {
 
     // Complement: valid values are returned unchanged and without a warning.
     #[test]
-    fn valid_size_parses_without_warning(file_id in 1i64..i64::MAX, n in 0i64..=i64::MAX) {
+    fn valid_size_parses_without_warning(file_id in 1u64..i64::MAX as u64, n in 0i64..=i64::MAX) {
         let (value, events) = run(file_id, &n.to_string());
         prop_assert_eq!(value, n);
         prop_assert!(events.is_empty());

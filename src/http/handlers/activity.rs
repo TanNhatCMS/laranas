@@ -50,7 +50,7 @@ pub async fn feed(Authenticated(user): Authenticated<User>, request: Request) ->
     let Some(kind) = validate::as_str(&body, "subject_type").and_then(ShareableKind::parse) else {
         return Ok(respond::bad_request(messages::required("subject_type")));
     };
-    let Some(subject_id) = validate::as_i64(&body, "subject_id") else {
+    let Some(subject_id) = validate::as_u64(&body, "subject_id") else {
         return Ok(respond::bad_request(messages::required("subject_id")));
     };
     match ActivityLogService::can_view_feed(&user, kind, subject_id).await? {
@@ -76,7 +76,7 @@ pub async fn audit_log(Authenticated(user): Authenticated<User>, request: Reques
     let body = validate::body(&request).await;
     let mut filter = ActivityFilter::default();
     if body.get("actor_id").is_some_and(|v| !v.is_null()) {
-        let Some(actor) = validate::as_i64(&body, "actor_id") else {
+        let Some(actor) = validate::as_u64(&body, "actor_id") else {
             return Ok(respond::bad_request(messages::regex("actor_id")));
         };
         filter.actor_id = Some(actor);
@@ -88,7 +88,7 @@ pub async fn audit_log(Authenticated(user): Authenticated<User>, request: Reques
         let Some(kind) = validate::as_str(&body, "subject_type").and_then(ShareableKind::parse) else {
             return Ok(respond::bad_request(messages::in_list("subject_type")));
         };
-        match validate::as_i64(&body, "subject_id") {
+        match validate::as_u64(&body, "subject_id") {
             Some(id) => filter.subject = Some((kind, id)),
             None => filter.subject_kind = Some(kind),
         }

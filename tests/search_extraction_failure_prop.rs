@@ -99,7 +99,7 @@ fn docx(text: &str) -> Vec<u8> {
     buf.into_inner()
 }
 
-async fn insert_user() -> laravel::Result<i64> {
+async fn insert_user() -> laravel::Result<u64> {
     let username = format!("u-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO users (name, username, password, created_at, updated_at) \
@@ -108,12 +108,12 @@ async fn insert_user() -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -121,12 +121,12 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, path: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, path: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, {path}, 'document', '1', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -134,12 +134,12 @@ async fn insert_file(name: &str, path: &str, folder_id: i64, user_id: i64) -> la
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
 
-async fn index_row_count(file_id: i64) -> laravel::Result<i64> {
+async fn index_row_count(file_id: u64) -> laravel::Result<i64> {
     Ok(
         db::query!("SELECT COUNT(*) FROM file_contents WHERE file_id = {file_id}")
             .scalar::<i64>()
@@ -155,7 +155,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     let folder = insert_folder(&format!("folder-{unique}")).await.map_err(e)?;
 
     // (file id, token) per good file; failing file id; indexing order.
-    let mut good_files: Vec<(i64, String)> = Vec::new();
+    let mut good_files: Vec<(u64, String)> = Vec::new();
     for (i, g) in c.good.iter().enumerate() {
         let token = format!("tok{unique}g{i}");
         let text = format!("hello {token} world");
@@ -186,7 +186,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
         .map_err(e)?;
 
     // Index in an order where the failing file sits at `bad_pos`.
-    let mut order: Vec<i64> = good_files.iter().map(|(id, _)| *id).collect();
+    let mut order: Vec<u64> = good_files.iter().map(|(id, _)| *id).collect();
     order.insert(c.bad_pos, bad_id);
     for id in &order {
         let indexed = ContentIndex::index_file(*id)
@@ -215,7 +215,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     if found.contains(&bad_id) {
         return Err("failing file returned by content search".into());
     }
-    let mut expected: Vec<i64> = good_files.iter().map(|(id, _)| *id).collect();
+    let mut expected: Vec<u64> = good_files.iter().map(|(id, _)| *id).collect();
     let mut got = found;
     expected.sort_unstable();
     got.sort_unstable();

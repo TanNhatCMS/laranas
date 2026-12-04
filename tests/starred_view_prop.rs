@@ -90,13 +90,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str, deleted: bool) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, deleted: bool) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -104,7 +104,7 @@ async fn insert_folder(name: &str, deleted: bool) -> laravel::Result<i64> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     if deleted {
@@ -115,7 +115,7 @@ async fn insert_folder(name: &str, deleted: bool) -> laravel::Result<i64> {
     Ok(id)
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64, deleted: bool) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64, deleted: bool) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -123,7 +123,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64, deleted: bool) ->
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id");
     if deleted {
@@ -134,7 +134,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64, deleted: bool) ->
     Ok(id)
 }
 
-async fn star(user_id: i64, kind: &str, id: i64) -> laravel::Result<()> {
+async fn star(user_id: u64, kind: &str, id: u64) -> laravel::Result<()> {
     db::query!("INSERT INTO file_stars (user_id, starrable_type, starrable_id) VALUES ({user_id}, {kind}, {id})")
         .insert()
         .await?;
@@ -152,7 +152,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     }
 
     // items[i] = (kind, id); folders first, then files grouped by folder.
-    let mut items: Vec<(&'static str, i64)> = Vec::new();
+    let mut items: Vec<(&'static str, u64)> = Vec::new();
     let mut folder_ids = Vec::new();
     for f in 0..FOLDERS {
         let id = insert_folder(&format!("f{f}-{tag}"), c.deleted[f]).await.map_err(e)?;
@@ -221,7 +221,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let mut actual = BTreeSet::new();
     for item in list {
         let kind = item["item_type"].as_str().ok_or("missing item_type")?.to_string();
-        let id = item["id"].as_i64().ok_or("missing id")?;
+        let id = item["id"].as_u64().ok_or("missing id")?;
         if item["starred"] != serde_json::json!(true) {
             return Err(format!("item not flagged starred: {item}"));
         }

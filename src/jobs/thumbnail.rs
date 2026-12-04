@@ -8,7 +8,7 @@ use crate::services::thumbnails::ThumbnailService;
 /// `failed_jobs`) va file hien placeholder (Req 10.3, 10.7).
 #[derive(Queueable)]
 pub struct ThumbnailJob {
-    pub file_id: i64,
+    pub file_id: u64,
 }
 
 #[job(tries = 3, backoff = [10.seconds(), 1.minutes()])]
@@ -25,7 +25,7 @@ impl ThumbnailJob {
 impl ThumbnailJob {
     /// Xep job vao queue ma khong bao gio lam hong request goi (Req 10.3):
     /// loi dispatch chi duoc ghi log.
-    pub async fn queue_for(file_id: i64) {
+    pub async fn queue_for(file_id: u64) {
         if let Err(err) = Self::dispatch(Self { file_id }).await {
             tracing::error!(file_id, error = %err, "cannot queue thumbnail job for file {file_id}");
         }

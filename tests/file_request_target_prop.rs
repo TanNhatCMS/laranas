@@ -86,7 +86,7 @@ async fn insert_admin() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     permissions::assign_role(id, "admin").await?;
@@ -94,7 +94,7 @@ async fn insert_admin() -> laravel::Result<User> {
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> {
     match parent {
         Some(p) => {
             db::query!(
@@ -114,7 +114,7 @@ async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> 
         }
     }
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     Folder::find_alive(id)
@@ -125,7 +125,7 @@ async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> 
     Ok(id)
 }
 
-async fn alive_files_in(folder: i64) -> Result<i64, String> {
+async fn alive_files_in(folder: u64) -> Result<i64, String> {
     db::query!("SELECT COUNT(*) FROM files WHERE folder_id = {folder} AND deleted_at IS NULL")
         .scalar::<i64>()
         .await
@@ -143,7 +143,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     }
     let target = roots[c.target];
     let child = insert_folder(&format!("child-{tag}"), Some(target)).await.map_err(e)?;
-    let mut others: Vec<i64> = roots.iter().copied().filter(|id| *id != target).collect();
+    let mut others: Vec<u64> = roots.iter().copied().filter(|id| *id != target).collect();
     others.push(child);
 
     let created = FileRequestService::create(owner.id, target, None)

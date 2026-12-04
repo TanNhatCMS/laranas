@@ -163,7 +163,7 @@ pub fn decode_token(config: &JwtConfig, token: &str, validate_exp: bool) -> Opti
 /// Id user tu claim `sub` (String dang so). Token khong do app cap
 /// (vd `sub` khong parse duoc so) -> `None` -> coi nhu khong xac thuc
 /// duoc, khong dung `unwrap`.
-pub fn subject_user_id(claims: &JwtClaims) -> Option<i64> {
+pub fn subject_user_id(claims: &JwtClaims) -> Option<u64> {
     claims.sub.parse().ok()
 }
 
@@ -186,7 +186,7 @@ pub async fn is_blacklisted(jti: &str) -> laravel::Result<bool> {
 /// `expires_at` = `exp` cua access token: sau `exp` no chet o moi noi
 /// (access token khong bao gio refresh duoc nua) nen row co the xoa
 /// an toan.
-pub async fn blacklist_jti(jti: &str, user_id: i64, expires_at_epoch: u64) -> laravel::Result<()> {
+pub async fn blacklist_jti(jti: &str, user_id: u64, expires_at_epoch: u64) -> laravel::Result<()> {
     let now_epoch = now_epoch();
     let now_ts =
         Timestamp::from_second(now_epoch as i64).map_err(|_| laravel::Error::msg("Không tạo được mã token."))?;
@@ -219,7 +219,7 @@ pub async fn blacklist_jti(jti: &str, user_id: i64, expires_at_epoch: u64) -> la
 /// da `expires_at < now` (lazy cleanup, cung mau `blacklist_jti`).
 pub async fn store_refresh_token(
     jti_hash: &str,
-    user_id: i64,
+    user_id: u64,
     sid: &str,
     expires_at_epoch: u64,
 ) -> laravel::Result<()> {
@@ -271,7 +271,7 @@ pub async fn revoke_refresh_token(jti_hash: &str) -> laravel::Result<()> {
 /// Thu hoi TOAN BO refresh token cua mot phien (`sid`) cua mot user
 /// (logout bang access token / phat hien tai su dung refresh token da
 /// thu hoi — reuse detection).
-pub async fn revoke_refresh_family(sid: &str, user_id: i64) -> laravel::Result<()> {
+pub async fn revoke_refresh_family(sid: &str, user_id: u64) -> laravel::Result<()> {
     let now: Timestamp = laravel::now().into();
     db::table("refresh_tokens")
         .filter(col("sid").eq(sid) & col("user_id").eq(user_id))
@@ -282,7 +282,7 @@ pub async fn revoke_refresh_family(sid: &str, user_id: i64) -> laravel::Result<(
 
 /// Thu hoi toan bo refresh token cua mot user (phong thu khi logout gap
 /// token khong co `sid` hop le).
-pub async fn revoke_all_user_refresh_tokens(user_id: i64) -> laravel::Result<()> {
+pub async fn revoke_all_user_refresh_tokens(user_id: u64) -> laravel::Result<()> {
     let now: Timestamp = laravel::now().into();
     db::table("refresh_tokens")
         .filter(col("user_id").eq(user_id))

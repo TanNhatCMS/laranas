@@ -269,14 +269,14 @@ pub async fn my_folders(Authenticated(user): Authenticated<User>, request: Reque
 
     // Non-admin: parse role `Folder.{id}.{name}`; `count < 3 -> skip`.
     let roles = user.role_names().await?;
-    let mut list_roles: Vec<(i64, String)> = Vec::new();
-    let mut folder_ids: Vec<i64> = Vec::new();
+    let mut list_roles: Vec<(u64, String)> = Vec::new();
+    let mut folder_ids: Vec<u64> = Vec::new();
     for role in &roles {
         let parts: Vec<&str> = role.split('.').collect();
         if parts.len() < 3 {
             continue;
         }
-        let Ok(folder_id) = parts[1].parse::<i64>() else {
+        let Ok(folder_id) = parts[1].parse::<u64>() else {
             continue;
         };
         if !folder_ids.contains(&folder_id) {
@@ -306,7 +306,7 @@ pub async fn my_folders(Authenticated(user): Authenticated<User>, request: Reque
 
 /// Breadcrumb chi gom cac folder nam trong role list cua user (giong
 /// closure `$setBreadcrumb` trong `myFolders` goc).
-async fn breadcrumb_for_roles(folder: &Folder, role_folder_ids: &[i64]) -> laravel::Result<Vec<String>> {
+async fn breadcrumb_for_roles(folder: &Folder, role_folder_ids: &[u64]) -> laravel::Result<Vec<String>> {
     let mut names = Vec::new();
     let mut current = folder.clone();
     while let Some(parent) = current.parent().await? {
@@ -378,7 +378,7 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
 
     if is_admin {
         let all_folders = Folder::query().order_by(Folder::id).get().await?;
-        let mut trashed_ids: Vec<i64> = Vec::new();
+        let mut trashed_ids: Vec<u64> = Vec::new();
         for folder in &all_folders {
             if folder.is_trashed() {
                 let perms = folder.folder_permission(&user).await?;
@@ -398,20 +398,20 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
         }
         // Loc bo folder con ma parent da nam trong trash.
         folders_json.retain(|f| {
-            let parent = f["folder_id"].as_i64();
+            let parent = f["folder_id"].as_u64();
             !matches!(parent, Some(pid) if trashed_ids.contains(&pid))
         });
     } else {
         let roles = user.role_names().await?;
-        let mut seen_folder_ids: Vec<i64> = Vec::new();
-        let mut seen_file_ids: Vec<i64> = Vec::new();
-        let mut trashed_ids: Vec<i64> = Vec::new();
+        let mut seen_folder_ids: Vec<u64> = Vec::new();
+        let mut seen_file_ids: Vec<u64> = Vec::new();
+        let mut trashed_ids: Vec<u64> = Vec::new();
         for role in &roles {
             let parts: Vec<&str> = role.split('.').collect();
             if parts.len() < 2 {
                 continue;
             }
-            let Ok(folder_id) = parts[1].parse::<i64>() else {
+            let Ok(folder_id) = parts[1].parse::<u64>() else {
                 continue;
             };
             let Some(folder) = Folder::find_with_trashed(folder_id).await? else {
@@ -440,7 +440,7 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
             }
         }
         folders_json.retain(|f| {
-            let parent = f["folder_id"].as_i64();
+            let parent = f["folder_id"].as_u64();
             !matches!(parent, Some(pid) if trashed_ids.contains(&pid))
         });
     }
@@ -610,15 +610,15 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
         filters.owner_id = Some(
             match User::query().filter(User::username.eq(username.trim())).first().await? {
                 Some(owner) => owner.id,
-                None => -1,
+                None => 0,
             },
         );
     }
 
     let mut files: Vec<File> = Vec::new();
     let mut folders: Vec<Folder> = Vec::new();
-    let mut seen_file_ids: Vec<i64> = Vec::new();
-    let mut seen_folder_ids: Vec<i64> = Vec::new();
+    let mut seen_file_ids: Vec<u64> = Vec::new();
+    let mut seen_folder_ids: Vec<u64> = Vec::new();
 
     if is_admin {
         let found = if is_trashed {
@@ -660,7 +660,7 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
             if parts.len() < 2 {
                 continue;
             }
-            let Ok(folder_id) = parts[1].parse::<i64>() else {
+            let Ok(folder_id) = parts[1].parse::<u64>() else {
                 continue;
             };
             let folder = if is_trashed {

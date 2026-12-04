@@ -78,7 +78,7 @@ fn application() -> laravel::Application {
         .create()
 }
 
-async fn insert_user() -> laravel::Result<i64> {
+async fn insert_user() -> laravel::Result<u64> {
     let username = format!("u-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO users (name, username, password, created_at, updated_at) \
@@ -87,13 +87,13 @@ async fn insert_user() -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id"))
 }
 
 /// Creates a folder and a file inside it; returns `(folder_id, file_id)`.
-async fn insert_targets(user_id: i64) -> laravel::Result<(i64, i64)> {
+async fn insert_targets(user_id: u64) -> laravel::Result<(u64, u64)> {
     let folder = format!("folder-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
@@ -102,7 +102,7 @@ async fn insert_targets(user_id: i64) -> laravel::Result<(i64, i64)> {
     .insert()
     .await?;
     let folder_id = db::query!("SELECT id FROM folders WHERE name = {folder}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     let name = format!("file-{}", uuid::Uuid::new_v4());
@@ -113,7 +113,7 @@ async fn insert_targets(user_id: i64) -> laravel::Result<(i64, i64)> {
     .insert()
     .await?;
     let file_id = db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id");
     Ok((folder_id, file_id))

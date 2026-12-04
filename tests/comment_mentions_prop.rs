@@ -121,13 +121,13 @@ async fn insert_user(username: &str) -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, created_at, updated_at) \
          VALUES ({name}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -135,7 +135,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     Folder::find_alive(id)
@@ -146,7 +146,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     Ok(id)
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -154,12 +154,12 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
 
-async fn assign(user: &User, level: Level, folder: i64, unrelated: i64) -> laravel::Result<()> {
+async fn assign(user: &User, level: Level, folder: u64, unrelated: u64) -> laravel::Result<()> {
     match level {
         Level::Nobody => Ok(()),
         Level::GlobalAdmin => permissions::assign_role(user.id, "admin").await,
@@ -181,7 +181,7 @@ async fn count(sql_comments: bool) -> Result<i64, String> {
     n.map_err(|e| format!("{e:?}")).map(|n| n.unwrap_or(0))
 }
 
-async fn stored_mentions(comment_id: i64) -> Result<Vec<String>, String> {
+async fn stored_mentions(comment_id: u64) -> Result<Vec<String>, String> {
     let rows = db::query!(
         "SELECT u.username FROM comment_mentions m JOIN users u ON u.id = m.mentioned_user_id \
          WHERE m.comment_id = {comment_id}"
@@ -265,8 +265,8 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         return Err(format!("post: status {status}, expected 200 ({json})"));
     }
     let comment_id = json["data"]["comment"]["id"]
-        .as_i64()
-        .or_else(|| json["comment"]["id"].as_i64())
+        .as_u64()
+        .or_else(|| json["comment"]["id"].as_u64())
         .ok_or_else(|| format!("no comment id in {json}"))?;
     let stored = stored_mentions(comment_id).await?;
     if stored != expected {

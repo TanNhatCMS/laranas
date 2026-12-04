@@ -5,14 +5,14 @@ use laravel::time::Timestamp;
 /// `revoked_at` NULL = con hieu luc. `shareable_type` = "file" | "folder".
 #[model(table = "share_links")]
 pub struct ShareLink {
-    pub id: i64,
+    pub id: u64,
     pub token_hash: String,
     pub shareable_type: String,
-    pub shareable_id: i64,
+    pub shareable_id: u64,
     pub role: String,
     pub expires_at: Option<Timestamp>,
     pub block_download: bool,
-    pub created_by: i64,
+    pub created_by: u64,
     pub revoked_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

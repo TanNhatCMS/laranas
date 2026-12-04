@@ -46,7 +46,7 @@ struct NameRow {
 
 #[derive(FromRow)]
 struct IdRow {
-    id: i64,
+    id: u64,
 }
 
 #[derive(FromRow)]
@@ -55,8 +55,8 @@ struct RoleRow {
 }
 
 /// Tat ca ten role cua user (vd `admin`, `Folder.3.admin`).
-pub async fn role_names(user_id: i64) -> laravel::Result<Vec<String>> {
-    let ids: Vec<i64> = db::table("model_has_roles")
+pub async fn role_names(user_id: u64) -> laravel::Result<Vec<String>> {
+    let ids: Vec<u64> = db::table("model_has_roles")
         .filter(col("model_id").eq(user_id) & col("model_type").eq(MODEL_TYPE))
         .pluck("role_id")
         .await?;
@@ -69,7 +69,7 @@ pub async fn role_names(user_id: i64) -> laravel::Result<Vec<String>> {
 
 /// Ten role cua user kem `created_at` cua dong pivot (dung cho
 /// `listFoldersOfUser` — sort theo thoi gian gan role).
-pub async fn roles_with_created_at(user_id: i64) -> laravel::Result<Vec<(String, Option<laravel::time::Timestamp>)>> {
+pub async fn roles_with_created_at(user_id: u64) -> laravel::Result<Vec<(String, Option<laravel::time::Timestamp>)>> {
     let pivots: Vec<RolePivotRow> = db::table("model_has_roles")
         .filter(col("model_id").eq(user_id) & col("model_type").eq(MODEL_TYPE))
         .get()
@@ -86,11 +86,11 @@ pub async fn roles_with_created_at(user_id: i64) -> laravel::Result<Vec<(String,
 
 #[derive(FromRow)]
 struct RolePivotRow {
-    role_id: i64,
+    role_id: u64,
     created_at: Option<laravel::time::Timestamp>,
 }
 
-pub async fn has_role(user_id: i64, role: &str) -> laravel::Result<bool> {
+pub async fn has_role(user_id: u64, role: &str) -> laravel::Result<bool> {
     let role_id = role_id_by_name(role).await?;
     let Some(role_id) = role_id else {
         return Ok(false);
@@ -104,7 +104,7 @@ pub async fn has_role(user_id: i64, role: &str) -> laravel::Result<bool> {
 
 /// Spatie `can()`: quyen truc tiep (model_has_permissions) HOAC qua bat ky
 /// role nao cua user (role_has_permissions).
-pub async fn has_permission(user_id: i64, permission: &str) -> laravel::Result<bool> {
+pub async fn has_permission(user_id: u64, permission: &str) -> laravel::Result<bool> {
     let Some(perm_id) = permission_id_by_name(permission).await? else {
         return Ok(false);
     };
@@ -115,7 +115,7 @@ pub async fn has_permission(user_id: i64, permission: &str) -> laravel::Result<b
     if direct > 0 {
         return Ok(true);
     }
-    let role_ids: Vec<i64> = db::table("model_has_roles")
+    let role_ids: Vec<u64> = db::table("model_has_roles")
         .filter(col("model_id").eq(user_id) & col("model_type").eq(MODEL_TYPE))
         .pluck("role_id")
         .await?;
@@ -130,7 +130,7 @@ pub async fn has_permission(user_id: i64, permission: &str) -> laravel::Result<b
 }
 
 /// Bo 4 quyen cua user tren mot folder (admin toan cuc luon pass het).
-pub async fn folder_permissions(user_id: i64, folder_id: i64) -> laravel::Result<FolderPermissions> {
+pub async fn folder_permissions(user_id: u64, folder_id: u64) -> laravel::Result<FolderPermissions> {
     if has_role(user_id, "admin").await? {
         return Ok(FolderPermissions::all_true());
     }
@@ -142,7 +142,7 @@ pub async fn folder_permissions(user_id: i64, folder_id: i64) -> laravel::Result
     })
 }
 
-pub async fn role_id_by_name(name: &str) -> laravel::Result<Option<i64>> {
+pub async fn role_id_by_name(name: &str) -> laravel::Result<Option<u64>> {
     let row: Option<IdRow> = db::table("roles")
         .filter(col("name").eq(name) & col("guard_name").eq(GUARD))
         .first()
@@ -150,7 +150,7 @@ pub async fn role_id_by_name(name: &str) -> laravel::Result<Option<i64>> {
     Ok(row.map(|r| r.id))
 }
 
-pub async fn permission_id_by_name(name: &str) -> laravel::Result<Option<i64>> {
+pub async fn permission_id_by_name(name: &str) -> laravel::Result<Option<u64>> {
     let row: Option<IdRow> = db::table("permissions")
         .filter(col("name").eq(name) & col("guard_name").eq(GUARD))
         .first()
@@ -159,7 +159,7 @@ pub async fn permission_id_by_name(name: &str) -> laravel::Result<Option<i64>> {
 }
 
 /// Tao role neu chua co, tra id.
-pub async fn ensure_role(name: &str) -> laravel::Result<i64> {
+pub async fn ensure_role(name: &str) -> laravel::Result<u64> {
     if let Some(id) = role_id_by_name(name).await? {
         return Ok(id);
     }
@@ -172,7 +172,7 @@ pub async fn ensure_role(name: &str) -> laravel::Result<i64> {
 }
 
 /// Tao permission neu chua co, tra id.
-pub async fn ensure_permission(name: &str) -> laravel::Result<i64> {
+pub async fn ensure_permission(name: &str) -> laravel::Result<u64> {
     if let Some(id) = permission_id_by_name(name).await? {
         return Ok(id);
     }
@@ -185,7 +185,7 @@ pub async fn ensure_permission(name: &str) -> laravel::Result<i64> {
 }
 
 /// Gan permission cho role (bo qua neu da co).
-pub async fn give_permission_to_role(role_id: i64, permission_id: i64) -> laravel::Result<()> {
+pub async fn give_permission_to_role(role_id: u64, permission_id: u64) -> laravel::Result<()> {
     let count = db::table("role_has_permissions")
         .filter(col("role_id").eq(role_id) & col("permission_id").eq(permission_id))
         .count()
@@ -202,7 +202,7 @@ pub async fn give_permission_to_role(role_id: i64, permission_id: i64) -> larave
 }
 
 /// Gan role cho user (bo qua neu da co).
-pub async fn assign_role(user_id: i64, role_name: &str) -> laravel::Result<()> {
+pub async fn assign_role(user_id: u64, role_name: &str) -> laravel::Result<()> {
     let role_id = ensure_role(role_name).await?;
     let count = db::table("model_has_roles")
         .filter(col("role_id").eq(role_id) & col("model_id").eq(user_id) & col("model_type").eq(MODEL_TYPE))
@@ -221,7 +221,7 @@ pub async fn assign_role(user_id: i64, role_name: &str) -> laravel::Result<()> {
 }
 
 /// Go role khoi user (khong doi neu khong co).
-pub async fn remove_role(user_id: i64, role_name: &str) -> laravel::Result<()> {
+pub async fn remove_role(user_id: u64, role_name: &str) -> laravel::Result<()> {
     let Some(role_id) = role_id_by_name(role_name).await? else {
         return Ok(());
     };
@@ -237,7 +237,7 @@ pub async fn users_with_role(role_name: &str) -> laravel::Result<Vec<User>> {
     let Some(role_id) = role_id_by_name(role_name).await? else {
         return Ok(Vec::new());
     };
-    let user_ids: Vec<i64> = db::table("model_has_roles")
+    let user_ids: Vec<u64> = db::table("model_has_roles")
         .filter(col("role_id").eq(role_id) & col("model_type").eq(MODEL_TYPE))
         .pluck("model_id")
         .await?;

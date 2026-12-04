@@ -10,7 +10,7 @@ use crate::services::messages;
 /// Tra `Some(response-loi)` khi phai dung lai, `None` khi duoc phep.
 pub async fn check_folder_permission(
     user: &User,
-    folder_id: i64,
+    folder_id: u64,
     permission: &str,
     allow_trash: bool,
 ) -> laravel::Result<Option<Response>> {
@@ -35,6 +35,6 @@ pub async fn check_folder_permission(
 }
 
 /// Lay `id` bat buoc tu body; thieu -> `None` (call-site tra 400).
-pub fn required_id(body: &serde_json::Value) -> Option<i64> {
-    validate::as_i64(body, "id")
+pub fn required_id(body: &serde_json::Value) -> Option<u64> {
+    validate::as_u64(body, "id")
 }

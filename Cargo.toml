@@ -29,6 +29,10 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 quick-xml = "0.42"
 lopdf = { version = "0.48", default-features = false }
 fs4 = { version = "1.1.1", features = ["sync"] }
+spatie-laravel-medialibrary = { git = "https://github.com/TanNhatCMS/laravel-medialibrary-rust", branch = "laravel-0.2-compat", features = [
+    "s3",
+] }
+spatie-laravel-permission = { git = "https://github.com/TanNhatCMS/laravel-permission-rust", branch = "laravel-0.2-compat" }
 
 [dev-dependencies]
 # Property tests; SQLite is enabled for tests only (the app itself targets Postgres).

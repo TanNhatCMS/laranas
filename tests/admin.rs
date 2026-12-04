@@ -26,12 +26,12 @@ async fn make_user(username: &str, name: &str) -> laravel::Result<User> {
 async fn make_root() -> laravel::Result<Folder> {
     create!(Folder {
         name: "Home",
-        folder_id: None::<i64>,
+        folder_id: None::<u64>,
     })
     .await
 }
 
-async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, name: &str) -> i64 {
+async fn create_folder_via_api(app: &Application, admin: &User, parent_id: u64, name: &str) -> u64 {
     let res = app
         .post("/api/v1/folders/create")
         .acting_as(admin)
@@ -39,11 +39,11 @@ async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, 
         .await;
     res.assert_ok();
     res.json()["data"]["folder"]["id"]
-        .as_i64()
+        .as_u64()
         .expect("folder id trong response")
 }
 
-async fn add_user_to_folder(app: &Application, admin: &User, user_id: i64, folder_id: i64, role: &str) {
+async fn add_user_to_folder(app: &Application, admin: &User, user_id: u64, folder_id: u64, role: &str) {
     app.post("/api/v1/admin/folder/add-user")
         .acting_as(admin)
         .json(json!({ "authorization": [{ "user_id": user_id, "role": role, "folder_id": folder_id }] }))
@@ -265,7 +265,7 @@ async fn list_user_in_folder_returns_members(app: Application) -> laravel::Resul
     assert!(
         res.json()["data"]["viewers"]
             .as_array()
-            .is_some_and(|v| v.iter().any(|u| u["id"].as_i64() == Some(viewer.id))),
+            .is_some_and(|v| v.iter().any(|u| u["id"].as_u64() == Some(viewer.id))),
         "members.viewers phai co user vua them"
     );
     // Folder khong ton tai -> success:false (200 nhu goc).
@@ -309,7 +309,7 @@ async fn folders_home_returns_tree_with_childrens(app: Application) -> laravel::
     let data = res.json()["data"].clone();
     assert!(
         data.as_array()
-            .is_some_and(|nodes| nodes.iter().any(|n| n["id"].as_i64() == Some(child_id)
+            .is_some_and(|nodes| nodes.iter().any(|n| n["id"].as_u64() == Some(child_id)
                 && n["childrens"].as_array().map(|c| !c.is_empty()).unwrap_or(false))),
         "folders_home phai tra cay co field `childrens` (giu ten goc)"
     );
@@ -334,7 +334,7 @@ async fn list_folders_of_user_for_non_admin_and_admin(app: Application) -> larav
     assert!(
         folders
             .as_array()
-            .is_some_and(|f| f.iter().any(|x| x["id"].as_i64() == Some(folder_id)
+            .is_some_and(|f| f.iter().any(|x| x["id"].as_u64() == Some(folder_id)
                 && x["role"].as_str() == Some("viewer")
                 && x["model_role_created_at"].is_string())),
         "list-folders-of-user phai co folder + role + model_role_created_at"

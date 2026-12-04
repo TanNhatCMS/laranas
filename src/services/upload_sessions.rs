@@ -88,7 +88,7 @@ impl From<VersionError> for UploadError {
 /// Ket qua `init`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InitializedSession {
-    pub session_id: i64,
+    pub session_id: u64,
     pub part_size: i64,
     pub part_count: i64,
 }
@@ -141,11 +141,11 @@ pub fn missing_indexes(present: &[i64], count: i64) -> Vec<i64> {
 
 /// Object luu manh tam. Duong dan co dinh theo (phien, chi so) nen gui lai
 /// manh ghi de len cung object (Req 11.10).
-pub fn part_storage_path(session_id: i64, index: i64) -> String {
+pub fn part_storage_path(session_id: u64, index: i64) -> String {
     format!("uploads/{session_id}/{index}")
 }
 
-fn assembled_storage_path(session_id: i64) -> String {
+fn assembled_storage_path(session_id: u64) -> String {
     format!("uploads/{session_id}/assembled")
 }
 
@@ -169,7 +169,7 @@ fn file_type_for_name(name: &str) -> &'static str {
 /// duoc keo (khong giu ca file trong bo nho).
 fn parts_stream(
     disk: storage::Disk,
-    session_id: i64,
+    session_id: u64,
     count: i64,
 ) -> impl laravel::stream::Stream<Item = Result<Bytes, laravel::Error>> + Send + 'static {
     try_stream! {
@@ -196,8 +196,8 @@ impl UploadSessionService {
     /// Tao phien (Req 11.1). `declared_size` phai > 0, folder dich phai con
     /// song, quota con lai phai du (khong ghi gi truoc khi qua kiem tra).
     pub async fn init(
-        user_id: i64,
-        folder_id: i64,
+        user_id: u64,
+        folder_id: u64,
         file_name: &str,
         declared_size: i64,
     ) -> Result<InitializedSession, UploadError> {
@@ -234,14 +234,14 @@ impl UploadSessionService {
     }
 
     /// Phien cua user (None neu khong co / khong thuoc user).
-    async fn find_owned(session_id: i64, user_id: i64) -> laravel::Result<Option<UploadSession>> {
+    async fn find_owned(session_id: u64, user_id: u64) -> laravel::Result<Option<UploadSession>> {
         UploadSession::query()
             .filter(UploadSession::id.eq(session_id) & UploadSession::user_id.eq(user_id))
             .first()
             .await
     }
 
-    async fn received_indexes(session_id: i64) -> laravel::Result<Vec<i64>> {
+    async fn received_indexes(session_id: u64) -> laravel::Result<Vec<i64>> {
         let rows = db::query!(
             "SELECT part_index FROM upload_session_parts WHERE upload_session_id = {session_id} ORDER BY part_index"
         )
@@ -250,7 +250,7 @@ impl UploadSessionService {
         rows.iter().map(|row| row.try_get::<i64>("part_index")).collect()
     }
 
-    async fn touch(session_id: i64) -> laravel::Result<()> {
+    async fn touch(session_id: u64) -> laravel::Result<()> {
         let now = now_ts();
         db::table("upload_sessions")
             .filter(col("id").eq(session_id))
@@ -261,7 +261,7 @@ impl UploadSessionService {
 
     /// Luu mot manh (Req 11.2, 11.10). Gui lai cung chi so thay the manh cu,
     /// khong loi; luon dung mot ban luu cho moi chi so.
-    pub async fn put_part(session_id: i64, user_id: i64, index: i64, content: Bytes) -> Result<(), UploadError> {
+    pub async fn put_part(session_id: u64, user_id: u64, index: i64, content: Bytes) -> Result<(), UploadError> {
         let session = Self::find_owned(session_id, user_id)
             .await?
             .ok_or(UploadError::NotFound)?;
@@ -301,7 +301,7 @@ impl UploadSessionService {
 
     /// Truy van phien de tiep tuc (Req 11.5). Phien `expired`/`completed`
     /// van tra duoc (kem `status`) de client biet phai tao phien moi.
-    pub async fn status(session_id: i64, user_id: i64) -> Result<SessionStatus, UploadError> {
+    pub async fn status(session_id: u64, user_id: u64) -> Result<SessionStatus, UploadError> {
         let session = Self::find_owned(session_id, user_id)
             .await?
             .ok_or(UploadError::NotFound)?;
@@ -326,7 +326,7 @@ impl UploadSessionService {
     /// Ghep manh thanh file (Req 11.3, 11.4, 11.9). Moi loi truoc buoc tao
     /// file giu nguyen phien va cac manh. `versions_limit` la
     /// `UploadConfig::max_file_versions` (dung khi ghi de file co san).
-    pub async fn complete(session_id: i64, user_id: i64, versions_limit: usize) -> Result<Completed, UploadError> {
+    pub async fn complete(session_id: u64, user_id: u64, versions_limit: usize) -> Result<Completed, UploadError> {
         let session = Self::find_owned(session_id, user_id)
             .await?
             .ok_or(UploadError::NotFound)?;
@@ -376,7 +376,7 @@ impl UploadSessionService {
 
     /// Ghep manh vao mot object tam, theo thu tu chi so, bang luong (khong
     /// doc ca file vao bo nho). Tra duong dan object.
-    async fn assemble_to(session_id: i64, count: i64, destination: &str) -> laravel::Result<()> {
+    async fn assemble_to(session_id: u64, count: i64, destination: &str) -> laravel::Result<()> {
         let disk = storage::default_disk()?;
         disk.write_stream(destination, parts_stream(disk.clone(), session_id, count))
             .await
@@ -451,7 +451,7 @@ impl UploadSessionService {
         Ok(Completed::Replaced(file))
     }
 
-    async fn set_status(session_id: i64, status: &str) -> laravel::Result<()> {
+    async fn set_status(session_id: u64, status: &str) -> laravel::Result<()> {
         let now = now_ts();
         db::table("upload_sessions")
             .filter(col("id").eq(session_id))
@@ -461,7 +461,7 @@ impl UploadSessionService {
     }
 
     /// Xoa object manh tam va hang `upload_session_parts`. Loi chi duoc ghi log.
-    async fn delete_parts(session_id: i64, count: i64) {
+    async fn delete_parts(session_id: u64, count: i64) {
         for index in 0..count {
             let path = part_storage_path(session_id, index);
             if let Err(err) = storage_service::delete_object(&path).await {
@@ -487,7 +487,7 @@ impl UploadSessionService {
     /// Het han moi phien `in_progress` khong hoat dong qua 24 gio tinh tu
     /// `clock.now()`. Loi o mot phien chi duoc ghi log, vong lap di tiep.
     /// Tra id cac phien da het han.
-    pub async fn expire_inactive(clock: &dyn Clock) -> laravel::Result<Vec<i64>> {
+    pub async fn expire_inactive(clock: &dyn Clock) -> laravel::Result<Vec<u64>> {
         let cutoff = clock
             .now()
             .checked_sub((SESSION_EXPIRY_HOURS).hours())

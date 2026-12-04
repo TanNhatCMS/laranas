@@ -99,13 +99,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, created_at, updated_at) \
          VALUES ({name}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -113,7 +113,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     Folder::find_alive(id)
@@ -124,7 +124,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     Ok(id)
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -132,7 +132,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id");
     db::query!(
@@ -150,14 +150,14 @@ async fn post(app: &Application, uri: &str, actor: &User, body: serde_json::Valu
     (status, response.json())
 }
 
-async fn snapshot(file_id: i64) -> Result<Vec<(i64, i64, String)>, String> {
+async fn snapshot(file_id: u64) -> Result<Vec<(u64, i64, String)>, String> {
     let rows = db::query!("SELECT id, version_number, size FROM file_versions WHERE file_id = {file_id} ORDER BY id")
         .select()
         .await
         .map_err(|e| format!("{e:?}"))?;
     let mut out = Vec::new();
     for row in rows {
-        let id: i64 = row.try_get("id").map_err(|e| format!("{e:?}"))?;
+        let id: u64 = row.try_get("id").map_err(|e| format!("{e:?}"))?;
         let number: i64 = row.try_get("version_number").map_err(|e| format!("{e:?}"))?;
         let size: String = row.try_get("size").map_err(|e| format!("{e:?}"))?;
         out.push((id, number, size));

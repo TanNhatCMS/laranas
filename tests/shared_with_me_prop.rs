@@ -143,13 +143,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, {parent}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -157,12 +157,12 @@ async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> 
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -170,14 +170,14 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
 
 /// Creates the link described by `link` on `(kind, id)`; returns whether the
 /// subject's view should count it as an active link made by someone else.
-async fn make_link(link: Link, kind: ShareableKind, id: i64, subject: i64, other: i64) -> Result<bool, String> {
+async fn make_link(link: Link, kind: ShareableKind, id: u64, subject: u64, other: u64) -> Result<bool, String> {
     let creator = match link {
         Link::None => return Ok(false),
         Link::BySubject => subject,
@@ -211,8 +211,8 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         permissions::assign_role(subject.id, "admin").await.map_err(e)?;
     }
 
-    let mut folder_ids: Vec<i64> = Vec::new();
-    let mut file_ids: Vec<i64> = Vec::new();
+    let mut folder_ids: Vec<u64> = Vec::new();
+    let mut file_ids: Vec<u64> = Vec::new();
     let mut folder_active_link: Vec<bool> = Vec::new();
     let mut file_active_link: Vec<bool> = Vec::new();
     for (i, node) in c.nodes.iter().enumerate() {
@@ -270,7 +270,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         .iter()
         .map(|n| !n.folder_deleted && (c.admin || n.role != Role::None))
         .collect();
-    let mut expected: BTreeSet<(String, i64)> = BTreeSet::new();
+    let mut expected: BTreeSet<(String, u64)> = BTreeSet::new();
     for (i, node) in c.nodes.iter().enumerate() {
         if reachable[i] {
             let parent_reachable = PARENTS[i].is_some_and(|p| reachable[p]);
@@ -296,16 +296,16 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let items = body["data"]["items"]
         .as_array()
         .ok_or_else(|| format!("no items array: {body}"))?;
-    let mine: BTreeSet<(String, i64)> = folder_ids
+    let mine: BTreeSet<(String, u64)> = folder_ids
         .iter()
         .map(|id| ("folder".to_string(), *id))
         .chain(file_ids.iter().map(|id| ("file".to_string(), *id)))
         .collect();
-    let mut actual: BTreeSet<(String, i64)> = BTreeSet::new();
+    let mut actual: BTreeSet<(String, u64)> = BTreeSet::new();
     for item in items {
         let key = (
             item["item_type"].as_str().unwrap_or_default().to_string(),
-            item["id"].as_i64().unwrap_or_default(),
+            item["id"].as_u64().unwrap_or_default(),
         );
         if mine.contains(&key) && !actual.insert(key.clone()) {
             return Err(format!("duplicate item {key:?}"));

@@ -32,7 +32,7 @@ Coder handoff, including every deliberate deviation from the original).
 
 ## Commands
 
-- Run tests: `cargo test` (filter by name, e.g. `cargo test login`)
+- Run tests: `cargo test` (filter by name, e.g. `cargo test login`). Tests read the gitignored `.env.testing` instead of `.env`: it sets only `DATABASE_URL` (→ `laranas_test`), a test `JWT_SECRET` and `FILESYSTEM_DISK=local`, mirroring CI. Without it, a dev `.env` with `FILESYSTEM_DISK=s3` sends uploads to the real RustFS bucket and storage tests fail (`dot(27).png`).
 - Run app commands: `cargo run -- <command>` (e.g. `cargo run -- migrate`, `cargo run -- laranas:seed-admin` with `SEED_ADMIN_PASSWORD` set)
 - Lint Rust: `cargo clippy --all-targets` (must be 0 warnings)
 - Format Rust: `cargo fmt`
@@ -76,3 +76,4 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
+- `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
