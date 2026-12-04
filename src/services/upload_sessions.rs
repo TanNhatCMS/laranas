@@ -211,7 +211,7 @@ impl UploadSessionService {
         if Folder::find_alive(folder_id).await?.is_none() {
             return Err(UploadError::FolderNotFound);
         }
-        if let Some(exceeded) = QuotaService::check_upload(user_id, declared_size).await? {
+        if let Some(exceeded) = QuotaService::check_upload_in(user_id, folder_id, declared_size).await? {
             return Err(UploadError::QuotaExceeded(exceeded));
         }
 
@@ -385,7 +385,7 @@ impl UploadSessionService {
     async fn complete_create(session: &UploadSession, count: i64) -> Result<Completed, UploadError> {
         let user_id = session.user_id;
         // Quota co the da doi tu luc init (upload khac cung luc).
-        if let Some(exceeded) = QuotaService::check_upload(user_id, session.declared_size).await? {
+        if let Some(exceeded) = QuotaService::check_upload_in(user_id, session.folder_id, session.declared_size).await? {
             return Err(UploadError::QuotaExceeded(exceeded));
         }
         let stored_name = storage_service::unique_name(&session.file_name).await?;
@@ -400,7 +400,7 @@ impl UploadSessionService {
         let file_type = file_type_for_name(&name).to_string();
         let stored_path = path.clone();
         let created = db::transaction(async |_tx| {
-            QuotaService::adjust(user_id, size).await?;
+            QuotaService::adjust_in(user_id, folder_id, size).await?;
             let file: File = create!(File {
                 name: Some(name),
                 path: Some(stored_path),

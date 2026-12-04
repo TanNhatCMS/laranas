@@ -33,7 +33,7 @@ pub fn days_remaining(deleted_at: Timestamp, now: Timestamp) -> i64 {
     if left <= 0 {
         0
     } else {
-        (left + SECONDS_PER_DAY - 1) / SECONDS_PER_DAY
+        ((left + SECONDS_PER_DAY - 1) / SECONDS_PER_DAY).min(TRASH_RETENTION_DAYS)
     }
 }
 
