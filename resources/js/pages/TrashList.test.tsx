@@ -27,12 +27,12 @@ beforeEach(() => {
     vi.stubGlobal(
         'fetch',
         vi.fn(async (path: string, init: RequestInit) => {
-            const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+            const body = JSON.parse(typeof init.body === 'string' ? init.body : '{}') as Record<string, unknown>;
             calls.push({ path, body });
             const json =
                 path === '/api/v1/trash'
                     ? { success: true, data: { trash } }
-                    : failing.has(`${path}:${body.id}`)
+                    : failing.has(`${path}:${String(body.id)}`)
                       ? { success: false, message: 'Not allowed' }
                       : { success: true };
             return { ok: true, json: async () => json } as Response;

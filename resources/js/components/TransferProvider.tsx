@@ -12,7 +12,11 @@ const TransferContext = createContext<TransferContextValue | null>(null);
 /** Subscribes the tree to the module-level queue; the queue itself outlives this component. */
 export default function TransferProvider({ children, queue }: { children: ReactNode; queue?: UploadQueue }) {
     const active = queue ?? transferQueue();
-    const transfers = useSyncExternalStore(active.subscribe, active.getTransfers, active.getTransfers);
+    const transfers = useSyncExternalStore(
+        (notify) => active.subscribe(notify),
+        () => active.getTransfers(),
+        () => active.getTransfers(),
+    );
     const value = useMemo(() => ({ queue: active, transfers }), [active, transfers]);
     return <TransferContext.Provider value={value}>{children}</TransferContext.Provider>;
 }
