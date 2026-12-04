@@ -2,12 +2,16 @@ import { usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BrowserShell from '../components/BrowserShell';
 import MobileNav from '../components/MobileNav';
+import FilterChips from '../components/FilterChips';
+import SearchOptionsMenu from '../components/SearchOptionsMenu';
 import TopMenu from '../components/TopMenu';
 import UploadMenu from '../components/UploadMenu';
 import { useUploadFlow } from '../components/useUploadFlow';
 import TrashList from './TrashList';
 import { apiPost, apiUpload } from '../lib/api';
 import { summariseBulk } from '../lib/browser/bulk';
+import { buildFilterChips, searchRequestBody } from '../lib/browser/filters';
+import type { BrowserFilters } from '../lib/browser/types-admission';
 import { itemKey, type ItemKey } from '../lib/browser/selection';
 import { useThumbnails } from '../lib/browser/thumbnails';
 import { fetchSharedKeys, fetchStarredKeys, nextStarState, setStar } from '../lib/browser/starShare';
@@ -59,6 +63,7 @@ export default function Home({ onShare }: HomeProps = {}) {
     const [view, setView] = useState<View>('main');
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState<'all' | 'file' | 'folder'>('all');
+    const [filters, setFilters] = useState<BrowserFilters>({});
     const [showNewFolder, setShowNewFolder] = useState(false);
     const [newFolderName, setNewFolderName] = useState('');
     const [showUpload, setShowUpload] = useState(false);
@@ -406,17 +411,23 @@ export default function Home({ onShare }: HomeProps = {}) {
         }
     }
 
-    async function searchInFolder(event: React.FormEvent) {
-        event.preventDefault();
-        if (!current || !search.trim()) {
+    async function runSearch(text: string, active: BrowserFilters) {
+        const hasFilters = buildFilterChips(active).length > 0;
+        if (!current || (!text.trim() && !hasFilters)) {
             if (current) await chooseFolder(current.id);
             return;
         }
         try {
-            const res = await apiPost<{ files: FileItem[]; folders: Folder[] }>('/api/v1/folders/file-search', {
-                id: current.id,
-                name: search,
-            });
+            // Search text and filters go in the request body only, never the URL or history.
+            const res = hasFilters
+                ? await apiPost<{ files: FileItem[]; folders: Folder[] }>(
+                      '/api/v1/file/search',
+                      searchRequestBody(text, active),
+                  )
+                : await apiPost<{ files: FileItem[]; folders: Folder[] }>('/api/v1/folders/file-search', {
+                      id: current.id,
+                      name: text,
+                  });
             if (res.success && res.data) {
                 setCurrent((prev) =>
                     prev ? { ...prev, files: res.data!.files ?? [], children: res.data!.folders ?? [] } : prev,
@@ -425,6 +436,16 @@ export default function Home({ onShare }: HomeProps = {}) {
         } catch (err) {
             showError(err);
         }
+    }
+
+    function searchInFolder(event: React.FormEvent) {
+        event.preventDefault();
+        return runSearch(search, filters);
+    }
+
+    function changeFilters(next: BrowserFilters) {
+        setFilters(next);
+        void runSearch(search, next);
     }
 
     async function openManageUsers(folder: Folder) {
@@ -708,7 +729,9 @@ export default function Home({ onShare }: HomeProps = {}) {
                                     <option value="file">Tập tin</option>
                                     <option value="folder">Thư mục</option>
                                 </select>
+                                <SearchOptionsMenu filters={filters} onChange={changeFilters} />
                             </div>
+                            <FilterChips filters={filters} onChange={changeFilters} />
 
                             {showNewFolder && (
                                 <form
