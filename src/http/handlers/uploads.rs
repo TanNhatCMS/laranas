@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::config::UploadConfig;
 use crate::http::handlers::common::check_folder_permission;
 use crate::http::{respond, serialize, validate};
-use crate::jobs::ThumbnailJob;
+use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, User};
 use crate::services::activity_log::{ACTION_CREATED, ACTION_UPDATED, ActivityLogService};
 use crate::services::file_versions::VersionError;
@@ -227,6 +227,7 @@ pub async fn complete(
     if file.file_type == "image" {
         ThumbnailJob::queue_for(file.id).await;
     }
+    ContentIndexJob::queue_for(file.id).await;
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     Ok(respond::ok_msg(

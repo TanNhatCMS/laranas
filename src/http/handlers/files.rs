@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::config::UploadConfig;
 use crate::http::handlers::common::{check_folder_permission, required_id};
 use crate::http::{respond, serialize, validate};
-use crate::jobs::ThumbnailJob;
+use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, FileShortcut, Folder, User};
 use crate::services::activity_log::{
     ACTION_CREATED, ACTION_DELETED, ACTION_DOWNLOADED, ACTION_MOVED, ACTION_RENAMED, ACTION_RESTORED,
@@ -209,6 +209,7 @@ pub async fn store(
                 if replaced.file_type == "image" {
                     ThumbnailJob::queue_for(replaced.id).await;
                 }
+                ContentIndexJob::queue_for(replaced.id).await;
                 ActivityLogService::record_file(&user, ACTION_UPDATED, replaced.id, None).await;
                 let perms = replaced.file_permissions(&user).await?;
                 let upload_by = replaced.upload_by_name().await?;
@@ -241,6 +242,7 @@ pub async fn store(
             if file.file_type == "image" {
                 ThumbnailJob::queue_for(file.id).await;
             }
+            ContentIndexJob::queue_for(file.id).await;
             ActivityLogService::record_file(&user, ACTION_CREATED, file.id, None).await;
             let perms = file.file_permissions(&user).await?;
             files_json.push(serialize::file_json(&file, &perms, &user.name));
