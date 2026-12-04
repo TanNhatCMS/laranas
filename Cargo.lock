@@ -2905,6 +2905,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "spatie-laravel-medialibrary",
+ "spatie-laravel-permission",
  "thiserror",
  "tokio",
  "tracing",
@@ -5241,6 +5242,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8f2d93616b47ccb76ab6898e10ba9b7284c40b1b6d681f695851c83ee223f9a"
 dependencies = [
  "laravel-rust",
+]
+
+[[package]]
+name = "spatie-laravel-permission"
+version = "0.2.0"
+source = "git+https://github.com/TanNhatCMS/laravel-permission-rust?branch=laravel-0.2-compat#d1c7f44460f17555b31a17aa719904446b9f2e02"
+dependencies = [
+ "laravel-rust",
+ "serde",
+ "spatie-laravel-package-tools",
+ "thiserror",
 ]
 
 [[package]]
