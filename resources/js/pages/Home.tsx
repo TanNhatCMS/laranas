@@ -7,6 +7,8 @@ import TrashList from './TrashList';
 import { apiPost, apiUpload } from '../lib/api';
 import { summariseBulk } from '../lib/browser/bulk';
 import { itemKey, type ItemKey } from '../lib/browser/selection';
+import { useThumbnails } from '../lib/browser/thumbnails';
+import { fetchSharedKeys, fetchStarredKeys, nextStarState, setStar } from '../lib/browser/starShare';
 import type { BrowserAction, BrowserItem, BulkFailure, DropTarget } from '../components/browserTypes';
 import { toBrowserItem } from '../components/mainListTypes';
 import type { FileItem, Folder, Item, SharedProps } from '../types/models';
@@ -31,7 +33,15 @@ function pageItems(value: unknown): Folder[] {
     return [];
 }
 
-export default function Home() {
+interface HomeProps {
+    /**
+     * Opens the share dialog for one item (ShareDialog arrives with task 14.3). `onChanged`
+     * refreshes the shared indicators after links are created or revoked.
+     */
+    onShare?: (item: Item, onChanged: () => void) => void;
+}
+
+export default function Home({ onShare }: HomeProps = {}) {
     const { auth } = usePage<SharedProps>().props;
     const user = auth.user;
     const isAdmin = user?.username === 'admin';
@@ -67,6 +77,9 @@ export default function Home() {
     const [addUserId, setAddUserId] = useState('');
     const [addRole, setAddRole] = useState('viewer');
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const [starredKeys, setStarredKeys] = useState<ReadonlySet<ItemKey>>(new Set());
+    const [sharedKeys, setSharedKeys] = useState<ReadonlySet<ItemKey>>(new Set());
+    const [previewId, setPreviewId] = useState<number | null>(null);
 
     const showError = (err: unknown) => {
         setError(err instanceof Error ? err.message : 'Đã có lỗi xảy ra.');
@@ -75,6 +88,7 @@ export default function Home() {
     const chooseFolder = useCallback(async (id: number) => {
         setIsLoading(true);
         setError('');
+        setPreviewId(null);
         try {
             const res = await apiPost<{ folders: FolderDetail }>('/api/v1/folders', { id });
             if (!res.success || !res.data) {
@@ -274,7 +288,10 @@ export default function Home() {
         switch (action) {
             case 'open': {
                 const item = byKey.get(keys[0]);
-                if (item) void (isFile(item) ? viewFile(item) : chooseFolder(item.id));
+                if (item) {
+                    if (isFile(item)) setPreviewId(item.id);
+                    else void chooseFolder(item.id);
+                }
                 break;
             }
             case 'rename':
@@ -290,10 +307,56 @@ export default function Home() {
             case 'paste':
                 pasteHere();
                 break;
+            case 'star':
+                void toggleStar(keys);
+                break;
+            case 'share': {
+                const item = keys.length === 1 ? byKey.get(keys[0]) : undefined;
+                if (item) shareItem(item);
+                else setError('Chọn một mục để chia sẻ.');
+                break;
+            }
             default:
                 break;
         }
     }
+    async function loadStarred() {
+        try {
+            setStarredKeys(await fetchStarredKeys());
+        } catch {
+            // The star marks are optional; the page works without them.
+        }
+    }
+
+    /** Star the keys, or unstar them when all are already starred. */
+    async function toggleStar(keys: readonly ItemKey[]) {
+        const starred = nextStarState(keys, starredKeys);
+        const entries = keys.map((key) => ({ key, name: byKey.get(key)?.name ?? '' }));
+        const results = [];
+        for (const entry of entries) {
+            const id = Number(entry.key.split(':')[1]);
+            try {
+                const res = await setStar(entry.key, starred);
+                results.push({ id, name: entry.name, ok: res.ok, reason: res.message });
+            } catch (err) {
+                results.push({ id, name: entry.name, ok: false, reason: err instanceof Error ? err.message : undefined });
+            }
+        }
+        const summary = summariseBulk(results);
+        if (summary.failures.length > 0) setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
+        else setMessage(starred ? 'Đã gắn sao.' : 'Đã bỏ sao.');
+        await loadStarred();
+    }
+
+    const refreshShared = useCallback(async (keys: readonly ItemKey[]) => {
+        setSharedKeys(await fetchSharedKeys(keys));
+    }, []);
+
+    function shareItem(item: Item) {
+        if (!onShare) return;
+        onShare(item, () => void refreshShared(shareableKeysRef.current));
+    }
+
     async function toggleShortcut(item: Item) {
         try {
             // Goc: folder -> {folder_id, shortcut}, file -> {file_id, shortcut}.
@@ -314,6 +377,17 @@ export default function Home() {
             showError(err);
         }
     }
+
+    /** Signed URL used by PreviewPane to display or download a file. */
+    const resolveFileUrl = useCallback(async (file: FileItem): Promise<string | null> => {
+        if (file.type === 'link') return file.path;
+        try {
+            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { path: file.path.replace('files/', '') });
+            return res.success && res.data?.url ? res.data.url : null;
+        } catch {
+            return null;
+        }
+    }, []);
 
     async function viewFile(file: FileItem) {
         try {
@@ -420,8 +494,24 @@ export default function Home() {
         if (filter === 'folder' && isFile(item)) return false;
         return true;
     });
+    const thumbnailUrl = useThumbnails(
+        filtered.filter(isFile),
+        view === 'main',
+    );
     const byKey = new Map<ItemKey, Item>(allItems.map((i) => [itemKey(i), i]));
     const browserItems = new Map<ItemKey, BrowserItem>(filtered.map((i) => [itemKey(i), toBrowserItem(i)]));
+    const shareableKeys = filtered.filter((i) => toBrowserItem(i).permissions.canShare).map(itemKey);
+    const shareableKeysRef = useRef<ItemKey[]>(shareableKeys);
+    shareableKeysRef.current = shareableKeys;
+    const shareableSignature = shareableKeys.join(',');
+    useEffect(() => {
+        void refreshShared(shareableKeysRef.current);
+    }, [shareableSignature, refreshShared]);
+    useEffect(() => {
+        void loadStarred();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [current?.id]);
+
     const currentPerms =
         current && typeof current === 'object' ? ((current as unknown as Folder).permissions ?? null) : null;
     const canCreate = isAdmin || currentPerms?.create;
@@ -713,6 +803,10 @@ export default function Home() {
                                 onUpload={canCreate ? () => setShowUpload((v) => !v) : undefined}
                                 onNewFolder={canCreate ? () => setShowNewFolder((v) => !v) : undefined}
                                 onAction={runBrowserAction}
+                                previewFileId={previewId}
+                                onPreviewChange={setPreviewId}
+                                resolveFileUrl={resolveFileUrl}
+                                starredKeys={starredKeys}
                                 onDropItems={dropItems}
                                 bulkResult={bulkResult}
                                 onBulkResultClose={() => setBulkResult(null)}
@@ -726,8 +820,13 @@ export default function Home() {
                                     return extra;
                                 }}
                                 listProps={{
+                                    sharedIndicator: (item) => sharedKeys.has(itemKey(item)),
+                                    isStarred: (item) => starredKeys.has(itemKey(item)),
+                                    onToggleStar: (item) => void toggleStar([itemKey(item)]),
+                                    onShare: onShare ? shareItem : undefined,
                                     onOpenFolder: (f) => void chooseFolder(f.id),
-                                    onViewFile: (f) => void viewFile(f),
+                                    onViewFile: (f) => setPreviewId(f.id),
+                                    thumbnailUrl,
                                     renamingKey,
                                     onRenameCommit: (item, name) => void renameItemTo(item, name),
                                     onRenameCancel: () => setRenamingKey(null),
