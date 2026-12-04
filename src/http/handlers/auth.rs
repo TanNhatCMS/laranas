@@ -568,6 +568,12 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
     if target.has_role("admin").await? {
         return Ok(respond::bad_request(messages::cannot_delete("Admin")));
     }
+    // Req 14.2: file trong shared drive khong bi cascade xoa theo user.
+    match crate::services::shared_drives::SharedDriveService::detach_user(target.id).await {
+        Ok(()) => {}
+        Err(crate::services::shared_drives::DriveError::Db(err)) => return Err(err),
+        Err(_) => return Ok(respond::bad_request(messages::cannot_delete("Người dùng"))),
+    }
     let value = serialize::user_json(&target);
     target.delete().await?;
     Ok(respond::ok_msg(

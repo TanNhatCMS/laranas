@@ -162,7 +162,7 @@ pub async fn store(
     } else {
         quota::parse_size(0, input.size.as_deref().unwrap_or("0"))
     };
-    if let Some(exceeded) = QuotaService::check_upload(user.id, incoming).await? {
+    if let Some(exceeded) = QuotaService::check_upload_in(user.id, folder_id, incoming).await? {
         return Ok(respond::quota_exceeded(exceeded.used_bytes, exceeded.quota_bytes));
     }
 
@@ -222,7 +222,7 @@ pub async fn store(
             let size_bytes = quota::parse_size(0, &size);
             let user_id = user.id;
             let file: File = db::transaction(async |_tx| {
-                QuotaService::adjust(user_id, size_bytes).await?;
+                QuotaService::adjust_in(user_id, folder_id, size_bytes).await?;
                 create!(File {
                     name: Some(name),
                     path: Some(path),
@@ -260,7 +260,7 @@ pub async fn store(
         let size_bytes = quota::parse_size(0, &size);
         let user_id = user.id;
         let file: File = db::transaction(async |_tx| {
-            QuotaService::adjust(user_id, size_bytes).await?;
+            QuotaService::adjust_in(user_id, folder_id, size_bytes).await?;
             create!(File {
                 name: Some(name),
                 path: Some(path),
@@ -285,7 +285,7 @@ pub async fn store(
 
 /// MIME that: `content_type()` doc tu magic bytes; neu khong nhan ra thi
 /// doan theo duoi file (vd `.txt` khong co magic bytes).
-fn guess_mime(upload: &UploadedFile) -> String {
+pub(crate) fn guess_mime(upload: &UploadedFile) -> String {
     if let Some(mime) = upload.content_type() {
         return mime.to_string();
     }

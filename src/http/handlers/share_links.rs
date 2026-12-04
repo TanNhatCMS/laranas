@@ -25,7 +25,7 @@ fn invalid_link() -> Response {
 
 /// `expires_at` nhan so giay epoch hoac chuoi RFC 3339 co offset; `null` /
 /// vang mat = khong het han. Sai dinh dang -> `Err(())`.
-fn parse_expiry(body: &Value) -> Result<Option<Timestamp>, ()> {
+pub(crate) fn parse_expiry(body: &Value) -> Result<Option<Timestamp>, ()> {
     match body.get("expires_at") {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Number(n)) => {
