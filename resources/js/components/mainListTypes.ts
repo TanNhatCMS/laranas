@@ -48,6 +48,8 @@ export interface ItemViewProps extends ItemHandlers {
     onDropOnFolder: (folder: Folder, event: React.DragEvent) => void;
     thumbnailUrl?: (file: FileItem) => string | null | undefined;
     sharedIndicator?: (item: Item) => boolean;
+    /** True when the current user has starred the item (row menu shows Bỏ sao). */
+    starred?: boolean;
     /** Inline rename: the row or tile shows a name editor while true. */
     renaming?: boolean;
     siblingNames?: readonly string[];

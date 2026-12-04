@@ -16,6 +16,8 @@ interface ContextMenuProps {
     onClose: () => void;
     /** Render as a bottom sheet (Narrow_Layout). */
     sheet?: boolean;
+    /** Every selected item is starred: the star entry reads Unstar. */
+    allStarred?: boolean;
 }
 
 const LABELS: Record<BrowserAction, string> = {
@@ -33,7 +35,7 @@ const LABELS: Record<BrowserAction, string> = {
     details: 'Details',
 };
 
-export default function ContextMenu({ position, actions, extra = [], onAction, onClose, sheet = false }: ContextMenuProps) {
+export default function ContextMenu({ position, actions, extra = [], onAction, onClose, sheet = false, allStarred = false }: ContextMenuProps) {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') onClose();
@@ -63,7 +65,7 @@ export default function ContextMenu({ position, actions, extra = [], onAction, o
             className={`block w-full px-4 py-2 text-left text-sm hover:bg-gray-100 ${a === 'delete' ? 'text-red-600' : ''}`}
             onClick={() => { onAction(a); onClose(); }}
         >
-            {LABELS[a]}
+            {a === 'star' && allStarred ? 'Unstar' : LABELS[a]}
         </button>
     ));
 

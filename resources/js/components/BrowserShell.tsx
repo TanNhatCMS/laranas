@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { availableActions } from '../lib/browser/actions';
 import { layoutMode } from '../lib/browser/layout';
 import {
@@ -13,6 +13,11 @@ import {
 import { isTextFieldTarget, resolveShortcut } from '../lib/browser/shortcuts';
 import { DEFAULT_SORT, nextSort, type SortColumn, type SortState } from '../lib/browser/sort';
 import { readViewMode, writeViewMode, type ViewMode } from '../lib/browser/viewPrefs';
+import { canDownload } from '../lib/browser/actions';
+import { sortItems } from '../lib/browser/sort';
+import { isFile, type FileItem } from '../types/models';
+import PreviewPane from './PreviewPane';
+import { toBrowserItem } from './mainListTypes';
 import type { BrowserAction, BrowserItem, BreadcrumbSegment, BulkFailure, DropTarget, Item } from './browserTypes';
 import Breadcrumb from './Breadcrumb';
 import BulkFailureDialog from './BulkFailureDialog';
@@ -45,12 +50,24 @@ interface BrowserShellProps {
     extraMenuItems?: (keys: readonly ItemKey[]) => readonly ExtraMenuItem[];
     /** Runs a toolbar or menu action on the given keys. Delete is only called after confirmation. */
     onAction: (action: BrowserAction, keys: readonly ItemKey[]) => void;
+    /** Keys the user has starred; the star button and menu entry read Unstar when all selected keys are in it. */
+    starredKeys?: ReadonlySet<ItemKey>;
+    /** Page-specific toolbar buttons for the Selection (trash: restore, delete permanently). */
+    toolbarExtra?: (keys: readonly ItemKey[]) => readonly ExtraMenuItem[];
     onDropItems?: (draggedKeys: readonly ItemKey[], target: DropTarget) => void;
     /** Partial bulk failure result; successes stay applied. */
     bulkResult?: { appliedCount: number; failures: readonly BulkFailure[] } | null;
     onBulkResultClose?: () => void;
     /** Hide the toolbar upload/new-folder buttons by omitting the handlers. */
     children?: React.ReactNode;
+    /**
+     * File being previewed (Requirement 10.4). While set, PreviewPane replaces the file list;
+     * sort, view, selection and scroll position are kept so closing returns to the same place.
+     */
+    previewFileId?: number | null;
+    onPreviewChange?: (fileId: number | null) => void;
+    /** Signed URL to display or download a file. */
+    resolveFileUrl?: (file: FileItem) => Promise<string | null>;
 }
 
 export default function BrowserShell({
@@ -69,9 +86,14 @@ export default function BrowserShell({
     onDropItems,
     enableContextMenu = true,
     extraMenuItems,
+    starredKeys,
+    toolbarExtra,
     bulkResult,
     onBulkResultClose,
     children,
+    previewFileId = null,
+    onPreviewChange,
+    resolveFileUrl,
 }: BrowserShellProps) {
     const [view, setView] = useState<ViewMode>(() => readViewMode());
     const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
@@ -101,6 +123,41 @@ export default function BrowserShell({
         [selectedItems, clipboardHasItems, openFolderEditable],
     );
 
+    // Preview: Previous and Next walk the files of the current folder in the current sort order.
+    const sortedFiles = useMemo(
+        () => sortItems(items.filter(isFile), sort.column, sort.direction),
+        [items, sort],
+    );
+    const previewFile = previewFileId === null ? null : (sortedFiles.find((f) => f.id === previewFileId) ?? null);
+    const previewing = previewFile !== null && resolveFileUrl !== undefined;
+
+    // Return to the same scroll position when the preview closes (Requirement 10.10).
+    const savedScroll = useRef<number | null>(null);
+    const wasPreviewing = useRef(false);
+    useLayoutEffect(() => {
+        if (previewing && !wasPreviewing.current) {
+            savedScroll.current = window.scrollY;
+            window.scrollTo(0, 0);
+        } else if (!previewing && wasPreviewing.current && savedScroll.current !== null) {
+            window.scrollTo(0, savedScroll.current);
+            savedScroll.current = null;
+        }
+        wasPreviewing.current = previewing;
+    }, [previewing]);
+
+    // A previewed file that left the folder (deleted, moved, folder changed) closes the preview.
+    useEffect(() => {
+        if (previewFileId !== null && previewFile === null && !loading) onPreviewChange?.(null);
+    }, [previewFileId, previewFile, loading, onPreviewChange]);
+
+    const closePreview = useCallback(() => onPreviewChange?.(null), [onPreviewChange]);
+    const selectPreview = useCallback((id: number) => onPreviewChange?.(id), [onPreviewChange]);
+    const previewCanDownload = previewFile
+        ? canDownload((browserItems.get(itemKey(previewFile)) ?? toBrowserItem(previewFile)).permissions)
+        : false;
+
+    const allStarred = selection.keys.length > 0 && starredKeys !== undefined && selection.keys.every((k) => starredKeys.has(k));
+
     const changeView = useCallback((v: ViewMode) => {
         setView(v);
         writeViewMode(v);
@@ -122,6 +179,7 @@ export default function BrowserShell({
     // Keyboard shortcuts (Requirements 18.10 to 18.14, 18.18).
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
+            if (previewing) return; // PreviewPane owns the keyboard (Escape, arrows).
             const command = resolveShortcut(event, {
                 inTextField: isTextFieldTarget(document.activeElement),
                 dialogOpen: confirmDelete !== null || (bulkResult?.failures.length ?? 0) > 0,
@@ -169,24 +227,42 @@ export default function BrowserShell({
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
-    }, [actions, bulkResult, clipboardHasItems, confirmDelete, items, menu, onAction, openFolderEditable, selection.keys]);
+    }, [actions, bulkResult, clipboardHasItems, confirmDelete, items, menu, onAction, openFolderEditable, previewing, selection.keys]);
 
     return (
         <div className="flex flex-col gap-3">
-            <Toolbar
-                view={view}
-                onViewChange={changeView}
-                onUpload={onUpload}
-                onNewFolder={onNewFolder}
-                selectionActions={actions}
-                selectionCount={selection.keys.length}
-                onAction={runAction}
-            />
-            {breadcrumb && onNavigate && (
+            {!previewing && (
+                <Toolbar
+                    view={view}
+                    onViewChange={changeView}
+                    onUpload={onUpload}
+                    onNewFolder={onNewFolder}
+                    selectionActions={actions}
+                    selectionCount={selection.keys.length}
+                    onAction={runAction}
+                    allStarred={allStarred}
+                    extra={selection.keys.length > 0 ? toolbarExtra?.(selection.keys) : undefined}
+                />
+            )}
+            {!previewing && breadcrumb && onNavigate && (
                 <Breadcrumb segments={breadcrumb} onNavigate={onNavigate} onDropItems={onDropItems} />
             )}
             {children}
-            {loading ? (
+            {previewing && previewFile && resolveFileUrl ? (
+                <PreviewPane
+                    file={previewFile}
+                    files={sortedFiles}
+                    breadcrumb={breadcrumb}
+                    onNavigateFolder={(id) => {
+                        closePreview();
+                        onNavigate?.(id);
+                    }}
+                    onSelect={selectPreview}
+                    onClose={closePreview}
+                    resolveUrl={resolveFileUrl}
+                    allowDownload={previewCanDownload}
+                />
+            ) : loading ? (
                 <Spinner />
             ) : items.length === 0 ? (
                 <EmptyState page={emptyPage} />
@@ -211,6 +287,7 @@ export default function BrowserShell({
                     actions={actions}
                     extra={extraMenuItems?.(selection.keys)}
                     sheet={narrow}
+                    allStarred={allStarred}
                     onAction={runAction}
                     onClose={() => setMenu(null)}
                 />

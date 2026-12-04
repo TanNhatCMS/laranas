@@ -1,4 +1,5 @@
 import { convertBytes } from '../lib/api';
+import { daysRemainingLabel } from '../lib/browser/starShare';
 import { isFile } from '../types/models';
 import InlineRename from './InlineRename';
 import ItemMenu from './ItemMenu';
@@ -71,6 +72,16 @@ export default function ItemRow(props: ItemViewProps) {
             {shared && (
                 <span className="shrink-0 text-xs" title="Đã chia sẻ" aria-label="Đã chia sẻ">
                     🔗
+                </span>
+            )}
+            {props.starred && (
+                <span className="shrink-0 text-xs" title="Đã gắn sao" aria-label="Đã gắn sao">
+                    ⭐
+                </span>
+            )}
+            {props.trashed && daysRemainingLabel(item.days_remaining) && (
+                <span className="shrink-0 text-xs text-gray-500" data-testid="days-remaining">
+                    {daysRemainingLabel(item.days_remaining)}
                 </span>
             )}
             <span className="hidden w-20 shrink-0 text-right text-xs text-gray-500 sm:block">

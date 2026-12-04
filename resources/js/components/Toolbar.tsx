@@ -1,4 +1,5 @@
 import type { BrowserAction, ViewMode } from './browserTypes';
+import type { ExtraMenuItem } from './ContextMenu';
 
 interface ToolbarProps {
     view: ViewMode;
@@ -9,6 +10,10 @@ interface ToolbarProps {
     selectionActions: readonly BrowserAction[];
     selectionCount: number;
     onAction: (action: BrowserAction) => void;
+    /** Every selected item is starred: the star button unstars. */
+    allStarred?: boolean;
+    /** Page-specific Selection buttons (trash: restore, delete permanently). */
+    extra?: readonly ExtraMenuItem[];
 }
 
 const SELECTION_BUTTONS: { action: BrowserAction; label: string }[] = [
@@ -29,6 +34,8 @@ export default function Toolbar({
     selectionActions,
     selectionCount,
     onAction,
+    allStarred = false,
+    extra = [],
 }: ToolbarProps) {
     return (
         <div role="toolbar" aria-label="File actions" className="flex flex-wrap items-center gap-2">
@@ -39,7 +46,12 @@ export default function Toolbar({
                     <span className="mx-1 text-sm text-gray-500">{selectionCount} selected</span>
                     {SELECTION_BUTTONS.filter((b) => selectionActions.includes(b.action)).map((b) => (
                         <button key={b.action} type="button" className={btn} onClick={() => onAction(b.action)}>
-                            {b.label}
+                            {b.action === 'star' && allStarred ? 'Unstar' : b.label}
+                        </button>
+                    ))}
+                    {extra.map((e) => (
+                        <button key={e.label} type="button" className={btn} onClick={e.run}>
+                            {e.label}
                         </button>
                     ))}
                 </>

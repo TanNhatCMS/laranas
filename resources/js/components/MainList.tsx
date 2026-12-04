@@ -32,6 +32,8 @@ interface MainListProps extends ItemHandlers, Partial<ShellListProps> {
     thumbnailUrl?: (file: FileItem) => string | null | undefined;
     /** True for items with an active Share_Link. */
     sharedIndicator?: (item: Item) => boolean;
+    /** True for items the current user has starred. */
+    isStarred?: (item: Item) => boolean;
     /** Key of the item shown with an inline name editor. */
     renamingKey?: string | null;
     onRenameCommit?: (item: Item, name: string) => void;
@@ -174,6 +176,7 @@ export default function MainList(props: MainListProps) {
                             onDropOnFolder={onDropOnFolder}
                             thumbnailUrl={props.thumbnailUrl}
                             sharedIndicator={props.sharedIndicator}
+                            starred={props.isStarred?.(item) ?? false}
                             renaming={props.renamingKey === key}
                             siblingNames={
                                 props.renamingKey === key

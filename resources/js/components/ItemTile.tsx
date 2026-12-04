@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { daysRemainingLabel } from '../lib/browser/starShare';
 import { isFile } from '../types/models';
 import InlineRename from './InlineRename';
 import ItemMenu from './ItemMenu';
@@ -53,6 +54,11 @@ export default function ItemTile(props: ItemViewProps) {
                             🔗
                         </span>
                     )}
+                    {props.starred && (
+                        <span className="text-xs" title="Đã gắn sao" aria-label="Đã gắn sao">
+                            ⭐
+                        </span>
+                    )}
                     <ItemMenu {...props} />
                 </span>
             </div>
@@ -85,6 +91,11 @@ export default function ItemTile(props: ItemViewProps) {
             ) : (
                 <span className="mt-1 truncate text-center text-sm font-medium text-gray-900" title={item.name}>
                     {item.name}
+                </span>
+            )}
+            {props.trashed && daysRemainingLabel(item.days_remaining) && (
+                <span className="text-center text-xs text-gray-500" data-testid="days-remaining">
+                    {daysRemainingLabel(item.days_remaining)}
                 </span>
             )}
         </li>

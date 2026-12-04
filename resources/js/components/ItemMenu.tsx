@@ -39,7 +39,7 @@ export default function ItemMenu(props: ItemViewProps) {
             entries.push({ label: 'Mở', run: () => props.onOpen(item) });
             if (has('download') && props.onDownload) entries.push({ label: 'Tải xuống', run: () => props.onDownload?.(item) });
             if (has('share') && props.onShare) entries.push({ label: 'Chia sẻ', run: () => props.onShare?.(item) });
-            if (has('star') && props.onToggleStar) entries.push({ label: 'Gắn sao', run: () => props.onToggleStar?.(item) });
+            if (has('star') && props.onToggleStar) entries.push({ label: props.starred ? 'Bỏ sao' : 'Gắn sao', run: () => props.onToggleStar?.(item) });
             const folder = isFile(item) ? null : item;
             if (folder && props.onManageUsers && has('rename')) {
                 entries.push({ label: 'Quyền', run: () => props.onManageUsers?.(folder) });
