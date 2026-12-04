@@ -15,6 +15,7 @@
 //!   parent is not itself reachable);
 //! - file listed: in a reachable folder, not deleted, and (active Share_Link by
 //!   someone else, or uploaded by someone else).
+//!
 //! Only ids created by the case are compared (an admin also sees other cases).
 
 use std::collections::BTreeSet;

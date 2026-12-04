@@ -16,6 +16,7 @@
 //! - the created file's stored content equals the parts concatenated by
 //!   ascending index, and its size equals the declared size;
 //! - the session is `completed` and no temporary part object or row remains.
+//!
 //! A second check declares a different size than the stored parts add up to and
 //! expects `SizeMismatch` with the session and parts kept.
 

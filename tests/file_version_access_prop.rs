@@ -13,6 +13,7 @@
 //!   unrelated folder) get 403 on list and restore; a viewer may list but gets
 //!   403 on restore (restore needs edit rights); editors, folder admins and
 //!   global admins are never refused with 403 on either.
+//!
 //! Refused requests must not change any `file_versions` row.
 
 use app::models::{Folder, User};
