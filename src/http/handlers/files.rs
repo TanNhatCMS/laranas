@@ -14,6 +14,10 @@ use crate::http::handlers::common::{check_folder_permission, required_id};
 use crate::http::{respond, serialize, validate};
 use crate::jobs::ThumbnailJob;
 use crate::models::{File, FileShortcut, Folder, User};
+use crate::services::activity_log::{
+    ACTION_CREATED, ACTION_DELETED, ACTION_DOWNLOADED, ACTION_MOVED, ACTION_RENAMED, ACTION_RESTORED,
+    ACTION_UPDATED, ActivityLogService,
+};
 use crate::services::file_versions::{FileVersion, FileVersionService, VersionError};
 use crate::services::quota::{self, QuotaService};
 use crate::services::thumbnails::{ThumbnailImage, ThumbnailService};
@@ -205,6 +209,7 @@ pub async fn store(
                 if replaced.file_type == "image" {
                     ThumbnailJob::queue_for(replaced.id).await;
                 }
+                ActivityLogService::record_file(&user, ACTION_UPDATED, replaced.id, None).await;
                 let perms = replaced.file_permissions(&user).await?;
                 let upload_by = replaced.upload_by_name().await?;
                 files_json.push(serialize::file_json(&replaced, &perms, &upload_by));
@@ -236,6 +241,7 @@ pub async fn store(
             if file.file_type == "image" {
                 ThumbnailJob::queue_for(file.id).await;
             }
+            ActivityLogService::record_file(&user, ACTION_CREATED, file.id, None).await;
             let perms = file.file_permissions(&user).await?;
             files_json.push(serialize::file_json(&file, &perms, &user.name));
         }
@@ -267,6 +273,7 @@ pub async fn store(
             .await
         })
         .await?;
+        ActivityLogService::record_file(&user, ACTION_CREATED, file.id, None).await;
         let perms = file.file_permissions(&user).await?;
         files_json.push(serialize::file_json(&file, &perms, &user.name));
     }
@@ -319,6 +326,8 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
         return Ok(err);
     }
 
+    let old_name = file.name.clone();
+    let old_folder = file.folder_id;
     // Chuyen sang folder khac: check quyen `update` tren ca folder moi.
     let target_folder = validate::as_i64(&body, "folder_id").unwrap_or(file.folder_id);
     if target_folder != file.folder_id {
@@ -373,6 +382,14 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     }
 
     let file = File::find_alive(id).await?.unwrap();
+    if file.name != old_name {
+        let props = json!({ "old_name": old_name, "new_name": file.name });
+        ActivityLogService::record_file(&user, ACTION_RENAMED, id, Some(props)).await;
+    }
+    if target_folder != old_folder {
+        let props = json!({ "from_folder_id": old_folder, "to_folder_id": target_folder });
+        ActivityLogService::record_file(&user, ACTION_MOVED, id, Some(props)).await;
+    }
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     Ok(respond::message_with_data(
@@ -407,6 +424,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
         .await?;
         FileVersionService::delete_objects(&version_paths).await;
         ThumbnailService::delete(file.id).await;
+        ActivityLogService::record_file(&user, ACTION_DELETED, file.id, Some(json!({ "permanent": true }))).await;
         if file_type != "link"
             && let Some(path) = path
         {
@@ -414,6 +432,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
         }
     } else {
         file.soft_delete().await?;
+        ActivityLogService::record_file(&user, ACTION_DELETED, file.id, None).await;
     }
 
     let perms = file.file_permissions(&user).await?;
@@ -444,6 +463,7 @@ pub async fn restore(Authenticated(user): Authenticated<User>, request: Request)
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     file.restore().await?;
+    ActivityLogService::record_file(&user, ACTION_RESTORED, file.id, None).await;
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     Ok(respond::ok_msg(
@@ -478,6 +498,7 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     .await?;
     FileVersionService::delete_objects(&version_paths).await;
     ThumbnailService::delete(file.id).await;
+    ActivityLogService::record_file(&user, ACTION_DELETED, file.id, Some(json!({ "permanent": true }))).await;
     if file_type != "link"
         && let Some(path) = path
     {
@@ -526,6 +547,7 @@ pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Req
     // Encode basename de ca hai kieu goi deu dung.
     let encoded = base64::engine::general_purpose::STANDARD.encode(basename);
     let url = storage_service::temporary_file_url(&encoded, exp_minutes)?;
+    ActivityLogService::record_file(&user, ACTION_DOWNLOADED, file.id, None).await;
     Ok(respond::ok(json!({ "url": url })))
 }
 

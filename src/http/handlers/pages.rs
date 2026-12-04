@@ -11,6 +11,21 @@ pub async fn home(Authenticated(_user): Authenticated<User>) -> laravel::Result<
     Ok(inertia::render("Home", props! {}))
 }
 
+/// GET /starred — muc da gan sao (du lieu qua POST /api/v1/starred).
+pub async fn starred(Authenticated(_user): Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render("Starred", props! {}))
+}
+
+/// GET /recent — muc cap nhat gan day (POST /api/v1/recent).
+pub async fn recent(Authenticated(_user): Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render("Recent", props! {}))
+}
+
+/// GET /shared-with-me — muc nguoi khac chia se (POST /api/v1/shared-with-me).
+pub async fn shared_with_me(Authenticated(_user): Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render("SharedWithMe", props! {}))
+}
+
 /// GET /login — form dang nhap (chi khach).
 #[laravel::auth::page(login)]
 pub async fn show_login() -> Page {

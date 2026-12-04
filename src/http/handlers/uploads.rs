@@ -1,7 +1,7 @@
 //! Upload chia manh co the tiep tuc (Req 11.1-11.5, 15.1).
 //!
 //! Route (trong nhom `Authenticate::via::<JwtAuth>()`):
-//! - `POST /upload/init`     `{folder_id, file_name, size}`
+//! - `POST /upload/init`     `{folder_id, file_name, size, relative_path?}`
 //! - `POST|PUT /upload/part?session_id=&index=`  body = byte tho cua manh
 //! - `POST /upload/complete` `{session_id}`
 //! - `POST /upload/status`   `{session_id}`
@@ -19,8 +19,10 @@ use crate::http::handlers::common::check_folder_permission;
 use crate::http::{respond, serialize, validate};
 use crate::jobs::ThumbnailJob;
 use crate::models::{File, User};
+use crate::services::activity_log::{ACTION_CREATED, ACTION_UPDATED, ActivityLogService};
 use crate::services::file_versions::VersionError;
 use crate::services::messages;
+use crate::services::upload_paths::{ensure_subfolders, parse_relative_path};
 use crate::services::upload_sessions::{Completed, UploadError, UploadSessionService};
 
 /// Query string cua `POST|PUT /upload/part`.
@@ -87,19 +89,56 @@ async fn check_upload_permission(user: &User, folder_id: i64, file_name: &str) -
     Ok(None)
 }
 
-/// POST /api/v1/upload/init — `{folder_id, file_name, size}` (byte).
+/// POST /api/v1/upload/init — `{folder_id, file_name, size, relative_path?}` (byte).
+/// `relative_path` (vd `photos/2024/a.jpg`, tinh tu `folder_id`, gom ca ten
+/// file): server tao thu muc con thieu, file duoc dat vao thu muc cuoi
+/// (Req 11.8); `file_name` co the bo qua, neu co phai bang doan cuoi. Duong
+/// dan sai (`..`, tuyet doi, doan rong) -> 422. Ghi de ten co san co phien ban (11.9).
 /// 200: `{success, data:{session_id, part_size, part_count}}`.
 pub async fn init(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(folder_id) = validate::as_i64(&body, "folder_id") else {
         return Ok(respond::bad_request(messages::required("folder")));
     };
-    let Some(file_name) = validate::as_str(&body, "file_name").map(str::trim).filter(|n| !n.is_empty()) else {
-        return Ok(respond::bad_request(messages::required("file_name")));
-    };
+    let given_name = validate::as_str(&body, "file_name").map(str::trim).filter(|n| !n.is_empty());
+    let relative_path = validate::as_str(&body, "relative_path").filter(|p| !p.is_empty());
     let Some(size) = validate::as_i64(&body, "size") else {
         return Ok(respond::bad_request(messages::required("size")));
     };
+
+    // Upload thu muc (Req 11.8): tach duong dan, tao thu muc con thieu.
+    let (folder_id, file_name) = match relative_path {
+        Some(path) => {
+            let parsed = match parse_relative_path(path) {
+                Ok(parsed) => parsed,
+                Err(message) => return Ok(unprocessable(message, Value::Null)),
+            };
+            if given_name.is_some_and(|name| name != parsed.file_name) {
+                return Ok(unprocessable(
+                    "file_name must equal the last segment of relative_path",
+                    Value::Null,
+                ));
+            }
+            if !parsed.folders.is_empty() {
+                if let Some(err) = check_folder_permission(&user, folder_id, "create", false).await? {
+                    return Ok(err);
+                }
+                match ensure_subfolders(&user, folder_id, &parsed.folders).await {
+                    Ok(leaf) => (leaf, parsed.file_name),
+                    Err(err) => return upload_error_response(err),
+                }
+            } else {
+                (folder_id, parsed.file_name)
+            }
+        }
+        None => {
+            let Some(name) = given_name else {
+                return Ok(respond::bad_request(messages::required("file_name")));
+            };
+            (folder_id, name.to_string())
+        }
+    };
+    let file_name = file_name.as_str();
     if let Some(err) = check_upload_permission(&user, folder_id, file_name).await? {
         return Ok(err);
     }
@@ -183,6 +222,8 @@ pub async fn complete(
     };
     let replaced = matches!(completed, Completed::Replaced(_));
     let file = completed.file();
+    let action = if replaced { ACTION_UPDATED } else { ACTION_CREATED };
+    ActivityLogService::record_file(&user, action, file.id, None).await;
     if file.file_type == "image" {
         ThumbnailJob::queue_for(file.id).await;
     }

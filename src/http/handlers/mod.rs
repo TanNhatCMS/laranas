@@ -1,5 +1,7 @@
+pub mod activity;
 pub mod auth;
 pub mod authorize;
+pub mod comments;
 pub mod common;
 pub mod drive;
 pub mod files;

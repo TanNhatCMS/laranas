@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::http::handlers::files;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, ShareLink, User};
+use crate::services::activity_log::{ACTION_DOWNLOADED, ACTION_SHARE_REVOKED, ACTION_SHARED, ActivityLogService};
 use crate::services::thumbnails::ThumbnailService;
 use crate::services::share_links::{CreateError, ResolvedShareLink, ShareLinkService, ShareableKind};
 use crate::services::{messages, permissions::FolderPermissions};
@@ -67,6 +68,12 @@ pub async fn create(Authenticated(user): Authenticated<User>, request: Request) 
 
     match ShareLinkService::create(user.id, kind, shareable_id, role, expires_at, block_download).await {
         Ok(created) => {
+            let props = json!({
+                "share_link_id": created.link.id,
+                "role": created.link.role,
+                "block_download": created.link.block_download,
+            });
+            ActivityLogService::record(Some(user.id), ACTION_SHARED, kind, shareable_id, Some(props)).await;
             let mut data = link_json(&created.link, Some(&user.name));
             data["token"] = json!(created.token);
             Ok(respond::ok_msg("Đã tạo liên kết chia sẻ.", data))
@@ -114,6 +121,14 @@ pub async fn revoke(Authenticated(user): Authenticated<User>, request: Request) 
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     ShareLinkService::revoke(id).await?;
+    ActivityLogService::record(
+        Some(user.id),
+        ACTION_SHARE_REVOKED,
+        kind,
+        link.shareable_id,
+        Some(json!({ "share_link_id": id })),
+    )
+    .await;
     Ok(respond::ok_msg("Đã thu hồi liên kết chia sẻ.", json!({ "id": id })))
 }
 
@@ -286,6 +301,16 @@ pub async fn content(request: Request) -> laravel::Result<Response> {
     }
     if download && !resolved.access.download {
         return Ok(respond::forbidden("Liên kết này không cho phép tải xuống."));
+    }
+    if download {
+        ActivityLogService::record(
+            None,
+            ACTION_DOWNLOADED,
+            ShareableKind::File,
+            file.id,
+            Some(json!({ "via": "share_link", "share_link_id": resolved.link.id })),
+        )
+        .await;
     }
 
     let Some(path) = file.path.clone() else {
