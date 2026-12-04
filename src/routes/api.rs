@@ -4,7 +4,9 @@ use laravel::prelude::*;
 use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
-use crate::http::handlers::{activity, auth, authorize, comments, drive, files, folders, quota, share_links, uploads};
+use crate::http::handlers::{
+    activity, auth, authorize, comments, dashboard, drive, files, folders, quota, share_links, uploads,
+};
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
 
@@ -136,6 +138,7 @@ pub fn routes(route: &mut Router) {
             route.post("/quota/set", quota::set_quota);
             route.post("/quota/recalculate", quota::recalculate);
             route.post("/audit-log", activity::audit_log);
+            route.post("/dashboard", dashboard::show);
         });
     });
 }

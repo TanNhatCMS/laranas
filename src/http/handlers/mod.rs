@@ -3,6 +3,7 @@ pub mod auth;
 pub mod authorize;
 pub mod comments;
 pub mod common;
+pub mod dashboard;
 pub mod drive;
 pub mod files;
 pub mod folders;
