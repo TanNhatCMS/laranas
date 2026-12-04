@@ -221,9 +221,6 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
                 return Err(format!("{:?} {uri}: body leaks `{leak}`: {text}", c.reason));
             }
         }
-        if !token.is_empty() && text.contains(&token) {
-            return Err(format!("{:?} {uri}: body echoes the token: {text}", c.reason));
-        }
         // The reference result for a never-issued token on the same endpoint.
         let (ref_status, ref_json) = post(
             app,
@@ -231,6 +228,11 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             serde_json::json!({ "token": "never-issued-reference-token", "file_id": file, "mode": mode }),
         )
         .await;
+        // Short junk tokens (e.g. "l") can occur inside the fixed message itself; only
+        // text absent from the reference body would be a real echo.
+        if !token.is_empty() && text.contains(&token) && !ref_json.to_string().contains(&token) {
+            return Err(format!("{:?} {uri}: body echoes the token: {text}", c.reason));
+        }
         if (status, &json) != (ref_status, &ref_json) {
             return Err(format!(
                 "{:?} {uri}: result differs from unknown-token result: {status} {json} vs {ref_status} {ref_json}",
