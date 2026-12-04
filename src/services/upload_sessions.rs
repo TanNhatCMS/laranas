@@ -340,12 +340,9 @@ impl UploadSessionService {
         let mut present = Vec::with_capacity(received.len());
         let mut actual: i64 = 0;
         for index in received.iter().copied().filter(|index| (0..count).contains(index)) {
-            match Self::stored_part_size(&part_storage_path(session_id, index)).await? {
-                Some(size) => {
-                    present.push(index);
-                    actual = actual.saturating_add(size);
-                }
-                None => {}
+            if let Some(size) = Self::stored_part_size(&part_storage_path(session_id, index)).await? {
+                present.push(index);
+                actual = actual.saturating_add(size);
             }
         }
         let missing = missing_indexes(&present, count);

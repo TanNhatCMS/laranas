@@ -585,8 +585,7 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
 /// - `date_from`, `date_to`: `YYYY-MM-DD` hoac RFC 3339, loc theo `updated_at`.
 /// - `owner_id` (so) hoac `owner` (username): chu file (folder khong co chu).
 /// - `content` (bool): them file txt/pdf/docx co noi dung khop `name` khi
-///   `SEARCH_CONTENT_INDEX=true`.
-/// Shape response khong doi: `{ files, folders }`.
+///   `SEARCH_CONTENT_INDEX=true`.\n///\n/// Shape response khong doi: `{ files, folders }`.
 pub async fn search_file(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let name = validate::as_str(&body, "name").unwrap_or("");
@@ -598,16 +597,16 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
         Ok(filters) => filters,
         Err(err) => return Ok(respond::bad_request(messages::invalid_type(err.0, "giá trị hợp lệ"))),
     };
-    if filters.owner_id.is_none() {
-        if let Some(username) = validate::as_str(&body, "owner").filter(|s| !s.trim().is_empty()) {
-            // Username khong ton tai -> khong co ket qua (id khong the khop).
-            filters.owner_id = Some(
-                match User::query().filter(User::username.eq(username.trim())).first().await? {
-                    Some(owner) => owner.id,
-                    None => -1,
-                },
-            );
-        }
+    if filters.owner_id.is_none()
+        && let Some(username) = validate::as_str(&body, "owner").filter(|s| !s.trim().is_empty())
+    {
+        // Username khong ton tai -> khong co ket qua (id khong the khop).
+        filters.owner_id = Some(
+            match User::query().filter(User::username.eq(username.trim())).first().await? {
+                Some(owner) => owner.id,
+                None => -1,
+            },
+        );
     }
 
     let mut files: Vec<File> = Vec::new();
