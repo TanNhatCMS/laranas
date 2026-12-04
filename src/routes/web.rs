@@ -18,6 +18,9 @@ pub fn routes(route: &mut Router) {
     // duoc kiem tra trong handler).
     route.get("/view/{path}", files::view_file);
 
+    // Trang yeu cau tep: cong khai, khong can dang nhap (token trong URL).
+    route.get("/file-request/{token}", pages::file_request);
+
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", pages::show_login);
     });

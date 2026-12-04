@@ -5,7 +5,7 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, auth, authorize, comments, dashboard, drive, files, folders, quota, share_links, uploads,
+    activity, auth, authorize, comments, dashboard, drive, file_requests, files, folders, quota, share_links, shared_drives, uploads,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -74,7 +74,14 @@ pub fn routes(route: &mut Router) {
         .post("/share/thumbnail", share_links::thumbnail)
         .without_middleware::<BearerSkipsForgery>();
 
+    // File request (Req 14.4): upload cong khai bang token, ngoai nhom guard
+    // va mien CSRF nhu cac route share.
+    route
+        .post("/file-requests/upload", file_requests::upload)
+        .without_middleware::<BearerSkipsForgery>();
+
     route.middleware(Authenticate::via::<JwtAuth>()).group(|route| {
+        route.post("/file-requests/create", file_requests::create);
         route.post("/auth/register", auth::register);
         route.post("/auth/profile", auth::profile);
         route.post("/auth/my-folder", auth::my_folders);
@@ -139,6 +146,13 @@ pub fn routes(route: &mut Router) {
             route.post("/quota/recalculate", quota::recalculate);
             route.post("/audit-log", activity::audit_log);
             route.post("/dashboard", dashboard::show);
+            route.post("/shared-drives/create", shared_drives::create);
+            route.post("/shared-drives/list", shared_drives::list);
+            route.post("/shared-drives/members", shared_drives::members);
+            route.post("/shared-drives/add-member", shared_drives::add_member);
+            route.post("/shared-drives/change-role", shared_drives::change_role);
+            route.post("/shared-drives/remove-member", shared_drives::remove_member);
+            route.post("/shared-drives/quota/set", shared_drives::set_quota);
         });
     });
 }
