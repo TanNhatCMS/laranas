@@ -6,15 +6,17 @@ import {
     contextMenuOn,
     itemKey,
     prune,
+    selectAll,
     type ItemKey,
     type Selection,
 } from '../lib/browser/selection';
-import { DEFAULT_SORT, type SortState } from '../lib/browser/sort';
+import { isTextFieldTarget, resolveShortcut } from '../lib/browser/shortcuts';
+import { DEFAULT_SORT, nextSort, type SortColumn, type SortState } from '../lib/browser/sort';
 import { readViewMode, writeViewMode, type ViewMode } from '../lib/browser/viewPrefs';
 import type { BrowserAction, BrowserItem, BreadcrumbSegment, BulkFailure, DropTarget, Item } from './browserTypes';
 import Breadcrumb from './Breadcrumb';
 import BulkFailureDialog from './BulkFailureDialog';
-import ContextMenu from './ContextMenu';
+import ContextMenu, { type ExtraMenuItem } from './ContextMenu';
 import EmptyState, { type EmptyStatePage } from './EmptyState';
 import MainList from './MainList';
 import type { ComponentProps } from 'react';
@@ -36,7 +38,11 @@ interface BrowserShellProps {
     onNewFolder?: () => void;
     onNavigate?: (folderId: number | null) => void;
     /** Row-level handlers for MainList (open, rename, delete, etc.); sort, selection, view and drop wiring are supplied by the shell. */
-    listProps: Omit<ComponentProps<typeof MainList>, 'items' | 'viewMode' | 'sort' | 'onSortChange' | 'selection' | 'onSelectionChange' | 'selectionMode' | 'onContextMenu' | 'onDropItems'>;
+    listProps: Omit<ComponentProps<typeof MainList>, 'items' | 'view' | 'browserItems' | 'sort' | 'onSortChange' | 'selection' | 'onSelectionChange' | 'selectionMode' | 'onContextMenu' | 'onDropItems'>;
+    /** False hides the shell context menu (e.g. the trash page uses its own row menu). */
+    enableContextMenu?: boolean;
+    /** Page-specific context menu entries for the keys the menu was opened on. */
+    extraMenuItems?: (keys: readonly ItemKey[]) => readonly ExtraMenuItem[];
     /** Runs a toolbar or menu action on the given keys. Delete is only called after confirmation. */
     onAction: (action: BrowserAction, keys: readonly ItemKey[]) => void;
     onDropItems?: (draggedKeys: readonly ItemKey[], target: DropTarget) => void;
@@ -61,6 +67,8 @@ export default function BrowserShell({
     listProps,
     onAction,
     onDropItems,
+    enableContextMenu = true,
+    extraMenuItems,
     bulkResult,
     onBulkResultClose,
     children,
@@ -106,11 +114,62 @@ export default function BrowserShell({
         [onAction, selection.keys],
     );
 
-    const handleContextMenu = useCallback((item: Item, event: React.MouseEvent) => {
-        event.preventDefault();
+    const handleContextMenu = useCallback((item: Item, position: { x: number; y: number }) => {
         setSelection((s) => contextMenuOn(s, item));
-        setMenu({ x: event.clientX, y: event.clientY });
+        setMenu(position);
     }, []);
+
+    // Keyboard shortcuts (Requirements 18.10 to 18.14, 18.18).
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            const command = resolveShortcut(event, {
+                inTextField: isTextFieldTarget(document.activeElement),
+                dialogOpen: confirmDelete !== null || (bulkResult?.failures.length ?? 0) > 0,
+                selectionCount: selection.keys.length,
+                canRename: actions.includes('rename'),
+                canDelete: actions.includes('delete'),
+                canCut: actions.includes('cut'),
+                clipboardHasItems,
+                openFolderEditable,
+                menuOpen: menu !== null,
+            });
+            if (!command) return;
+            switch (command) {
+                case 'select-all':
+                    setSelection(selectAll(items));
+                    break;
+                case 'clear-selection':
+                    setSelection(EMPTY_SELECTION);
+                    break;
+                case 'close-menu':
+                    setMenu(null);
+                    break;
+                case 'open':
+                    // A focused button already opens on Enter through its own click.
+                    if (isTextFieldTarget(document.activeElement) || document.activeElement?.tagName === 'BUTTON') return;
+                    onAction('open', selection.keys);
+                    break;
+                case 'rename':
+                case 'cut':
+                    onAction(command, selection.keys);
+                    break;
+                case 'copy':
+                    if (actions.includes('copy')) onAction('copy', selection.keys);
+                    break;
+                case 'delete':
+                    setConfirmDelete(selection.keys);
+                    break;
+                case 'paste':
+                    onAction('paste', []);
+                    break;
+                default:
+                    return;
+            }
+            event.preventDefault();
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [actions, bulkResult, clipboardHasItems, confirmDelete, items, menu, onAction, openFolderEditable, selection.keys]);
 
     return (
         <div className="flex flex-col gap-3">
@@ -135,20 +194,22 @@ export default function BrowserShell({
                 <MainList
                     {...listProps}
                     items={items}
-                    viewMode={view}
+                    view={view}
+                    browserItems={browserItems}
                     sort={sort}
-                    onSortChange={setSort}
+                    onSortChange={(column: SortColumn) => setSort((s) => nextSort(s, column))}
                     selection={selection}
                     onSelectionChange={setSelection}
                     selectionMode={narrow}
-                    onContextMenu={handleContextMenu}
-                    onDropItems={(dragged, target) => onDropItems?.(dragged.map(itemKey), { folderId: target.id })}
+                    onContextMenu={enableContextMenu ? handleContextMenu : undefined}
+                    onDropItems={(dragged, target) => onDropItems?.(dragged, target)}
                 />
             )}
             {menu && (
                 <ContextMenu
                     position={menu}
                     actions={actions}
+                    extra={extraMenuItems?.(selection.keys)}
                     sheet={narrow}
                     onAction={runAction}
                     onClose={() => setMenu(null)}

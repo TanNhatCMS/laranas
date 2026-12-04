@@ -48,6 +48,11 @@ export interface ItemViewProps extends ItemHandlers {
     onDropOnFolder: (folder: Folder, event: React.DragEvent) => void;
     thumbnailUrl?: (file: FileItem) => string | null | undefined;
     sharedIndicator?: (item: Item) => boolean;
+    /** Inline rename: the row or tile shows a name editor while true. */
+    renaming?: boolean;
+    siblingNames?: readonly string[];
+    onRenameCommit?: (item: Item, name: string) => void;
+    onRenameCancel?: () => void;
 }
 
 export function keyOf(item: Item): ItemKey {

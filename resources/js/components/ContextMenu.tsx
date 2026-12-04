@@ -1,7 +1,14 @@
 import { useEffect } from 'react';
 import type { BrowserAction } from './browserTypes';
 
+export interface ExtraMenuItem {
+    label: string;
+    run: () => void;
+}
+
 interface ContextMenuProps {
+    /** Page-specific entries shown after the standard actions. */
+    extra?: readonly ExtraMenuItem[];
     position: { x: number; y: number };
     /** Same action set as the per-row menu (`availableActions`). */
     actions: readonly BrowserAction[];
@@ -26,7 +33,7 @@ const LABELS: Record<BrowserAction, string> = {
     details: 'Details',
 };
 
-export default function ContextMenu({ position, actions, onAction, onClose, sheet = false }: ContextMenuProps) {
+export default function ContextMenu({ position, actions, extra = [], onAction, onClose, sheet = false }: ContextMenuProps) {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') onClose();
@@ -35,7 +42,18 @@ export default function ContextMenu({ position, actions, onAction, onClose, shee
         return () => document.removeEventListener('keydown', onKey);
     }, [onClose]);
 
-    if (actions.length === 0) return null;
+    if (actions.length === 0 && extra.length === 0) return null;
+    const extraButtons = extra.map((e) => (
+        <button
+            key={e.label}
+            type="button"
+            role="menuitem"
+            className="block w-full px-4 py-2 text-left text-sm hover:bg-gray-100"
+            onClick={() => { e.run(); onClose(); }}
+        >
+            {e.label}
+        </button>
+    ));
 
     const items = actions.map((a) => (
         <button
@@ -53,7 +71,7 @@ export default function ContextMenu({ position, actions, onAction, onClose, shee
         <>
             <div className="fixed inset-0 z-40" data-testid="context-menu-backdrop" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
             {sheet ? (
-                <div role="menu" className="fixed inset-x-0 bottom-0 z-50 rounded-t-lg border border-gray-200 bg-white py-2 shadow-lg">{items}</div>
+                <div role="menu" className="fixed inset-x-0 bottom-0 z-50 rounded-t-lg border border-gray-200 bg-white py-2 shadow-lg">{items}{extraButtons}</div>
             ) : (
                 <div
                     role="menu"
@@ -61,6 +79,7 @@ export default function ContextMenu({ position, actions, onAction, onClose, shee
                     style={{ left: position.x, top: position.y }}
                 >
                     {items}
+                    {extraButtons}
                 </div>
             )}
         </>

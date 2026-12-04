@@ -32,6 +32,10 @@ interface MainListProps extends ItemHandlers, Partial<ShellListProps> {
     thumbnailUrl?: (file: FileItem) => string | null | undefined;
     /** True for items with an active Share_Link. */
     sharedIndicator?: (item: Item) => boolean;
+    /** Key of the item shown with an inline name editor. */
+    renamingKey?: string | null;
+    onRenameCommit?: (item: Item, name: string) => void;
+    onRenameCancel?: () => void;
 }
 
 const HEADERS: { column: SortColumn; label: string; className: string }[] = [
@@ -170,6 +174,14 @@ export default function MainList(props: MainListProps) {
                             onDropOnFolder={onDropOnFolder}
                             thumbnailUrl={props.thumbnailUrl}
                             sharedIndicator={props.sharedIndicator}
+                            renaming={props.renamingKey === key}
+                            siblingNames={
+                                props.renamingKey === key
+                                    ? items.filter((i) => keyOf(i) !== key && isFile(i) === isFile(item)).map((i) => i.name)
+                                    : undefined
+                            }
+                            onRenameCommit={props.onRenameCommit}
+                            onRenameCancel={props.onRenameCancel}
                             onOpenFolder={props.onOpenFolder}
                             onViewFile={props.onViewFile}
                             onRename={props.onRename}

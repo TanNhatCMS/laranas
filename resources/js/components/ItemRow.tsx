@@ -1,5 +1,6 @@
 import { convertBytes } from '../lib/api';
 import { isFile } from '../types/models';
+import InlineRename from './InlineRename';
 import ItemMenu from './ItemMenu';
 import { fileIcon, isReadOnly } from './mainListTypes';
 import type { ItemViewProps } from './mainListTypes';
@@ -46,13 +47,22 @@ export default function ItemRow(props: ItemViewProps) {
             <span className="text-xl" aria-hidden>
                 {fileIcon(item)}
             </span>
-            <button
-                type="button"
-                className="min-w-0 flex-1 truncate text-left text-sm font-medium text-gray-900"
-                onClick={() => props.onOpen(item)}
-            >
-                {item.name}
-            </button>
+            {props.renaming ? (
+                <InlineRename
+                    initialName={item.name}
+                    siblingNames={props.siblingNames ?? []}
+                    onCommit={(name) => props.onRenameCommit?.(item, name)}
+                    onCancel={() => props.onRenameCancel?.()}
+                />
+            ) : (
+                <button
+                    type="button"
+                    className="min-w-0 flex-1 truncate text-left text-sm font-medium text-gray-900"
+                    onClick={() => props.onOpen(item)}
+                >
+                    {item.name}
+                </button>
+            )}
             {isReadOnly(item, props.browserItem) && (
                 <span className="shrink-0 text-xs" title="Chỉ đọc" aria-label="Chỉ đọc">
                     🔒

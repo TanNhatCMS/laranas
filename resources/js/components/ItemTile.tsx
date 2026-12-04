@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { isFile } from '../types/models';
+import InlineRename from './InlineRename';
 import ItemMenu from './ItemMenu';
 import { fileIcon, isReadOnly } from './mainListTypes';
 import type { ItemViewProps } from './mainListTypes';
@@ -74,9 +75,18 @@ export default function ItemTile(props: ItemViewProps) {
                     </span>
                 )}
             </button>
-            <span className="mt-1 truncate text-center text-sm font-medium text-gray-900" title={item.name}>
-                {item.name}
-            </span>
+            {props.renaming ? (
+                <InlineRename
+                    initialName={item.name}
+                    siblingNames={props.siblingNames ?? []}
+                    onCommit={(name) => props.onRenameCommit?.(item, name)}
+                    onCancel={() => props.onRenameCancel?.()}
+                />
+            ) : (
+                <span className="mt-1 truncate text-center text-sm font-medium text-gray-900" title={item.name}>
+                    {item.name}
+                </span>
+            )}
         </li>
     );
 }
