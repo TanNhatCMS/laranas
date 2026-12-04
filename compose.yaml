@@ -1,0 +1,18 @@
+x-laranas: &laranas
+  image: laranas:local
+  env_file: .env
+  environment:
+    # FlyEnv services listen on the Windows host, while .env points at 127.0.0.1.
+    DATABASE_URL: postgres://laranas:${DB_PASSWORD}@host.docker.internal:5432/laranas
+    AWS_ENDPOINT: http://host.docker.internal:9000
+  restart: unless-stopped
+
+services:
+  app:
+    <<: *laranas
+    build: .
+    ports:
+      - "8000:8000"
+  worker:
+    <<: *laranas
+    command: ["laranas", "queue:work"]
