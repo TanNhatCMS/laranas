@@ -4,7 +4,9 @@ COPY . .
 # Debug by default: a release build of 500+ crates takes several times longer,
 # which only pays off for a real deployment.
 ARG PROFILE=debug
-RUN cargo build --locked $( [ "$PROFILE" = release ] && echo --release ) --target-dir /out \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    cargo build --locked $( [ "$PROFILE" = release ] && echo --release ) --target-dir /out \
     && cp "/out/$PROFILE/laranas" /laranas
 
 FROM debian:bookworm-slim
