@@ -5,6 +5,9 @@ import MobileNav from '../components/MobileNav';
 import FilterChips from '../components/FilterChips';
 import SearchOptionsMenu from '../components/SearchOptionsMenu';
 import TopMenu from '../components/TopMenu';
+import ShareDialog from '../components/ShareDialog';
+import VersionHistory from '../components/VersionHistory';
+import PermissionDialog from '../components/PermissionDialog';
 import UploadMenu from '../components/UploadMenu';
 import { useUploadFlow } from '../components/useUploadFlow';
 import TrashList from './TrashList';
@@ -80,14 +83,8 @@ export default function Home({ onShare }: HomeProps = {}) {
         null,
     );
     const [manageFolder, setManageFolder] = useState<Folder | null>(null);
-    const [members, setMembers] = useState<{
-        admin: { id: number; name: string }[];
-        editors: { id: number; name: string }[];
-        viewers: { id: number; name: string }[];
-    } | null>(null);
-    const [allUsers, setAllUsers] = useState<{ id: number; name: string; username: string }[]>([]);
-    const [addUserId, setAddUserId] = useState('');
-    const [addRole, setAddRole] = useState('viewer');
+    const [shareTarget, setShareTarget] = useState<{ item: Item; onChanged: () => void } | null>(null);
+    const [versionFile, setVersionFile] = useState<FileItem | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [starredKeys, setStarredKeys] = useState<ReadonlySet<ItemKey>>(new Set());
     const [sharedKeys, setSharedKeys] = useState<ReadonlySet<ItemKey>>(new Set());
@@ -384,8 +381,9 @@ export default function Home({ onShare }: HomeProps = {}) {
     }, []);
 
     function shareItem(item: Item) {
-        if (!onShare) return;
-        onShare(item, () => void refreshShared(shareableKeysRef.current));
+        const onChanged = () => void refreshShared(shareableKeysRef.current);
+        if (onShare) onShare(item, onChanged);
+        else setShareTarget({ item, onChanged });
     }
 
     async function toggleShortcut(item: Item) {
@@ -472,67 +470,9 @@ export default function Home({ onShare }: HomeProps = {}) {
         void runSearch(search, next);
     }
 
-    async function openManageUsers(folder: Folder) {
+    function openManageUsers(folder: Folder) {
         setManageFolder(folder);
         setView('permissions');
-        try {
-            const res = await apiPost<{
-                admin: { id: number; name: string }[];
-                editors: { id: number; name: string }[];
-                viewers: { id: number; name: string }[];
-            }>('/api/v1/admin/folder/list-user', { folder_id: folder.id });
-            if (res.success && res.data) setMembers(res.data);
-            const usersRes = await apiPost<{ users: { id: number; name: string; username: string }[] }>(
-                '/api/v1/admin/list-user',
-                { get_all: true },
-            );
-            const users = usersRes.data?.users ?? [];
-            setAllUsers(users);
-            if (users.length > 0) setAddUserId(String(users[0].id));
-        } catch (err) {
-            showError(err);
-        }
-    }
-
-    async function addUserToFolder(event: React.FormEvent) {
-        event.preventDefault();
-        if (!manageFolder || !addUserId) return;
-        try {
-            const res = await apiPost('/api/v1/admin/folder/add-user', {
-                authorization: [
-                    {
-                        user_id: Number(addUserId),
-                        role: addRole,
-                        folder_id: manageFolder.id,
-                    },
-                ],
-            });
-            if (res.success) {
-                setMessage('Đã thêm người dùng vào thư mục.');
-                await openManageUsers(manageFolder);
-            } else {
-                setError(res.message ?? 'Không thêm được người dùng.');
-            }
-        } catch (err) {
-            showError(err);
-        }
-    }
-
-    async function removeUserFromFolder(userId: number, role: string) {
-        if (!manageFolder) return;
-        if (!window.confirm('Gỡ người dùng này khỏi thư mục?')) return;
-        try {
-            const res = await apiPost('/api/v1/admin/folder/remove-user', {
-                authorization: [{ user_id: userId, role, folder_id: manageFolder.id }],
-            });
-            if (res.success) {
-                await openManageUsers(manageFolder);
-            } else {
-                setError(res.message ?? 'Không gỡ được người dùng.');
-            }
-        } catch (err) {
-            showError(err);
-        }
     }
 
     const allItems: Item[] = current ? [...(current.children ?? []), ...(current.files ?? [])] : [];
@@ -651,82 +591,13 @@ export default function Home({ onShare }: HomeProps = {}) {
                     {view === 'trash' ? (
                         <TrashList onBack={() => setView('main')} onChanged={() => void refresh()} />
                     ) : view === 'permissions' && manageFolder ? (
-                        <section>
-                            <h1 className="mb-3 text-lg font-semibold">Quyền thư mục: {manageFolder.name}</h1>
-                            {members && (
-                                <div className="mb-4 space-y-3">
-                                    {(
-                                        [
-                                            ['admin', members.admin],
-                                            ['editor', members.editors],
-                                            ['viewer', members.viewers],
-                                        ] as const
-                                    ).map(([role, users]) => (
-                                        <div key={role}>
-                                            <h3 className="text-sm font-semibold capitalize">{role}</h3>
-                                            {users.length === 0 ? (
-                                                <p className="text-xs text-gray-400">Không có.</p>
-                                            ) : (
-                                                <ul className="divide-y">
-                                                    {users.map((u) => (
-                                                        <li
-                                                            key={u.id}
-                                                            className="flex items-center justify-between py-1 text-sm"
-                                                        >
-                                                            <span>
-                                                                {u.name} (id {u.id})
-                                                            </span>
-                                                            <button
-                                                                type="button"
-                                                                className="text-xs text-red-600"
-                                                                onClick={() => void removeUserFromFolder(u.id, role)}
-                                                            >
-                                                                Gỡ
-                                                            </button>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            <form onSubmit={addUserToFolder} className="flex flex-wrap gap-2">
-                                <select
-                                    value={addUserId}
-                                    onChange={(e) => setAddUserId(e.target.value)}
-                                    className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-                                >
-                                    {allUsers.map((u) => (
-                                        <option key={u.id} value={u.id}>
-                                            {u.name} ({u.username})
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
-                                    value={addRole}
-                                    onChange={(e) => setAddRole(e.target.value)}
-                                    className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-                                >
-                                    <option value="admin">admin</option>
-                                    <option value="editor">editor</option>
-                                    <option value="viewer">viewer</option>
-                                </select>
-                                <button
-                                    type="submit"
-                                    className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
-                                >
-                                    Thêm vào thư mục
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setView('main')}
-                                    className="rounded-md bg-gray-200 px-3 py-1.5 text-sm"
-                                >
-                                    Quay lại
-                                </button>
-                            </form>
-                        </section>
+                        <PermissionDialog
+                            folder={manageFolder}
+                            currentUserId={user?.id}
+                            isSystemAdmin={isAdmin}
+                            onBack={() => setView('main')}
+                            onChanged={() => void refresh()}
+                        />
                     ) : (
                         <>
                             <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -880,9 +751,14 @@ export default function Home({ onShare }: HomeProps = {}) {
                                 extraMenuItems={(keys) => {
                                     const item = keys.length === 1 ? byKey.get(keys[0]) : undefined;
                                     if (!item) return [];
-                                    const extra = [{ label: 'Lối tắt', run: () => void toggleShortcut(item) }];
+                                    const extra: { label: string; run: () => void }[] = [
+                                        { label: 'Lối tắt', run: () => void toggleShortcut(item) },
+                                    ];
                                     if (!isFile(item) && browserItems.get(keys[0])?.permissions.canEdit) {
-                                        extra.push({ label: 'Quyền', run: () => void openManageUsers(item) });
+                                        extra.push({ label: 'Quyền', run: () => openManageUsers(item) });
+                                    }
+                                    if (isFile(item)) {
+                                        extra.push({ label: 'Phiên bản', run: () => setVersionFile(item) });
                                     }
                                     return extra;
                                 }}
@@ -890,7 +766,7 @@ export default function Home({ onShare }: HomeProps = {}) {
                                     sharedIndicator: (item) => sharedKeys.has(itemKey(item)),
                                     isStarred: (item) => starredKeys.has(itemKey(item)),
                                     onToggleStar: (item) => void toggleStar([itemKey(item)]),
-                                    onShare: onShare ? shareItem : undefined,
+                                    onShare: shareItem,
                                     onOpenFolder: (f) => void chooseFolder(f.id),
                                     onViewFile: (f) => setPreviewId(f.id),
                                     thumbnailUrl,
@@ -915,6 +791,22 @@ export default function Home({ onShare }: HomeProps = {}) {
                     )}
                 </main>
             </div>
+            {shareTarget && (
+                <ShareDialog
+                    item={shareTarget.item}
+                    onChanged={shareTarget.onChanged}
+                    onClose={() => setShareTarget(null)}
+                />
+            )}
+            {versionFile && (
+                <VersionHistory
+                    file={versionFile}
+                    canEdit={isAdmin || (versionFile.permissions?.update ?? openFolderEditable)}
+                    onClose={() => setVersionFile(null)}
+                    onRestored={() => void refresh()}
+                    onDownload={(f) => void viewFile(f)}
+                />
+            )}
             <MobileNav
                 view={view}
                 onViewChange={(v) => {
