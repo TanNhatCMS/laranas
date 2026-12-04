@@ -24,6 +24,10 @@ tokio = { version = "1", features = ["fs", "io-util", "macros"] }
 tracing = "0.1"
 getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
+# Text extraction for the optional content index (Req 13.3): docx = zip + XML, pdf = lopdf.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+quick-xml = "0.42"
+lopdf = { version = "0.47", default-features = false }
 
 
 [dev-dependencies]

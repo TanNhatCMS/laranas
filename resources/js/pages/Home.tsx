@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import BrowserShell from '../components/BrowserShell';
 import MobileNav from '../components/MobileNav';
 import TopMenu from '../components/TopMenu';
+import UploadMenu from '../components/UploadMenu';
+import { useUploadFlow } from '../components/useUploadFlow';
 import TrashList from './TrashList';
 import { apiPost, apiUpload } from '../lib/api';
 import { summariseBulk } from '../lib/browser/bulk';
@@ -517,6 +519,15 @@ export default function Home({ onShare }: HomeProps = {}) {
     const canCreate = isAdmin || currentPerms?.create;
     const openFolderEditable = isAdmin || (currentPerms ? currentPerms.update : true);
 
+    const refreshRef = useRef(refresh);
+    refreshRef.current = refresh;
+    const uploads = useUploadFlow({
+        folderId: canCreate && current ? current.id : null,
+        folderName: current?.name,
+        existingNames: allItems.map((i) => i.name),
+        onTransferCompleted: () => void refreshRef.current(),
+    });
+
     return (
         <div className="min-h-screen bg-gray-50 pb-16 pt-16 md:pb-0">
             <TopMenu />
@@ -789,6 +800,7 @@ export default function Home({ onShare }: HomeProps = {}) {
                                 </form>
                             )}
 
+                            {uploads.dialogs}
                             <BrowserShell
                                 items={filtered}
                                 browserItems={browserItems}
@@ -800,7 +812,18 @@ export default function Home({ onShare }: HomeProps = {}) {
                                 }}
                                 clipboardHasItems={clipboard !== null}
                                 openFolderEditable={openFolderEditable}
-                                onUpload={canCreate ? () => setShowUpload((v) => !v) : undefined}
+                                uploadMenu={
+                                    canCreate ? (
+                                        <UploadMenu
+                                            onFiles={(c) => void uploads.start(c)}
+                                            onAddLink={() => {
+                                                setUploadKind('link');
+                                                setShowUpload(true);
+                                            }}
+                                        />
+                                    ) : undefined
+                                }
+                                onExternalDrop={canCreate ? (dt) => void uploads.handleDrop(dt) : undefined}
                                 onNewFolder={canCreate ? () => setShowNewFolder((v) => !v) : undefined}
                                 onAction={runBrowserAction}
                                 previewFileId={previewId}
