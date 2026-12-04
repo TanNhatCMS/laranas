@@ -8,7 +8,7 @@
 //! - Test client moi request bat dau voi cookie jar rong (khong mang session
 //!   tu request truoc) nen `.token(...)` khong kem `acting_as` la Bearer thuan.
 //! - Secret de ky token gia lay tu bien moi truong `JWT_SECRET` truoc (CI
-//!   sinh moi run), fallback file `.env` local khi chay tay — KHONG
+//!   sinh moi run), fallback `.env.testing` (hoac `.env`) local khi chay tay — KHONG
 //!   hardcode, KHONG in ra log.
 //! - `typ`/`sid` la claim bat buoc: token gia phai co ca hai thi moi
 //!   "hop le ve hinh thuc" (xem ke-hoach-2token §8.5).
@@ -43,8 +43,8 @@ fn now_secs() -> u64 {
 }
 
 /// Secret test-only: bien moi truong process `JWT_SECRET` truoc (CI sinh
-/// moi run, `.github/workflows/ci.yml`), fallback file `.env` local khi
-/// chay tay tren VM. Chi dung de ky token gia trong test — khong in,
+/// moi run, `.github/workflows/ci.yml`), fallback file `.env.testing` (hoac
+/// `.env`) local khi chay tay. Chi dung de ky token gia trong test — khong in,
 /// khong commit.
 fn test_secret() -> String {
     if let Ok(secret) = std::env::var("JWT_SECRET")
@@ -52,8 +52,11 @@ fn test_secret() -> String {
     {
         return secret.trim().to_string();
     }
-    let env =
-        std::fs::read_to_string(format!("{}/.env", env!("CARGO_MANIFEST_DIR"))).expect(".env phai ton tai de test JWT");
+    // Same file the app reads in tests: `.env.testing` wins over `.env` when present.
+    let dir = env!("CARGO_MANIFEST_DIR");
+    let env = std::fs::read_to_string(format!("{dir}/.env.testing"))
+        .or_else(|_| std::fs::read_to_string(format!("{dir}/.env")))
+        .expect(".env.testing hoac .env phai ton tai de test JWT");
     env.lines()
         .find_map(|line| line.strip_prefix("JWT_SECRET="))
         .map(|v| v.trim().trim_matches('"').to_string())
