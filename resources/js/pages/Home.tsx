@@ -1,11 +1,14 @@
 import { usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import MainList from '../components/MainList';
+import BrowserShell from '../components/BrowserShell';
 import MobileNav from '../components/MobileNav';
-import Spinner from '../components/Spinner';
 import TopMenu from '../components/TopMenu';
 import TrashList from './TrashList';
 import { apiPost, apiUpload } from '../lib/api';
+import { summariseBulk } from '../lib/browser/bulk';
+import { itemKey, type ItemKey } from '../lib/browser/selection';
+import type { BrowserAction, BrowserItem, BulkFailure, DropTarget } from '../components/browserTypes';
+import { toBrowserItem } from '../components/mainListTypes';
 import type { FileItem, Folder, Item, SharedProps } from '../types/models';
 import { isFile } from '../types/models';
 
@@ -51,8 +54,9 @@ export default function Home() {
     const [uploadName, setUploadName] = useState('');
     const [uploadType, setUploadType] = useState('file');
     const [uploadLink, setUploadLink] = useState('');
-    const [renameItem, setRenameItem] = useState<Item | null>(null);
-    const [renameName, setRenameName] = useState('');
+    const [renamingKey, setRenamingKey] = useState<ItemKey | null>(null);
+    const [clipboard, setClipboard] = useState<{ mode: 'cut' | 'copy'; entries: { key: ItemKey; name: string }[] } | null>(null);
+    const [bulkResult, setBulkResult] = useState<{ appliedCount: number; failures: readonly BulkFailure[] } | null>(null);
     const [manageFolder, setManageFolder] = useState<Folder | null>(null);
     const [members, setMembers] = useState<{
         admin: { id: number; name: string }[];
@@ -185,18 +189,16 @@ export default function Home() {
         }
     }
 
-    async function rename(event: React.FormEvent) {
-        event.preventDefault();
-        if (!renameItem) return;
+    async function renameItemTo(item: Item, name: string) {
+        setRenamingKey(null);
         try {
-            const path = isFile(renameItem) ? '/api/v1/file/update' : '/api/v1/folders/update';
-            const body: Record<string, unknown> = { id: renameItem.id, name: renameName };
-            if (!isFile(renameItem)) {
-                body.permission = (renameItem.permission as string) ?? 'read';
+            const path = isFile(item) ? '/api/v1/file/update' : '/api/v1/folders/update';
+            const body: Record<string, unknown> = { id: item.id, name };
+            if (!isFile(item)) {
+                body.permission = (item.permission as string) ?? 'read';
             }
             const res = await apiPost(path, body);
             if (res.success) {
-                setRenameItem(null);
                 setMessage('Đã đổi tên.');
                 await refresh();
             } else {
@@ -207,22 +209,91 @@ export default function Home() {
         }
     }
 
-    async function deleteItem(item: Item) {
-        if (!window.confirm(`Xóa "${item.name}" vào thùng rác?`)) return;
-        try {
-            const path = isFile(item) ? '/api/v1/file/delete' : '/api/v1/folders/delete';
-            const res = await apiPost(path, { id: item.id });
-            if (res.success) {
-                setMessage('Đã chuyển vào thùng rác.');
-                await refresh();
-            } else {
-                setError(res.message ?? 'Không xóa được.');
+    /** Runs one request per item and keeps the successes; failures are listed with their reason. */
+    async function runBulk(entries: { key: ItemKey; name: string }[], request: (key: ItemKey) => Promise<{ success: boolean; message?: string }>, done: string) {
+        const results = [];
+        for (const entry of entries) {
+            const id = Number(entry.key.split(':')[1]);
+            try {
+                const res = await request(entry.key);
+                results.push({ id, name: entry.name, ok: res.success, reason: res.message });
+            } catch (err) {
+                results.push({ id, name: entry.name, ok: false, reason: err instanceof Error ? err.message : undefined });
             }
-        } catch (err) {
-            showError(err);
         }
+        const summary = summariseBulk(results);
+        if (summary.failures.length > 0) setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
+        else setMessage(done);
+        await refresh();
     }
 
+    async function deleteKeys(keys: readonly ItemKey[]) {
+        const entries = keys.map((key) => ({ key, name: byKey.get(key)?.name ?? key }));
+        await runBulk(
+            entries,
+            (key) => apiPost(key.startsWith('file:') ? '/api/v1/file/delete' : '/api/v1/folders/delete', { id: Number(key.split(':')[1]) }),
+            'Đã chuyển vào thùng rác.',
+        );
+    }
+
+    /** Move through the existing update endpoints: `folder_id` is the new parent. */
+    async function moveEntries(entries: { key: ItemKey; name: string }[], targetFolderId: number) {
+        await runBulk(
+            entries,
+            (key) =>
+                apiPost(key.startsWith('file:') ? '/api/v1/file/update' : '/api/v1/folders/update', {
+                    id: Number(key.split(':')[1]),
+                    name: entries.find((e) => e.key === key)?.name,
+                    folder_id: targetFolderId,
+                }),
+            'Đã di chuyển.',
+        );
+    }
+
+    function dropItems(keys: readonly ItemKey[], target: DropTarget) {
+        void moveEntries(
+            keys.map((key) => ({ key, name: byKey.get(key)?.name ?? '' })),
+            target.folderId,
+        );
+    }
+
+    function pasteHere() {
+        if (!clipboard || !current) return;
+        if (clipboard.mode === 'copy') {
+            // The backend has no copy endpoint yet; only moving (cut) is available.
+            setError('Sao chép chưa được máy chủ hỗ trợ. Hãy dùng Cắt rồi Dán để di chuyển.');
+            return;
+        }
+        const entries = clipboard.entries;
+        setClipboard(null);
+        void moveEntries(entries, current.id);
+    }
+
+    function runBrowserAction(action: BrowserAction, keys: readonly ItemKey[]) {
+        const entries = keys.map((key) => ({ key, name: byKey.get(key)?.name ?? '' }));
+        switch (action) {
+            case 'open': {
+                const item = byKey.get(keys[0]);
+                if (item) void (isFile(item) ? viewFile(item) : chooseFolder(item.id));
+                break;
+            }
+            case 'rename':
+                setRenamingKey(keys[0] ?? null);
+                break;
+            case 'delete':
+                void deleteKeys(keys);
+                break;
+            case 'cut':
+            case 'copy':
+                setClipboard({ mode: action, entries });
+                break;
+            case 'paste':
+                pasteHere();
+                break;
+            default:
+                break;
+        }
+    }
     async function toggleShortcut(item: Item) {
         try {
             // Goc: folder -> {folder_id, shortcut}, file -> {file_id, shortcut}.
@@ -349,9 +420,12 @@ export default function Home() {
         if (filter === 'folder' && isFile(item)) return false;
         return true;
     });
+    const byKey = new Map<ItemKey, Item>(allItems.map((i) => [itemKey(i), i]));
+    const browserItems = new Map<ItemKey, BrowserItem>(filtered.map((i) => [itemKey(i), toBrowserItem(i)]));
     const currentPerms =
         current && typeof current === 'object' ? ((current as unknown as Folder).permissions ?? null) : null;
     const canCreate = isAdmin || currentPerms?.create;
+    const openFolderEditable = isAdmin || (currentPerms ? currentPerms.update : true);
 
     return (
         <div className="min-h-screen bg-gray-50 pb-16 pt-16 md:pb-0">
@@ -512,22 +586,6 @@ export default function Home() {
                         </section>
                     ) : (
                         <>
-                            {/* Breadcrumb */}
-                            <nav className="mb-3 flex flex-wrap gap-1 text-sm" aria-label="Breadcrumb">
-                                {breadcrumb.map((b, i) => (
-                                    <span key={b.id} className="flex items-center gap-1">
-                                        {i > 0 && <span className="text-gray-400">/</span>}
-                                        <button
-                                            type="button"
-                                            onClick={() => void chooseFolder(b.id)}
-                                            className="text-blue-600 hover:underline"
-                                        >
-                                            {b.name}
-                                        </button>
-                                    </span>
-                                ))}
-                            </nav>
-
                             <div className="mb-3 flex flex-wrap items-center gap-2">
                                 <form onSubmit={searchInFolder} className="flex gap-2">
                                     <input
@@ -549,24 +607,6 @@ export default function Home() {
                                     <option value="file">Tập tin</option>
                                     <option value="folder">Thư mục</option>
                                 </select>
-                                {canCreate && (
-                                    <>
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowNewFolder((v) => !v)}
-                                            className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
-                                        >
-                                            + Thư mục mới
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowUpload((v) => !v)}
-                                            className="rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white"
-                                        >
-                                            ⬆ Tải lên
-                                        </button>
-                                    </>
-                                )}
                             </div>
 
                             {showNewFolder && (
@@ -659,51 +699,47 @@ export default function Home() {
                                 </form>
                             )}
 
-                            {isLoading ? (
-                                <Spinner />
-                            ) : (
-                                <MainList
-                                    items={filtered}
-                                    onOpenFolder={(f) => void chooseFolder(f.id)}
-                                    onViewFile={(f) => void viewFile(f)}
-                                    onRename={(item) => {
-                                        setRenameItem(item);
-                                        setRenameName(item.name);
-                                    }}
-                                    onDelete={(item) => void deleteItem(item)}
-                                    onToggleShortcut={(item) => void toggleShortcut(item)}
-                                    onManageUsers={(f) => void openManageUsers(f)}
-                                />
-                            )}
-
-                            {renameItem && (
-                                <form
-                                    onSubmit={rename}
-                                    className="mt-3 flex gap-2 rounded border border-gray-200 bg-gray-50 p-3"
-                                >
-                                    <input
-                                        value={renameName}
-                                        onChange={(e) => setRenameName(e.target.value)}
-                                        required
-                                        autoFocus
-                                        className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm"
-                                    />
-                                    <button
-                                        type="submit"
-                                        className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
-                                    >
-                                        Lưu
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setRenameItem(null)}
-                                        className="rounded-md bg-gray-200 px-3 py-1.5 text-sm"
-                                    >
-                                        Hủy
-                                    </button>
-                                </form>
-                            )}
-
+                            <BrowserShell
+                                items={filtered}
+                                browserItems={browserItems}
+                                loading={isLoading}
+                                emptyPage="home"
+                                breadcrumb={breadcrumb.map((b) => ({ folderId: b.id, name: b.name }))}
+                                onNavigate={(id) => {
+                                    if (id !== null) void chooseFolder(id);
+                                }}
+                                clipboardHasItems={clipboard !== null}
+                                openFolderEditable={openFolderEditable}
+                                onUpload={canCreate ? () => setShowUpload((v) => !v) : undefined}
+                                onNewFolder={canCreate ? () => setShowNewFolder((v) => !v) : undefined}
+                                onAction={runBrowserAction}
+                                onDropItems={dropItems}
+                                bulkResult={bulkResult}
+                                onBulkResultClose={() => setBulkResult(null)}
+                                extraMenuItems={(keys) => {
+                                    const item = keys.length === 1 ? byKey.get(keys[0]) : undefined;
+                                    if (!item) return [];
+                                    const extra = [{ label: 'Lối tắt', run: () => void toggleShortcut(item) }];
+                                    if (!isFile(item) && browserItems.get(keys[0])?.permissions.canEdit) {
+                                        extra.push({ label: 'Quyền', run: () => void openManageUsers(item) });
+                                    }
+                                    return extra;
+                                }}
+                                listProps={{
+                                    onOpenFolder: (f) => void chooseFolder(f.id),
+                                    onViewFile: (f) => void viewFile(f),
+                                    renamingKey,
+                                    onRenameCommit: (item, name) => void renameItemTo(item, name),
+                                    onRenameCancel: () => setRenamingKey(null),
+                                    getAncestry: () => breadcrumb.map((b) => `folder:${b.id}`),
+                                    onDropRejected: (reason) =>
+                                        setError(
+                                            reason === 'no-edit-rights'
+                                                ? 'Bạn không có quyền ghi vào thư mục này.'
+                                                : 'Không thể thả mục vào chính nó hoặc thư mục con của nó.',
+                                        ),
+                                }}
+                            />
                             {view === 'shortcuts' && (
                                 <p className="mt-4 text-xs text-gray-400">
                                     Lối tắt nằm ở cột bên trái (màn hình lớn) — chọn một mục để mở.

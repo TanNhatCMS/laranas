@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import MainList from '../components/MainList';
-import Spinner from '../components/Spinner';
+import BrowserShell from '../components/BrowserShell';
 import { apiPost } from '../lib/api';
+import type { ItemKey } from '../lib/browser/selection';
+import type { BrowserItem } from '../lib/browser/types-actions';
 import type { FileItem, Folder, Item } from '../types/models';
 import { isFile } from '../types/models';
+
+const NO_BROWSER_ITEMS: ReadonlyMap<ItemKey, BrowserItem> = new Map();
 
 interface TrashListProps {
     onBack: () => void;
@@ -81,21 +84,19 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
             </div>
             {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
             {message && <p className="mb-3 text-sm text-green-600">{message}</p>}
-            {isLoading ? (
-                <Spinner />
-            ) : (
-                <MainList
-                    items={items}
-                    trashed
-                    onOpenFolder={() => undefined}
-                    onViewFile={() => undefined}
-                    onRename={() => undefined}
-                    onDelete={() => undefined}
-                    onRestore={(item) => void restore(item)}
-                    onDeletePermanently={(item) => void deletePermanently(item)}
-                    onToggleShortcut={() => undefined}
-                />
-            )}
+            <BrowserShell
+                items={items}
+                browserItems={NO_BROWSER_ITEMS}
+                loading={isLoading}
+                emptyPage="trash"
+                enableContextMenu={false}
+                onAction={() => undefined}
+                listProps={{
+                    trashed: true,
+                    onRestore: (item) => void restore(item),
+                    onDeletePermanently: (item) => void deletePermanently(item),
+                }}
+            />
         </section>
     );
 }
