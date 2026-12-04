@@ -2631,8 +2631,7 @@ dependencies = [
  "image",
  "jsonwebtoken",
  "laravel-rust",
- "laravel-rust-database 0.1.5",
-
+ "laravel-rust-database",
  "lopdf",
  "mimalloc",
  "proptest",

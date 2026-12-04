@@ -30,6 +30,8 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, TestRunner};
 
+laravel::db::migrations!(fn migrations = "database/migrations");
+
 /// Last migration that existed before the Drive Parity work. Every
 /// migration sorted after it is "new".
 const LAST_EXISTING_MIGRATION: &str = "2026_12_03_100000_create_refresh_tokens_table";
@@ -527,7 +529,7 @@ fn generated_cases() -> Vec<Vec<String>> {
 
 // Feature: laranas-drive-parity, Property 1: New migrations preserve existing rows
 async fn run_sqlite(cases: Vec<Vec<String>>) {
-    let all = laravel::db::migrations!("database/migrations");
+    let all = migrations();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/migration-preservation");
     std::fs::create_dir_all(&dir).expect("temp dir");
     for (n, statements) in cases.iter().enumerate() {
@@ -567,7 +569,7 @@ async fn run_postgres(cases: Vec<Vec<String>>) {
         eprintln!("SKIPPED Postgres: MIGRATION_TEST_POSTGRES_URL is not set to a test database");
         return;
     };
-    let all = laravel::db::migrations!("database/migrations");
+    let all = migrations();
     let db = match manager().connect(ConnectionConfig::new(url)) {
         Ok(db) => db,
         Err(e) => {
