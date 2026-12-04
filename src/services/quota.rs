@@ -26,8 +26,8 @@ pub struct Usage {
 /// cay folder cua drive (Req 14.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum QuotaAccount {
-    User(i64),
-    Drive(i64),
+    User(u64),
+    Drive(u64),
 }
 
 /// Upload se vuot quota; mang so lieu hien tai de tra ve client.
@@ -40,7 +40,7 @@ pub struct QuotaExceeded {
 /// Parse `files.size` / `file_versions.size` (chuoi). Gia tri khong phai so
 /// nguyen khong am (rong, chu, am, tran i64, co dau/khoang trang) -> 0 va ghi
 /// warning co `id` cua file (Req 8.7).
-pub fn parse_size(file_id: i64, raw: &str) -> i64 {
+pub fn parse_size(file_id: u64, raw: &str) -> i64 {
     if !raw.is_empty()
         && raw.bytes().all(|b| b.is_ascii_digit())
         && let Ok(value) = raw.parse::<i64>()
@@ -67,18 +67,18 @@ impl QuotaService {
     /// vinh vien) + File_Version cua cac file do (Req 8.2, 8.6). File nam
     /// trong cay folder cua mot shared drive KHONG tinh cho user ma tinh cho
     /// drive (Req 14.3).
-    pub async fn compute_used(user_id: i64) -> laravel::Result<i64> {
+    pub async fn compute_used(user_id: u64) -> laravel::Result<i64> {
         let drive_folders = Self::drive_tree_folder_ids().await?;
         let mut total: i64 = 0;
         let files = db::query!("SELECT id, size, folder_id FROM files WHERE user_id = {user_id}")
             .select()
             .await?;
         for row in files {
-            let folder_id: i64 = row.try_get("folder_id")?;
+            let folder_id: u64 = row.try_get("folder_id")?;
             if drive_folders.contains(&folder_id) {
                 continue;
             }
-            let id: i64 = row.try_get("id")?;
+            let id: u64 = row.try_get("id")?;
             let size: String = row.try_get("size")?;
             total = total.saturating_add(parse_size(id, &size));
         }
@@ -89,11 +89,11 @@ impl QuotaService {
         .select()
         .await?;
         for row in versions {
-            let folder_id: i64 = row.try_get("folder_id")?;
+            let folder_id: u64 = row.try_get("folder_id")?;
             if drive_folders.contains(&folder_id) {
                 continue;
             }
-            let file_id: i64 = row.try_get("file_id")?;
+            let file_id: u64 = row.try_get("file_id")?;
             let size: String = row.try_get("size")?;
             total = total.saturating_add(parse_size(file_id, &size));
         }
@@ -101,7 +101,7 @@ impl QuotaService {
     }
 
     /// Tat ca folder (ke ca da xoa mem) nam trong cay cua `root_id`, gom ca root.
-    pub async fn tree_folder_ids(root_id: i64) -> laravel::Result<Vec<i64>> {
+    pub async fn tree_folder_ids(root_id: u64) -> laravel::Result<Vec<u64>> {
         let mut out = Vec::new();
         let mut stack = vec![root_id];
         while let Some(current) = stack.pop() {
@@ -110,25 +110,25 @@ impl QuotaService {
                 .select()
                 .await?;
             for row in rows {
-                stack.push(row.try_get::<i64>("id")?);
+                stack.push(row.try_get::<u64>("id")?);
             }
         }
         Ok(out)
     }
 
     /// Tap folder thuoc cay cua bat ky shared drive nao (rong neu chua co drive).
-    async fn drive_tree_folder_ids() -> laravel::Result<HashSet<i64>> {
+    async fn drive_tree_folder_ids() -> laravel::Result<HashSet<u64>> {
         let roots = db::query!("SELECT root_folder_id FROM shared_drives").select().await?;
         let mut set = HashSet::new();
         for row in roots {
-            let root: i64 = row.try_get("root_folder_id")?;
+            let root: u64 = row.try_get("root_folder_id")?;
             set.extend(Self::tree_folder_ids(root).await?);
         }
         Ok(set)
     }
 
     /// Shared drive chua `folder_id` (di nguoc len cha toi `root_folder_id`).
-    pub async fn drive_for_folder(folder_id: i64) -> laravel::Result<Option<i64>> {
+    pub async fn drive_for_folder(folder_id: u64) -> laravel::Result<Option<u64>> {
         let mut current = Some(folder_id);
         // Gioi han do sau de khong lap vo han neu du lieu cha-con bi vong.
         for _ in 0..1024 {
@@ -139,12 +139,12 @@ impl QuotaService {
                 .select_one()
                 .await?;
             if let Some(row) = drive {
-                return Ok(Some(row.try_get::<i64>("id")?));
+                return Ok(Some(row.try_get::<u64>("id")?));
             }
             current = db::query!("SELECT folder_id FROM folders WHERE id = {id}")
                 .select_one()
                 .await?
-                .map(|row| row.try_get::<Option<i64>>("folder_id"))
+                .map(|row| row.try_get::<Option<u64>>("folder_id"))
                 .transpose()?
                 .flatten();
         }
@@ -153,7 +153,7 @@ impl QuotaService {
 
     /// Tai khoan quota cho noi dung dat trong `folder_id` do `user_id` tai len:
     /// drive neu folder thuoc shared drive, nguoc lai la user (Req 14.3).
-    pub async fn account_for(user_id: i64, folder_id: i64) -> laravel::Result<QuotaAccount> {
+    pub async fn account_for(user_id: u64, folder_id: u64) -> laravel::Result<QuotaAccount> {
         Ok(match Self::drive_for_folder(folder_id).await? {
             Some(drive_id) => QuotaAccount::Drive(drive_id),
             None => QuotaAccount::User(user_id),
@@ -161,21 +161,21 @@ impl QuotaService {
     }
 
     /// Tong byte hien tai cua shared drive (file + File_Version trong cay).
-    pub async fn compute_drive_used(drive_id: i64) -> laravel::Result<i64> {
+    pub async fn compute_drive_used(drive_id: u64) -> laravel::Result<i64> {
         let Some(root) = db::query!("SELECT root_folder_id FROM shared_drives WHERE id = {drive_id}")
             .select_one()
             .await?
         else {
             return Ok(0);
         };
-        let root_id: i64 = root.try_get("root_folder_id")?;
+        let root_id: u64 = root.try_get("root_folder_id")?;
         let mut total: i64 = 0;
         for folder_id in Self::tree_folder_ids(root_id).await? {
             let files = db::query!("SELECT id, size FROM files WHERE folder_id = {folder_id}")
                 .select()
                 .await?;
             for row in files {
-                let id: i64 = row.try_get("id")?;
+                let id: u64 = row.try_get("id")?;
                 let size: String = row.try_get("size")?;
                 total = total.saturating_add(parse_size(id, &size));
             }
@@ -186,7 +186,7 @@ impl QuotaService {
             .select()
             .await?;
             for row in versions {
-                let file_id: i64 = row.try_get("file_id")?;
+                let file_id: u64 = row.try_get("file_id")?;
                 let size: String = row.try_get("size")?;
                 total = total.saturating_add(parse_size(file_id, &size));
             }
@@ -195,7 +195,7 @@ impl QuotaService {
     }
 
     /// Tao hang quota cua drive (quota mac dinh, `used_bytes` tinh tu cay) neu chua co.
-    pub async fn ensure_drive_row(drive_id: i64) -> laravel::Result<()> {
+    pub async fn ensure_drive_row(drive_id: u64) -> laravel::Result<()> {
         let exists = db::query!("SELECT COUNT(*) FROM shared_drive_quotas WHERE shared_drive_id = {drive_id}")
             .scalar::<i64>()
             .await?
@@ -215,7 +215,7 @@ impl QuotaService {
     }
 
     /// Usage cua shared drive (file_count = so file trong cay, ke ca thung rac).
-    pub async fn drive_usage(drive_id: i64) -> laravel::Result<Usage> {
+    pub async fn drive_usage(drive_id: u64) -> laravel::Result<Usage> {
         Self::ensure_drive_row(drive_id).await?;
         let row =
             db::query!("SELECT quota_bytes, used_bytes FROM shared_drive_quotas WHERE shared_drive_id = {drive_id}")
@@ -230,7 +230,7 @@ impl QuotaService {
             .select_one()
             .await?
         {
-            let root_id: i64 = root.try_get("root_folder_id")?;
+            let root_id: u64 = root.try_get("root_folder_id")?;
             for folder_id in Self::tree_folder_ids(root_id).await? {
                 file_count += db::query!("SELECT COUNT(*) FROM files WHERE folder_id = {folder_id}")
                     .scalar::<i64>()
@@ -246,7 +246,7 @@ impl QuotaService {
     }
 
     /// Admin doi quota cua drive.
-    pub async fn set_drive_quota(drive_id: i64, quota_bytes: i64) -> laravel::Result<()> {
+    pub async fn set_drive_quota(drive_id: u64, quota_bytes: i64) -> laravel::Result<()> {
         db::transaction(async |_tx| {
             Self::ensure_drive_row(drive_id).await?;
             db::query!(
@@ -263,8 +263,8 @@ impl QuotaService {
     /// Kiem tra truoc khi ghi noi dung vao `folder_id`: tinh vao drive neu
     /// folder thuoc drive, nguoc lai tinh vao `user_id` (Req 8.3, 14.3).
     pub async fn check_upload_in(
-        user_id: i64,
-        folder_id: i64,
+        user_id: u64,
+        folder_id: u64,
         incoming_bytes: i64,
     ) -> laravel::Result<Option<QuotaExceeded>> {
         match Self::account_for(user_id, folder_id).await? {
@@ -303,13 +303,13 @@ impl QuotaService {
     }
 
     /// `adjust` theo folder dich cua noi dung (Req 14.3).
-    pub async fn adjust_in(user_id: i64, folder_id: i64, delta: i64) -> laravel::Result<()> {
+    pub async fn adjust_in(user_id: u64, folder_id: u64, delta: i64) -> laravel::Result<()> {
         let account = Self::account_for(user_id, folder_id).await?;
         Self::adjust_account(account, delta).await
     }
     /// Tao hang quota (quota mac dinh, `used_bytes` tinh tu du lieu co san)
     /// neu chua co.
-    pub async fn ensure_row(user_id: i64) -> laravel::Result<()> {
+    pub async fn ensure_row(user_id: u64) -> laravel::Result<()> {
         let exists = db::query!("SELECT COUNT(*) FROM user_quotas WHERE user_id = {user_id}")
             .scalar::<i64>()
             .await?
@@ -329,7 +329,7 @@ impl QuotaService {
     }
 
     /// Doc usage (Req 8.2): used / quota / so file cua user.
-    pub async fn usage(user_id: i64) -> laravel::Result<Usage> {
+    pub async fn usage(user_id: u64) -> laravel::Result<Usage> {
         Self::ensure_row(user_id).await?;
         let row = db::query!("SELECT quota_bytes, used_bytes FROM user_quotas WHERE user_id = {user_id}")
             .select_one()
@@ -350,7 +350,7 @@ impl QuotaService {
     }
 
     /// Kiem tra truoc khi ghi noi dung (Req 8.3). `Some` -> handler tra 413.
-    pub async fn check_upload(user_id: i64, incoming_bytes: i64) -> laravel::Result<Option<QuotaExceeded>> {
+    pub async fn check_upload(user_id: u64, incoming_bytes: i64) -> laravel::Result<Option<QuotaExceeded>> {
         let usage = Self::usage(user_id).await?;
         Ok(
             would_exceed(usage.used_bytes, usage.quota_bytes, incoming_bytes).then_some(QuotaExceeded {
@@ -362,7 +362,7 @@ impl QuotaService {
 
     /// Cong/tru `used_bytes` (khong xuong duoi 0) trong transaction (long
     /// vao transaction ngoai bang savepoint neu co). Xem quy uoc o dau file.
-    pub async fn adjust(user_id: i64, delta: i64) -> laravel::Result<()> {
+    pub async fn adjust(user_id: u64, delta: i64) -> laravel::Result<()> {
         db::transaction(async |_tx| {
             Self::ensure_row(user_id).await?;
             db::query!(
@@ -399,7 +399,7 @@ impl QuotaService {
 
     /// Giai phong quota cho moi file (ke ca trong thung rac) trong cay folder,
     /// theo tung chu file. Goi TRUOC khi xoa vinh vien folder.
-    pub async fn release_folder_tree(folder_id: i64) -> laravel::Result<()> {
+    pub async fn release_folder_tree(folder_id: u64) -> laravel::Result<()> {
         let mut per_user: HashMap<QuotaAccount, i64> = HashMap::new();
         let mut stack = vec![folder_id];
         while let Some(current) = stack.pop() {
@@ -423,7 +423,7 @@ impl QuotaService {
     }
 
     /// Admin doi quota (Req 8.1).
-    pub async fn set_quota(user_id: i64, quota_bytes: i64) -> laravel::Result<()> {
+    pub async fn set_quota(user_id: u64, quota_bytes: i64) -> laravel::Result<()> {
         db::transaction(async |_tx| {
             Self::ensure_row(user_id).await?;
             db::query!(
@@ -439,15 +439,15 @@ impl QuotaService {
 
     /// Admin tinh lai `used_bytes` tu kich thuoc luu tru (Req 8.5). `None` =
     /// moi user. Tra `(user_id, used_bytes)` tung user.
-    pub async fn recalculate(user_id: Option<i64>) -> laravel::Result<Vec<(i64, i64)>> {
+    pub async fn recalculate(user_id: Option<u64>) -> laravel::Result<Vec<(u64, i64)>> {
         db::transaction(async |_tx| {
-            let ids: Vec<i64> = match user_id {
+            let ids: Vec<u64> = match user_id {
                 Some(id) => vec![id],
                 None => {
                     let rows = db::query!("SELECT id FROM users ORDER BY id").select().await?;
                     let mut ids = Vec::with_capacity(rows.len());
                     for row in rows {
-                        ids.push(row.try_get::<i64>("id")?);
+                        ids.push(row.try_get::<u64>("id")?);
                     }
                     ids
                 }

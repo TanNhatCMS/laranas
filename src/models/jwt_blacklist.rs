@@ -5,9 +5,9 @@ use laravel::time::{Timestamp, ToSpan};
 /// `services::jwt` (`blacklist_jti` / `is_blacklisted`).
 #[model(table = "jwt_blacklist")]
 pub struct JwtBlacklist {
-    pub id: i64,
+    pub id: u64,
     pub jti: String,
-    pub user_id: i64,
+    pub user_id: u64,
     pub expires_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

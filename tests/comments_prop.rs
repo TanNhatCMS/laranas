@@ -92,13 +92,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, created_at, updated_at) \
          VALUES ({name}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -106,7 +106,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     Folder::find_alive(id)
@@ -117,7 +117,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     Ok(id)
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -125,7 +125,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
@@ -163,13 +163,13 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         return Err(format!("{:?} create: status {status} ({json})", c.actor));
     }
     let created = &json["data"]["comment"];
-    if created["user"]["id"].as_i64() != Some(author.id) {
+    if created["user"]["id"].as_u64() != Some(author.id) {
         return Err(format!("author mismatch: {created}"));
     }
     if created["user"]["username"].as_str() != Some(author.username.as_str()) {
         return Err(format!("author username mismatch: {created}"));
     }
-    if created["file_id"].as_i64() != Some(file) {
+    if created["file_id"].as_u64() != Some(file) {
         return Err(format!("file mismatch: {created}"));
     }
     if created["body"].as_str() != Some(c.core.as_str()) {
@@ -178,7 +178,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     if created["created_at"].is_null() || created["created_at"].as_str().is_some_and(str::is_empty) {
         return Err(format!("missing created_at: {created}"));
     }
-    let id = created["id"].as_i64().ok_or_else(|| format!("missing id: {created}"))?;
+    let id = created["id"].as_u64().ok_or_else(|| format!("missing id: {created}"))?;
 
     // Stored row: author, file, body and creation time are persisted.
     let row = db::query!("SELECT user_id, file_id, body, created_at FROM comments WHERE id = {id}")
@@ -188,8 +188,8 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let [row] = row.as_slice() else {
         return Err(format!("expected exactly one stored comment {id}, got {}", row.len()));
     };
-    let stored_user: i64 = row.try_get("user_id").map_err(e)?;
-    let stored_file: i64 = row.try_get("file_id").map_err(e)?;
+    let stored_user: u64 = row.try_get("user_id").map_err(e)?;
+    let stored_file: u64 = row.try_get("file_id").map_err(e)?;
     let stored_body: String = row.try_get("body").map_err(e)?;
     let stored_at: Option<String> = row.try_get("created_at").ok();
     if stored_user != author.id || stored_file != file || stored_body != c.core {
@@ -208,7 +208,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     }
     let listed = list_json["data"]["comments"]
         .as_array()
-        .and_then(|items| items.iter().find(|item| item["id"].as_i64() == Some(id)))
+        .and_then(|items| items.iter().find(|item| item["id"].as_u64() == Some(id)))
         .ok_or_else(|| format!("comment {id} not listed: {list_json}"))?;
     if listed["user"]["id"] != created["user"]["id"]
         || listed["file_id"] != created["file_id"]

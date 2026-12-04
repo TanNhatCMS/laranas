@@ -45,7 +45,7 @@ pub struct SearchFilters {
     pub types: Vec<String>,
     pub date_from: Option<Timestamp>,
     pub date_to: Option<Timestamp>,
-    pub owner_id: Option<i64>,
+    pub owner_id: Option<u64>,
 }
 
 /// Loi bo loc khong hop le (handler tra 400).
@@ -105,7 +105,7 @@ impl SearchFilters {
             }
         }
         match body.get("owner_id") {
-            Some(Value::Number(n)) => filters.owner_id = Some(n.as_i64().ok_or(FilterError("owner_id"))?),
+            Some(Value::Number(n)) => filters.owner_id = Some(n.as_u64().ok_or(FilterError("owner_id"))?),
             Some(Value::Null) | None => {}
             Some(_) => return Err(FilterError("owner_id")),
         }
@@ -250,7 +250,7 @@ impl ContentIndex {
     /// Chi muc lai noi dung file. Tra `Ok(false)` khi bo qua (tat, loai khong
     /// ho tro, file mat/da xoa, trich that bai). Trich that bai chi ghi log
     /// file id va go chi muc cu cua file (Req 13.4); khong bao gio la loi.
-    pub async fn index_file(file_id: i64) -> laravel::Result<bool> {
+    pub async fn index_file(file_id: u64) -> laravel::Result<bool> {
         if !content_index_enabled() {
             return Ok(false);
         }
@@ -290,7 +290,7 @@ impl ContentIndex {
         }
     }
 
-    pub async fn remove(file_id: i64) -> laravel::Result<()> {
+    pub async fn remove(file_id: u64) -> laravel::Result<()> {
         db::query!("DELETE FROM file_contents WHERE file_id = {file_id}")
             .update()
             .await?;
@@ -298,7 +298,7 @@ impl ContentIndex {
     }
 
     /// Id file co noi dung chua `text` (khong phan biet dau/hoa thuong).
-    pub async fn matching_file_ids(text: &str) -> laravel::Result<Vec<i64>> {
+    pub async fn matching_file_ids(text: &str) -> laravel::Result<Vec<u64>> {
         let needle = normalize(text);
         if needle.is_empty() || !content_index_enabled() {
             return Ok(Vec::new());
@@ -311,7 +311,7 @@ impl ContentIndex {
         let rows = db::query!("SELECT file_id FROM file_contents WHERE content LIKE {pattern} ESCAPE {esc}")
             .select()
             .await?;
-        rows.iter().map(|r| r.try_get::<i64>("file_id")).collect()
+        rows.iter().map(|r| r.try_get::<u64>("file_id")).collect()
     }
 }
 

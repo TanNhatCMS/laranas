@@ -70,7 +70,7 @@ fn application() -> laravel::Application {
         .create()
 }
 
-async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, {parent}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -78,12 +78,12 @@ async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> 
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_user() -> laravel::Result<i64> {
+async fn insert_user() -> laravel::Result<u64> {
     let username = format!("u-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO users (name, username, password, created_at, updated_at) \
@@ -92,12 +92,12 @@ async fn insert_user() -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id"))
 }
 
-async fn insert_drive(root: i64, created_by: i64) -> laravel::Result<i64> {
+async fn insert_drive(root: u64, created_by: u64) -> laravel::Result<u64> {
     let name = format!("drive-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO shared_drives (name, root_folder_id, created_by, created_at, updated_at) \
@@ -106,7 +106,7 @@ async fn insert_drive(root: i64, created_by: i64) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM shared_drives WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("drive id"))
 }

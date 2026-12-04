@@ -100,13 +100,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, {parent}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -114,12 +114,12 @@ async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> 
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -127,7 +127,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
@@ -169,7 +169,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         .map_err(e)?;
 
     // (file id, owner user id, owner deleted?)
-    let mut files: Vec<(i64, i64, bool)> = Vec::new();
+    let mut files: Vec<(u64, u64, bool)> = Vec::new();
     let mut users: Vec<(User, Removal)> = Vec::new();
     for (mi, m) in c.members.iter().enumerate() {
         let user = insert_user().await.map_err(e)?;
@@ -233,7 +233,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         if !alive {
             return Err(format!("file {id} was trashed"));
         }
-        let current: i64 = row.try_get("user_id").map_err(e)?;
+        let current: u64 = row.try_get("user_id").map_err(e)?;
         if *owner_deleted {
             if current != admin.id {
                 return Err(format!(

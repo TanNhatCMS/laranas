@@ -28,7 +28,7 @@ use crate::services::upload_sessions::{Completed, UploadError, UploadSessionServ
 /// Query string cua `POST|PUT /upload/part`.
 #[laravel::query]
 pub struct PartQuery {
-    pub session_id: Option<i64>,
+    pub session_id: Option<u64>,
     pub index: Option<i64>,
 }
 
@@ -69,7 +69,7 @@ fn upload_error_response(err: UploadError) -> respond::ApiResult {
 }
 
 /// `create` tren folder; them `update` neu ten da co trong folder (ghi de).
-async fn check_upload_permission(user: &User, folder_id: i64, file_name: &str) -> laravel::Result<Option<Response>> {
+async fn check_upload_permission(user: &User, folder_id: u64, file_name: &str) -> laravel::Result<Option<Response>> {
     if let Some(err) = check_folder_permission(user, folder_id, "create", false).await? {
         return Ok(Some(err));
     }
@@ -92,7 +92,7 @@ async fn check_upload_permission(user: &User, folder_id: i64, file_name: &str) -
 /// 200: `{success, data:{session_id, part_size, part_count}}`.
 pub async fn init(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(folder_id) = validate::as_i64(&body, "folder_id") else {
+    let Some(folder_id) = validate::as_u64(&body, "folder_id") else {
         return Ok(respond::bad_request(messages::required("folder")));
     };
     let given_name = validate::as_str(&body, "file_name")
@@ -174,7 +174,7 @@ pub async fn part(Authenticated(user): Authenticated<User>, request: Request) ->
 /// part_size, part_count, received_parts:[..], missing_parts:[..]}}`.
 pub async fn status(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(session_id) = validate::as_i64(&body, "session_id") else {
+    let Some(session_id) = validate::as_u64(&body, "session_id") else {
         return Ok(respond::bad_request(messages::required("session_id")));
     };
     match UploadSessionService::status(session_id, user.id).await {
@@ -205,7 +205,7 @@ pub async fn complete(
     request: Request,
 ) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(session_id) = validate::as_i64(&body, "session_id") else {
+    let Some(session_id) = validate::as_u64(&body, "session_id") else {
         return Ok(respond::bad_request(messages::required("session_id")));
     };
     let session = match UploadSessionService::status(session_id, user.id).await {

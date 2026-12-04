@@ -33,11 +33,11 @@ pub async fn add_user_to_folder(Authenticated(_admin): Authenticated<User>, requ
 async fn add_one(item: &Value) -> Result<Value, String> {
     let user_id = item
         .get("user_id")
-        .and_then(|v| v.as_i64())
+        .and_then(|v| v.as_u64())
         .ok_or_else(|| messages::required("user_id"))?;
     let folder_id = item
         .get("folder_id")
-        .and_then(|v| v.as_i64())
+        .and_then(|v| v.as_u64())
         .ok_or_else(|| messages::required("Thư mục"))?;
     let roles_csv = match item.get("role") {
         Some(Value::String(s)) => s.clone(),
@@ -99,11 +99,11 @@ pub async fn remove_user_from_folder(
 async fn remove_one(item: &Value) -> Result<Value, String> {
     let user_id = item
         .get("user_id")
-        .and_then(|v| v.as_i64())
+        .and_then(|v| v.as_u64())
         .ok_or_else(|| messages::required("user_id"))?;
     let folder_id = item
         .get("folder_id")
-        .and_then(|v| v.as_i64())
+        .and_then(|v| v.as_u64())
         .ok_or_else(|| messages::required("Thư mục"))?;
     let roles_csv = match item.get("role") {
         Some(Value::String(s)) => s.clone(),
@@ -138,7 +138,7 @@ async fn remove_one(item: &Value) -> Result<Value, String> {
 /// message: "Folder not found."}` (200, nhu goc).
 pub async fn list_user_in_folder(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(folder_id) = validate::as_i64(&body, "folder_id") else {
+    let Some(folder_id) = validate::as_u64(&body, "folder_id") else {
         return Ok(respond::bad_request(messages::required("Thư mục")));
     };
     let Some(folder) = Folder::find_with_trashed(folder_id).await? else {
@@ -156,7 +156,7 @@ pub async fn folders_home(Authenticated(admin): Authenticated<User>, _request: R
         .order_by(Folder::id)
         .get()
         .await?;
-    let mut by_parent: std::collections::HashMap<Option<i64>, Vec<&Folder>> = std::collections::HashMap::new();
+    let mut by_parent: std::collections::HashMap<Option<u64>, Vec<&Folder>> = std::collections::HashMap::new();
     for folder in &all {
         by_parent.entry(folder.folder_id).or_default().push(folder);
     }
@@ -169,7 +169,7 @@ pub async fn folders_home(Authenticated(admin): Authenticated<User>, _request: R
 
 fn home_node<'a>(
     folder: &'a Folder,
-    by_parent: &'a std::collections::HashMap<Option<i64>, Vec<&'a Folder>>,
+    by_parent: &'a std::collections::HashMap<Option<u64>, Vec<&'a Folder>>,
     user: &'a User,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = laravel::Result<Value>> + Send + 'a>> {
     // De quy async phai box (Rust khong cho `async fn` de quy truc tiep).
@@ -189,7 +189,7 @@ fn home_node<'a>(
 /// `model_role_created_at` roi theo chuoi role (giong `usort` goc).
 pub async fn list_folders_of_user(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(user_id) = validate::as_i64(&body, "user_id") else {
+    let Some(user_id) = validate::as_u64(&body, "user_id") else {
         return Ok(respond::bad_request(messages::required("user_id")));
     };
     let Some(target) = User::find(user_id).await? else {
@@ -205,13 +205,13 @@ pub async fn list_folders_of_user(Authenticated(_admin): Authenticated<User>, re
 
     let roles = crate::services::permissions::roles_with_created_at(user_id).await?;
     let mut folders_json: Vec<(Option<laravel::time::Timestamp>, String, Value)> = Vec::new();
-    let mut seen: Vec<i64> = Vec::new();
+    let mut seen: Vec<u64> = Vec::new();
     for (role_name, created_at) in &roles {
         let parts: Vec<&str> = role_name.split('.').collect();
         if parts.len() < 3 {
             continue;
         }
-        let Ok(folder_id) = parts[1].parse::<i64>() else {
+        let Ok(folder_id) = parts[1].parse::<u64>() else {
             continue;
         };
         if seen.contains(&folder_id) {

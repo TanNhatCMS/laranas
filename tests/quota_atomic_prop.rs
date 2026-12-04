@@ -88,11 +88,11 @@ fn application() -> laravel::Application {
 struct Snapshot {
     /// `None` when the user has no `user_quotas` row.
     quota: Option<i64>,
-    files: Vec<(i64, String)>,
-    versions: Vec<(i64, String)>,
+    files: Vec<(u64, String)>,
+    versions: Vec<(u64, String)>,
 }
 
-async fn snapshot(user_id: i64) -> laravel::Result<Snapshot> {
+async fn snapshot(user_id: u64) -> laravel::Result<Snapshot> {
     let quota = db::query!("SELECT used_bytes FROM user_quotas WHERE user_id = {user_id}")
         .select_one()
         .await?
@@ -103,7 +103,7 @@ async fn snapshot(user_id: i64) -> laravel::Result<Snapshot> {
         .select()
         .await?
     {
-        files.push((row.try_get::<i64>("id")?, row.try_get::<String>("size")?));
+        files.push((row.try_get::<u64>("id")?, row.try_get::<String>("size")?));
     }
     let mut versions = Vec::new();
     for row in db::query!(
@@ -113,16 +113,16 @@ async fn snapshot(user_id: i64) -> laravel::Result<Snapshot> {
     .select()
     .await?
     {
-        versions.push((row.try_get::<i64>("id")?, row.try_get::<String>("size")?));
+        versions.push((row.try_get::<u64>("id")?, row.try_get::<String>("size")?));
     }
     Ok(Snapshot { quota, files, versions })
 }
 
-fn sum(items: &[(i64, String)]) -> i64 {
+fn sum(items: &[(u64, String)]) -> i64 {
     items.iter().map(|(_, size)| size.parse::<i64>().unwrap()).sum()
 }
 
-async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, {parent}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -130,13 +130,13 @@ async fn insert_folder(name: &str, parent: Option<i64>) -> laravel::Result<i64> 
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     Ok(id)
 }
 
-async fn insert_user() -> laravel::Result<i64> {
+async fn insert_user() -> laravel::Result<u64> {
     let username = format!("u-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO users (name, username, password, created_at, updated_at) \
@@ -145,13 +145,13 @@ async fn insert_user() -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id"))
 }
 
 /// Delete a file row and its versions (the data change paired with a release).
-async fn delete_file_rows(file_id: i64) -> laravel::Result<()> {
+async fn delete_file_rows(file_id: u64) -> laravel::Result<()> {
     db::query!("DELETE FROM file_versions WHERE file_id = {file_id}")
         .update()
         .await?;
@@ -162,7 +162,7 @@ async fn delete_file_rows(file_id: i64) -> laravel::Result<()> {
 /// Runs one operation inside a single transaction. Returns the expected change of
 /// `used_bytes` when it commits. `fail` makes the transaction return an error after
 /// both the quota write and the data write have been made.
-async fn run_op(user_id: i64, folders: (i64, i64), op: &Op, before: &Snapshot) -> (laravel::Result<()>, i64) {
+async fn run_op(user_id: u64, folders: (u64, u64), op: &Op, before: &Snapshot) -> (laravel::Result<()>, i64) {
     let (root, child) = folders;
     match op {
         Op::Upload {
@@ -253,7 +253,7 @@ async fn run_op(user_id: i64, folders: (i64, i64), op: &Op, before: &Snapshot) -
             let fail = *fail;
             // The tree holds every file the user owns (all are in root or child).
             let total = sum(&before.files) + sum(&before.versions);
-            let ids: Vec<i64> = before.files.iter().map(|(id, _)| *id).collect();
+            let ids: Vec<u64> = before.files.iter().map(|(id, _)| *id).collect();
             let result = db::transaction(async |_tx| {
                 QuotaService::release_folder_tree(root).await?;
                 for id in &ids {

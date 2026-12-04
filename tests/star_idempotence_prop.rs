@@ -67,13 +67,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -81,12 +81,12 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -94,12 +94,12 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
 
-async fn star_count(user_id: i64, kind: &str, id: i64) -> Result<i64, String> {
+async fn star_count(user_id: u64, kind: &str, id: u64) -> Result<i64, String> {
     db::query!(
         "SELECT COUNT(*) FROM file_stars WHERE user_id = {user_id} AND starrable_type = {kind} AND starrable_id = {id}"
     )
@@ -109,7 +109,7 @@ async fn star_count(user_id: i64, kind: &str, id: i64) -> Result<i64, String> {
     .ok_or_else(|| "no count".to_string())
 }
 
-async fn total_stars(user_id: i64) -> Result<i64, String> {
+async fn total_stars(user_id: u64) -> Result<i64, String> {
     db::query!("SELECT COUNT(*) FROM file_stars WHERE user_id = {user_id}")
         .scalar::<i64>()
         .await
@@ -117,7 +117,7 @@ async fn total_stars(user_id: i64) -> Result<i64, String> {
         .ok_or_else(|| "no count".to_string())
 }
 
-async fn set_star(app: &Application, actor: &User, kind: &str, id: i64, starred: bool) -> Result<(), String> {
+async fn set_star(app: &Application, actor: &User, kind: &str, id: u64, starred: bool) -> Result<(), String> {
     let response = app
         .post("/api/v1/stars/set")
         .acting_as(actor)

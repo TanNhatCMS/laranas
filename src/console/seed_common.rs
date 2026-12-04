@@ -102,9 +102,9 @@ async fn ensure_user(console: &mut Console, username: &str, name: &str, password
 /// ten/`folder_id`/`permission`), chi in canh bao.
 async fn create_folder_with_id(
     console: &mut Console,
-    id: i64,
+    id: u64,
     name: &str,
-    parent_id: Option<i64>,
+    parent_id: Option<u64>,
 ) -> laravel::Result<Folder> {
     match Folder::find(id).await? {
         Some(folder) => {

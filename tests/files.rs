@@ -19,12 +19,12 @@ async fn make_admin() -> laravel::Result<User> {
 async fn make_root() -> laravel::Result<Folder> {
     create!(Folder {
         name: "Home",
-        folder_id: None::<i64>,
+        folder_id: None::<u64>,
     })
     .await
 }
 
-async fn make_file(folder_id: i64, user_id: i64, name: &str) -> laravel::Result<File> {
+async fn make_file(folder_id: u64, user_id: u64, name: &str) -> laravel::Result<File> {
     create!(File {
         name: Some(name.to_string()),
         path: Some(format!("files/{name}")),
@@ -38,7 +38,7 @@ async fn make_file(folder_id: i64, user_id: i64, name: &str) -> laravel::Result<
 
 /// Tao folder qua API (de chay `init_authored_folder` + gan role admin
 /// cho nguoi tao, nhu luong that).
-async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, name: &str) -> i64 {
+async fn create_folder_via_api(app: &Application, admin: &User, parent_id: u64, name: &str) -> u64 {
     let res = app
         .post("/api/v1/folders/create")
         .acting_as(admin)
@@ -46,7 +46,7 @@ async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, 
         .await;
     res.assert_ok();
     res.json()["data"]["folder"]["id"]
-        .as_i64()
+        .as_u64()
         .expect("folder id trong response")
 }
 
@@ -155,7 +155,7 @@ async fn file_update_renames_and_moves_to_another_folder(app: Application) -> la
         .await;
     moved.assert_ok();
     assert_eq!(
-        moved.json()["data"]["file"]["folder_id"].as_i64(),
+        moved.json()["data"]["file"]["folder_id"].as_u64(),
         Some(folder_b),
         "file phai nam trong folder dich sau khi doi folder"
     );
@@ -200,7 +200,7 @@ async fn file_soft_delete_restore_and_permanent_delete(app: Application) -> lara
     assert!(
         trash.json()["data"]["trash"]["files"]
             .as_array()
-            .is_some_and(|files| files.iter().any(|f| f["id"].as_i64() == Some(file.id))),
+            .is_some_and(|files| files.iter().any(|f| f["id"].as_u64() == Some(file.id))),
         "file da xoa mem phai xuat hien trong trash"
     );
 

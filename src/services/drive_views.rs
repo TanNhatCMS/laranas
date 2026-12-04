@@ -61,7 +61,7 @@ impl Item {
         }
     }
 
-    fn id(&self) -> i64 {
+    fn id(&self) -> u64 {
         match self {
             Self::File(f) => f.id,
             Self::Folder(f) => f.id,
@@ -121,7 +121,7 @@ impl DriveViews {
             if parts.len() < 3 || parts[0] != "Folder" {
                 continue;
             }
-            let Ok(folder_id) = parts[1].parse::<i64>() else {
+            let Ok(folder_id) = parts[1].parse::<u64>() else {
                 continue;
             };
             if !seen.insert(folder_id) {
@@ -137,7 +137,7 @@ impl DriveViews {
         Ok(folders)
     }
 
-    async fn files_in(folder_ids: &[i64]) -> laravel::Result<Vec<File>> {
+    async fn files_in(folder_ids: &[u64]) -> laravel::Result<Vec<File>> {
         if folder_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -151,7 +151,7 @@ impl DriveViews {
     /// Moi muc user truy cap duoc: folder doc duoc + file trong cac folder do.
     async fn accessible_items(user: &User) -> laravel::Result<Vec<Item>> {
         let folders = Self::accessible_folders(user).await?;
-        let ids: Vec<i64> = folders.iter().map(|f| f.id).collect();
+        let ids: Vec<u64> = folders.iter().map(|f| f.id).collect();
         let files = Self::files_in(&ids).await?;
         let mut items: Vec<Item> = folders.into_iter().map(Item::Folder).collect();
         items.extend(files.into_iter().map(Item::File));
@@ -159,7 +159,7 @@ impl DriveViews {
     }
 
     /// Star (idempotent nho unique index): them neu chua co (Req 9.1).
-    pub async fn star(user_id: i64, kind: ShareableKind, id: i64) -> laravel::Result<()> {
+    pub async fn star(user_id: u64, kind: ShareableKind, id: u64) -> laravel::Result<()> {
         let kind = kind.as_str().to_string();
         db::query!(
             "INSERT INTO file_stars (user_id, starrable_type, starrable_id) \
@@ -171,7 +171,7 @@ impl DriveViews {
     }
 
     /// Unstar: xoa neu co (Req 9.1).
-    pub async fn unstar(user_id: i64, kind: ShareableKind, id: i64) -> laravel::Result<()> {
+    pub async fn unstar(user_id: u64, kind: ShareableKind, id: u64) -> laravel::Result<()> {
         let kind = kind.as_str().to_string();
         db::query!(
             "DELETE FROM file_stars WHERE user_id = {user_id} AND starrable_type = {kind} AND starrable_id = {id}"
@@ -182,20 +182,20 @@ impl DriveViews {
     }
 
     /// Cac muc user da gan sao: `(loai, id)`.
-    async fn starred_keys(user_id: i64) -> laravel::Result<HashSet<(String, i64)>> {
+    async fn starred_keys(user_id: u64) -> laravel::Result<HashSet<(String, u64)>> {
         let rows = db::query!("SELECT starrable_type, starrable_id FROM file_stars WHERE user_id = {user_id}")
             .select()
             .await?;
         let mut keys = HashSet::new();
         for row in rows {
             let kind: String = row.try_get("starrable_type")?;
-            let id: i64 = row.try_get("starrable_id")?;
+            let id: u64 = row.try_get("starrable_id")?;
             keys.insert((kind, id));
         }
         Ok(keys)
     }
 
-    fn is_starred(keys: &HashSet<(String, i64)>, item: &Item) -> bool {
+    fn is_starred(keys: &HashSet<(String, u64)>, item: &Item) -> bool {
         keys.contains(&(item.kind().as_str().to_string(), item.id()))
     }
 
@@ -234,7 +234,7 @@ impl DriveViews {
     }
 
     /// Tap `(loai, id)` cua muc co Share_Link con hieu luc do nguoi KHAC tao.
-    async fn linked_by_others(user_id: i64) -> laravel::Result<HashSet<(String, i64)>> {
+    async fn linked_by_others(user_id: u64) -> laravel::Result<HashSet<(String, u64)>> {
         let now: Timestamp = laravel::now().into();
         let links = ShareLink::query()
             .filter(ShareLink::created_by.ne(user_id) & ShareLink::revoked_at.is_null())
@@ -257,8 +257,8 @@ impl DriveViews {
         let linked = Self::linked_by_others(user.id).await?;
         let is_admin = user.has_role("admin").await?;
         let folders = Self::accessible_folders(user).await?;
-        let ids: Vec<i64> = folders.iter().map(|f| f.id).collect();
-        let id_set: HashSet<i64> = ids.iter().copied().collect();
+        let ids: Vec<u64> = folders.iter().map(|f| f.id).collect();
+        let id_set: HashSet<u64> = ids.iter().copied().collect();
         let files = Self::files_in(&ids).await?;
 
         let mut items: Vec<Item> = Vec::new();

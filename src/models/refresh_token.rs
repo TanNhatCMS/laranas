@@ -8,8 +8,8 @@ use laravel::time::{Timestamp, ToSpan};
 /// tho hay `jti` tho. `revoked_at` NULL = con hieu luc.
 #[model(table = "refresh_tokens")]
 pub struct RefreshToken {
-    pub id: i64,
-    pub user_id: i64,
+    pub id: u64,
+    pub user_id: u64,
     pub jti_hash: String,
     pub sid: String,
     pub expires_at: Timestamp,

@@ -3,7 +3,7 @@ use laravel::time::Timestamp;
 
 #[model]
 pub struct Permission {
-    pub id: i64,
+    pub id: u64,
     pub name: String,
     pub guard_name: String,
     pub created_at: Timestamp,

@@ -58,13 +58,13 @@ pub struct FileRequestService;
 
 impl FileRequestService {
     /// Quyen tao: admin toan cuc hoac admin cua folder (cung quy tac Share_Link).
-    pub async fn can_create(user_id: i64, folder_id: i64) -> laravel::Result<bool> {
+    pub async fn can_create(user_id: u64, folder_id: u64) -> laravel::Result<bool> {
         ShareLinkService::can_manage(user_id, ShareableKind::Folder, folder_id).await
     }
 
     pub async fn create(
-        created_by: i64,
-        folder_id: i64,
+        created_by: u64,
+        folder_id: u64,
         expires_at: Option<Timestamp>,
     ) -> Result<CreatedFileRequest, CreateError> {
         let now: Timestamp = laravel::now().into();

@@ -75,7 +75,7 @@ fn sqlite_app() -> Application {
 
 /// One live (or soft-deleted) file of the user and the sizes it owns.
 struct Tracked {
-    id: i64,
+    id: u64,
     size: i64,
     versions: Vec<i64>,
     next_version: i32,
@@ -87,8 +87,8 @@ impl Tracked {
     }
 }
 
-async fn run_case(case: usize, ops: &[Op], next_file_id: &mut i64) -> laravel::Result<()> {
-    let user_id = case as i64 + 1;
+async fn run_case(case: usize, ops: &[Op], next_file_id: &mut u64) -> laravel::Result<()> {
+    let user_id = case as u64 + 1;
     let username = format!("user{user_id}");
     db::query!(
         "INSERT INTO users (id, name, username, password, created_at, updated_at) \

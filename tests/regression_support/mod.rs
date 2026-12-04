@@ -66,7 +66,7 @@ pub async fn make_admin(username: &str) -> User {
 }
 
 /// Root folder with the author roles initialised (like `activity_logging_prop`).
-pub async fn make_root(name: &str) -> i64 {
+pub async fn make_root(name: &str) -> u64 {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -75,7 +75,7 @@ pub async fn make_root(name: &str) -> i64 {
     .await
     .expect("insert folder");
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await
         .expect("select folder")
         .expect("folder id");
@@ -109,7 +109,7 @@ pub fn png_bytes(seed: u8) -> Vec<u8> {
 }
 
 /// Uploads one PNG through the chunked upload routes; returns the file id.
-pub async fn upload_png(app: &Application, actor: &User, folder_id: i64, name: &str, seed: u8) -> i64 {
+pub async fn upload_png(app: &Application, actor: &User, folder_id: u64, name: &str, seed: u8) -> u64 {
     let bytes = png_bytes(seed);
     let size = bytes.len();
     let (status, init) = post(
@@ -120,7 +120,7 @@ pub async fn upload_png(app: &Application, actor: &User, folder_id: i64, name: &
     )
     .await;
     assert_eq!(status, 200, "upload init: {init}");
-    let session = init["data"]["session_id"].as_i64().expect("session id");
+    let session = init["data"]["session_id"].as_u64().expect("session id");
     let part = app
         .post(format!("/api/v1/upload/part?session_id={session}&index=0"))
         .acting_as(actor)
@@ -130,7 +130,7 @@ pub async fn upload_png(app: &Application, actor: &User, folder_id: i64, name: &
     assert_eq!(part.status().as_u16(), 200, "upload part: {}", part.text());
     let (status, done) = post(app, "/api/v1/upload/complete", actor, json!({ "session_id": session })).await;
     assert_eq!(status, 200, "upload complete: {done}");
-    done["data"]["file"]["id"].as_i64().expect("file id")
+    done["data"]["file"]["id"].as_u64().expect("file id")
 }
 
 pub fn keys(value: &Value) -> Vec<String> {

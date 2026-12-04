@@ -31,7 +31,7 @@ use crate::services::{messages, storage as storage_service};
 #[laravel::input]
 #[validate(authenticated)]
 pub struct UploadInput {
-    folder_id: Option<i64>,
+    folder_id: Option<u64>,
     #[serde(rename = "type")]
     file_type: Option<String>,
     name: Option<String>,
@@ -328,7 +328,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     let old_name = file.name.clone();
     let old_folder = file.folder_id;
     // Chuyen sang folder khac: check quyen `update` tren ca folder moi.
-    let target_folder = validate::as_i64(&body, "folder_id").unwrap_or(file.folder_id);
+    let target_folder = validate::as_u64(&body, "folder_id").unwrap_or(file.folder_id);
     if target_folder != file.folder_id {
         if let Some(err) = check_folder_permission(&user, target_folder, "update", false).await? {
             return Ok(err);
@@ -522,14 +522,14 @@ pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Req
         return Ok(err);
     }
     if !user.has_role("admin").await? {
-        let role_folder_ids: Vec<i64> = user
+        let role_folder_ids: Vec<u64> = user
             .role_names()
             .await?
             .iter()
             .filter_map(|role| {
                 let parts: Vec<&str> = role.split('.').collect();
                 if parts.len() >= 2 {
-                    parts[1].parse::<i64>().ok()
+                    parts[1].parse::<u64>().ok()
                 } else {
                     None
                 }
@@ -586,7 +586,7 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
 /// POST /api/v1/file/set-shortcut — them/xoa file khoi shortcut.
 pub async fn set_shortcut(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(file_id) = validate::as_i64(&body, "file_id") else {
+    let Some(file_id) = validate::as_u64(&body, "file_id") else {
         return Ok(respond::bad_request(messages::required("file id")));
     };
     let Some(shortcut) = validate::as_bool(&body, "shortcut") else {

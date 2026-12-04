@@ -58,11 +58,11 @@ pub fn subject_kind_name(model_type: &str) -> Option<&'static str> {
 /// Mot dong nhat ky.
 #[derive(Debug, Clone)]
 pub struct ActivityEntry {
-    pub id: i64,
+    pub id: u64,
     pub action: String,
     pub subject_type: Option<String>,
     pub subject_id: Option<String>,
-    pub causer_id: Option<i64>,
+    pub causer_id: Option<u64>,
     pub causer_name: Option<String>,
     pub causer_username: Option<String>,
     pub properties: Option<Value>,
@@ -78,7 +78,7 @@ impl ActivityEntry {
             "action": self.action,
             "subject_type": subject_kind,
             "subject_model": self.subject_type,
-            "subject_id": self.subject_id.as_deref().and_then(|s| s.parse::<i64>().ok()),
+            "subject_id": self.subject_id.as_deref().and_then(|s| s.parse::<u64>().ok()),
             "causer": self.causer_id.map(|id| json!({
                 "id": id,
                 "name": self.causer_name,
@@ -93,9 +93,9 @@ impl ActivityEntry {
 /// Bo loc truy van. Truong `None` = khong loc.
 #[derive(Debug, Clone, Default)]
 pub struct ActivityFilter {
-    pub actor_id: Option<i64>,
+    pub actor_id: Option<u64>,
     pub action: Option<String>,
-    pub subject: Option<(ShareableKind, i64)>,
+    pub subject: Option<(ShareableKind, u64)>,
     /// Loc theo loai doi tuong khi khong chi dinh id.
     pub subject_kind: Option<ShareableKind>,
     pub from: Option<Timestamp>,
@@ -117,10 +117,10 @@ impl ActivityLogService {
     /// Ghi mot hanh dong; `causer_id` la `None` voi nguoi khong dang nhap
     /// (vd tai file qua Share_Link). Khong bao gio tra loi: loi chi duoc log.
     pub async fn record(
-        causer_id: Option<i64>,
+        causer_id: Option<u64>,
         action: &str,
         kind: ShareableKind,
-        subject_id: i64,
+        subject_id: u64,
         properties: Option<Value>,
     ) {
         if let Err(err) = Self::try_record(causer_id, action, kind, subject_id, properties).await {
@@ -128,19 +128,19 @@ impl ActivityLogService {
         }
     }
 
-    pub async fn record_file(user: &User, action: &str, file_id: i64, properties: Option<Value>) {
+    pub async fn record_file(user: &User, action: &str, file_id: u64, properties: Option<Value>) {
         Self::record(Some(user.id), action, ShareableKind::File, file_id, properties).await;
     }
 
-    pub async fn record_folder(user: &User, action: &str, folder_id: i64, properties: Option<Value>) {
+    pub async fn record_folder(user: &User, action: &str, folder_id: u64, properties: Option<Value>) {
         Self::record(Some(user.id), action, ShareableKind::Folder, folder_id, properties).await;
     }
 
     async fn try_record(
-        causer_id: Option<i64>,
+        causer_id: Option<u64>,
         action: &str,
         kind: ShareableKind,
-        subject_id: i64,
+        subject_id: u64,
         properties: Option<Value>,
     ) -> laravel::Result<()> {
         let now: Timestamp = laravel::now().into();
@@ -206,7 +206,7 @@ impl ActivityLogService {
                 action: row.try_get("description")?,
                 subject_type: row.try_get("subject_type")?,
                 subject_id: row.try_get("subject_id")?,
-                causer_id: causer_id.and_then(|s| s.parse::<i64>().ok()),
+                causer_id: causer_id.and_then(|s| s.parse::<u64>().ok()),
                 causer_name: row.try_get("causer_name")?,
                 causer_username: row.try_get("causer_username")?,
                 properties: row.try_get("properties")?,
@@ -224,7 +224,7 @@ impl ActivityLogService {
     }
 
     /// Feed cua mot muc, moi nhat truoc (Req 12.4).
-    pub async fn feed(kind: ShareableKind, subject_id: i64, page: i64, per_page: i64) -> laravel::Result<ActivityPage> {
+    pub async fn feed(kind: ShareableKind, subject_id: u64, page: i64, per_page: i64) -> laravel::Result<ActivityPage> {
         let filter = ActivityFilter {
             subject: Some((kind, subject_id)),
             ..ActivityFilter::default()
@@ -235,7 +235,7 @@ impl ActivityLogService {
     /// User co the xem feed cua muc nay khong (Req 12.4): admin luon; nguoi
     /// khac can quyen `read` tren file (qua `file_permissions`) hoac folder.
     /// `NotFound` khi muc khong con trong DB va user khong phai admin.
-    pub async fn can_view_feed(user: &User, kind: ShareableKind, subject_id: i64) -> laravel::Result<FeedAccess> {
+    pub async fn can_view_feed(user: &User, kind: ShareableKind, subject_id: u64) -> laravel::Result<FeedAccess> {
         if permissions::has_role(user.id, "admin").await? {
             return Ok(FeedAccess::Allowed);
         }

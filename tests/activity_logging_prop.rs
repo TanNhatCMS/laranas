@@ -100,14 +100,14 @@ async fn insert_admin() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     permissions::assign_role(id, "admin").await?;
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_root(name: &str) -> laravel::Result<i64> {
+async fn insert_root(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -115,7 +115,7 @@ async fn insert_root(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id");
     app::models::Folder::find_alive(id)
@@ -128,9 +128,9 @@ async fn insert_root(name: &str) -> laravel::Result<i64> {
 
 #[derive(Debug, Clone)]
 struct Item {
-    id: i64,
+    id: u64,
     name: String,
-    parent: i64,
+    parent: u64,
     alive: bool,
     /// Storage path (files only).
     path: String,
@@ -140,7 +140,7 @@ struct Item {
 struct Expected {
     action: &'static str,
     subject_type: &'static str,
-    subject_id: i64,
+    subject_id: u64,
 }
 
 async fn post(
@@ -173,7 +173,7 @@ fn pick(items: &[Item], n: u8, pred: impl Fn(&Item) -> bool) -> Option<usize> {
     }
 }
 
-async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -> Result<Vec<Expected>, String> {
+async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [u64; 2]) -> Result<Vec<Expected>, String> {
     let mut folders: Vec<Item> = Vec::new();
     let mut files: Vec<Item> = Vec::new();
     let mut expected: Vec<Expected> = Vec::new();
@@ -182,7 +182,7 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
         counter += 1;
         format!("{prefix}-{counter}-{}", uuid::Uuid::new_v4().simple())
     };
-    let other = |parent: i64| if parent == roots[0] { roots[1] } else { roots[0] };
+    let other = |parent: u64| if parent == roots[0] { roots[1] } else { roots[0] };
 
     for op in ops {
         match *op {
@@ -195,7 +195,7 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                     serde_json::json!({ "id": roots[0], "name": name }),
                 )
                 .await?;
-                let id = json["data"]["folder"]["id"].as_i64().ok_or("folder id missing")?;
+                let id = json["data"]["folder"]["id"].as_u64().ok_or("folder id missing")?;
                 folders.push(Item {
                     id,
                     name,
@@ -218,7 +218,7 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                     serde_json::json!({ "folder_id": roots[0], "file_name": name, "size": 1 }),
                 )
                 .await?;
-                let session = init["data"]["session_id"].as_i64().ok_or("session id missing")?;
+                let session = init["data"]["session_id"].as_u64().ok_or("session id missing")?;
                 let part = app
                     .post(format!("/api/v1/upload/part?session_id={session}&index=0"))
                     .acting_as(actor)
@@ -235,7 +235,7 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                     serde_json::json!({ "session_id": session }),
                 )
                 .await?;
-                let id = done["data"]["file"]["id"].as_i64().ok_or("file id missing")?;
+                let id = done["data"]["file"]["id"].as_u64().ok_or("file id missing")?;
                 let path = db::query!("SELECT path FROM files WHERE id = {id}")
                     .scalar::<String>()
                     .await

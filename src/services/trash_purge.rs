@@ -52,17 +52,17 @@ pub fn is_expired(deleted_at: Timestamp, now: Timestamp) -> bool {
 /// Ket qua mot lan chay.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PurgeReport {
-    pub purged_files: Vec<i64>,
-    pub purged_folders: Vec<i64>,
-    pub failed_files: Vec<i64>,
-    pub failed_folders: Vec<i64>,
+    pub purged_files: Vec<u64>,
+    pub purged_folders: Vec<u64>,
+    pub failed_files: Vec<u64>,
+    pub failed_folders: Vec<u64>,
 }
 
 /// Chay `purge` cho tung id; loi cua mot id duoc ghi log va bo qua (Req 9.7).
 /// Tra `(thanh cong, that bai)`.
-pub async fn purge_each<F, Fut>(kind: &str, ids: &[i64], mut purge: F) -> (Vec<i64>, Vec<i64>)
+pub async fn purge_each<F, Fut>(kind: &str, ids: &[u64], mut purge: F) -> (Vec<u64>, Vec<u64>)
 where
-    F: FnMut(i64) -> Fut,
+    F: FnMut(u64) -> Fut,
     Fut: Future<Output = laravel::Result<()>>,
 {
     let mut ok = Vec::new();
@@ -108,7 +108,7 @@ impl TrashPurger {
         })
     }
 
-    async fn expired_file_ids(cutoff: Timestamp) -> laravel::Result<Vec<i64>> {
+    async fn expired_file_ids(cutoff: Timestamp) -> laravel::Result<Vec<u64>> {
         let files = File::query()
             .filter(File::deleted_at.is_not_null() & File::deleted_at.lt(cutoff))
             .order_by(File::id)
@@ -117,7 +117,7 @@ impl TrashPurger {
         Ok(files.into_iter().map(|f| f.id).collect())
     }
 
-    async fn expired_folder_ids(cutoff: Timestamp) -> laravel::Result<Vec<i64>> {
+    async fn expired_folder_ids(cutoff: Timestamp) -> laravel::Result<Vec<u64>> {
         let folders = Folder::query()
             .filter(Folder::deleted_at.is_not_null() & Folder::deleted_at.lt(cutoff))
             .order_by(Folder::id)
@@ -127,7 +127,7 @@ impl TrashPurger {
     }
 
     /// Xoa vinh vien mot file (khop `files::delete_permanently`).
-    async fn purge_file(id: i64) -> laravel::Result<()> {
+    async fn purge_file(id: u64) -> laravel::Result<()> {
         let Some(file) = File::find_with_trashed(id).await? else {
             return Ok(());
         };
@@ -151,7 +151,7 @@ impl TrashPurger {
     }
 
     /// Xoa vinh vien mot folder cung ca cay (khop `folders::delete_permanently`).
-    async fn purge_folder(id: i64) -> laravel::Result<()> {
+    async fn purge_folder(id: u64) -> laravel::Result<()> {
         let Some(folder) = Folder::find_with_trashed(id).await? else {
             return Ok(());
         };

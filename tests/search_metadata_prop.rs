@@ -104,7 +104,7 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
@@ -114,7 +114,7 @@ fn stamp(day: u32) -> String {
     format!("2024-01-{day:02} 12:00:00")
 }
 
-async fn insert_folder(name: &str, day: u32) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, day: u32) -> laravel::Result<u64> {
     let at = stamp(day);
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
@@ -123,12 +123,12 @@ async fn insert_folder(name: &str, day: u32) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, kind: &str, folder_id: i64, user_id: i64, day: u32) -> laravel::Result<i64> {
+async fn insert_file(name: &str, kind: &str, folder_id: u64, user_id: u64, day: u32) -> laravel::Result<u64> {
     let at = stamp(day);
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
@@ -137,15 +137,15 @@ async fn insert_file(name: &str, kind: &str, folder_id: i64, user_id: i64, day: 
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
 
-fn ids(json: &serde_json::Value, key: &str) -> BTreeSet<i64> {
+fn ids(json: &serde_json::Value, key: &str) -> BTreeSet<u64> {
     json["data"][key]
         .as_array()
-        .map(|a| a.iter().map(|v| v["id"].as_i64().expect("id")).collect())
+        .map(|a| a.iter().map(|v| v["id"].as_u64().expect("id")).collect())
         .unwrap_or_default()
 }
 

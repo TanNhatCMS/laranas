@@ -71,7 +71,7 @@ pub fn parse_relative_path(path: &str) -> Result<RelativePath, String> {
 /// Thu muc moi: user la admin, `permission` ke thua cua cha (tru admin toan
 /// cuc), role cua member cha duoc ke thua — giong `folders/create`.
 /// Thu muc da co (chua xoa mem, cung ten, cung cha) duoc dung lai.
-pub async fn ensure_subfolders(user: &User, parent_id: i64, folders: &[String]) -> Result<i64, UploadError> {
+pub async fn ensure_subfolders(user: &User, parent_id: u64, folders: &[String]) -> Result<u64, UploadError> {
     let mut current = Folder::find_alive(parent_id)
         .await?
         .ok_or(UploadError::FolderNotFound)?;

@@ -22,9 +22,9 @@ pub const MAX_BODY_CHARS: usize = 5_000;
 /// Mot comment kem tac gia va cac user duoc mention.
 #[derive(Debug, Clone)]
 pub struct CommentView {
-    pub id: i64,
-    pub file_id: i64,
-    pub user_id: i64,
+    pub id: u64,
+    pub file_id: u64,
+    pub user_id: u64,
     pub author_name: String,
     pub author_username: String,
     pub body: String,
@@ -34,7 +34,7 @@ pub struct CommentView {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionedUser {
-    pub id: i64,
+    pub id: u64,
     pub username: String,
 }
 
@@ -86,7 +86,7 @@ pub fn parse_mentions(body: &str) -> Vec<String> {
 }
 
 /// User co quyen doc file (Req 12.1, 12.2).
-pub async fn can_read_file(user_id: i64, file: &File) -> laravel::Result<bool> {
+pub async fn can_read_file(user_id: u64, file: &File) -> laravel::Result<bool> {
     Ok(file_permissions(user_id, file).await?.read)
 }
 
@@ -113,7 +113,7 @@ impl CommentService {
                 "INSERT INTO comments (file_id, user_id, body, created_at, updated_at) \
                  VALUES ({file_id}, {author_id}, {body_text}, {now}, {now}) RETURNING id"
             )
-            .scalar::<i64>()
+            .scalar::<u64>()
             .await?
             .ok_or_else(|| laravel::Error::msg("Không lưu được bình luận."))?;
             // comment_posted: mention chi ton tai cho comment vua duoc luu.
@@ -159,7 +159,7 @@ impl CommentService {
     }
 
     /// Comment cua file, cu nhat truoc (`created_at`, `id` tang dan).
-    pub async fn list(file_id: i64) -> laravel::Result<Vec<CommentView>> {
+    pub async fn list(file_id: u64) -> laravel::Result<Vec<CommentView>> {
         let rows = db::query!(
             "SELECT c.id, c.file_id, c.user_id, c.body, c.created_at, u.name, u.username \
              FROM comments c JOIN users u ON u.id = c.user_id \
@@ -169,7 +169,7 @@ impl CommentService {
         .await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in &rows {
-            let id: i64 = row.try_get("id")?;
+            let id: u64 = row.try_get("id")?;
             out.push(CommentView {
                 id,
                 file_id: row.try_get("file_id")?,
@@ -184,7 +184,7 @@ impl CommentService {
         Ok(out)
     }
 
-    async fn mentions_of(comment_id: i64) -> laravel::Result<Vec<MentionedUser>> {
+    async fn mentions_of(comment_id: u64) -> laravel::Result<Vec<MentionedUser>> {
         let rows = db::query!(
             "SELECT u.id, u.username FROM comment_mentions m JOIN users u ON u.id = m.mentioned_user_id \
              WHERE m.comment_id = {comment_id} ORDER BY m.id ASC"

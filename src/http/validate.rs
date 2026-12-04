@@ -15,6 +15,10 @@ pub fn as_i64(body: &Value, field: &str) -> Option<i64> {
     body.get(field)?.as_i64()
 }
 
+pub fn as_u64(body: &Value, field: &str) -> Option<u64> {
+    body.get(field)?.as_u64()
+}
+
 pub fn as_bool(body: &Value, field: &str) -> Option<bool> {
     body.get(field)?.as_bool()
 }

@@ -20,7 +20,7 @@ pub async fn set_star(Authenticated(user): Authenticated<User>, request: Request
     let Some(kind) = validate::as_str(&body, "starrable_type").and_then(ShareableKind::parse) else {
         return Ok(respond::bad_request(messages::in_list("starrable_type")));
     };
-    let Some(id) = validate::as_i64(&body, "starrable_id") else {
+    let Some(id) = validate::as_u64(&body, "starrable_id") else {
         return Ok(respond::bad_request(messages::required("starrable_id")));
     };
     let Some(starred) = validate::as_bool(&body, "starred") else {

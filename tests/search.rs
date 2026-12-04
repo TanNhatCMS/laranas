@@ -26,12 +26,12 @@ async fn make_user(username: &str, name: &str) -> laravel::Result<User> {
 async fn make_root() -> laravel::Result<Folder> {
     create!(Folder {
         name: "Home",
-        folder_id: None::<i64>,
+        folder_id: None::<u64>,
     })
     .await
 }
 
-async fn make_file(folder_id: i64, user_id: i64, name: &str) -> laravel::Result<File> {
+async fn make_file(folder_id: u64, user_id: u64, name: &str) -> laravel::Result<File> {
     create!(File {
         name: Some(name.to_string()),
         path: Some(format!("files/{name}")),
@@ -43,7 +43,7 @@ async fn make_file(folder_id: i64, user_id: i64, name: &str) -> laravel::Result<
     .await
 }
 
-async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, name: &str) -> i64 {
+async fn create_folder_via_api(app: &Application, admin: &User, parent_id: u64, name: &str) -> u64 {
     let res = app
         .post("/api/v1/folders/create")
         .acting_as(admin)
@@ -51,11 +51,11 @@ async fn create_folder_via_api(app: &Application, admin: &User, parent_id: i64, 
         .await;
     res.assert_ok();
     res.json()["data"]["folder"]["id"]
-        .as_i64()
+        .as_u64()
         .expect("folder id trong response")
 }
 
-async fn add_user_to_folder(app: &Application, admin: &User, user_id: i64, folder_id: i64, role: &str) {
+async fn add_user_to_folder(app: &Application, admin: &User, user_id: u64, folder_id: u64, role: &str) {
     app.post("/api/v1/admin/folder/add-user")
         .acting_as(admin)
         .json(json!({ "authorization": [{ "user_id": user_id, "role": role, "folder_id": folder_id }] }))
@@ -84,7 +84,7 @@ async fn admin_search_finds_files_and_folders_by_name(app: Application) -> larav
     assert!(
         res.json()["data"]["folders"]
             .as_array()
-            .is_some_and(|f| f.iter().any(|x| x["id"].as_i64() == Some(folder_id))),
+            .is_some_and(|f| f.iter().any(|x| x["id"].as_u64() == Some(folder_id))),
         "search admin phai tim thay folder theo ten"
     );
     Ok(())
@@ -108,7 +108,7 @@ async fn non_admin_accent_insensitive_folder_search(app: Application) -> laravel
     assert!(
         res.json()["data"]["folders"]
             .as_array()
-            .is_some_and(|f| f.iter().any(|x| x["id"].as_i64() == Some(folder_id))),
+            .is_some_and(|f| f.iter().any(|x| x["id"].as_u64() == Some(folder_id))),
         "search khong dau 'bao cao' phai tim thay folder 'Báo cáo tài chính'"
     );
     Ok(())
@@ -184,9 +184,9 @@ async fn my_folders_non_admin_only_returns_role_folders(app: Application) -> lar
         .await;
     res.assert_ok();
     let folders = res.json()["data"]["folders"]["data"].clone();
-    let ids: Vec<i64> = folders
+    let ids: Vec<u64> = folders
         .as_array()
-        .map(|a| a.iter().filter_map(|f| f["id"].as_i64()).collect())
+        .map(|a| a.iter().filter_map(|f| f["id"].as_u64()).collect())
         .unwrap_or_default();
     assert!(ids.contains(&mine_id), "my-folder phai co folder theo role");
     assert!(
@@ -241,13 +241,13 @@ async fn trash_non_admin_only_sees_own_folders(app: Application) -> laravel::Res
     assert!(
         files
             .as_array()
-            .is_some_and(|f| f.iter().any(|x| x["id"].as_i64() == Some(mine_file.id))),
+            .is_some_and(|f| f.iter().any(|x| x["id"].as_u64() == Some(mine_file.id))),
         "trash cua viewer phai co file trong folder theo role"
     );
     assert!(
         files
             .as_array()
-            .is_some_and(|f| f.iter().all(|x| x["id"].as_i64() != Some(other_file.id))),
+            .is_some_and(|f| f.iter().all(|x| x["id"].as_u64() != Some(other_file.id))),
         "trash cua viewer khong duoc lo file ngoai role"
     );
     Ok(())

@@ -90,7 +90,7 @@ fn application() -> laravel::Application {
         .create()
 }
 
-async fn insert_user() -> laravel::Result<i64> {
+async fn insert_user() -> laravel::Result<u64> {
     let username = format!("u-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO users (name, username, password, created_at, updated_at) \
@@ -99,12 +99,12 @@ async fn insert_user() -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -112,7 +112,7 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
@@ -128,7 +128,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
         .await
         .map_err(|err| format!("init failed: {err:?}"))?;
 
-    if init.session_id <= 0 {
+    if init.session_id == 0 {
         return Err(format!("session id {} is not positive", init.session_id));
     }
     if init.part_size != DEFAULT_PART_SIZE || init.part_size <= 0 {
@@ -153,8 +153,12 @@ async fn check_case(c: &Case) -> Result<(), String> {
         return Err(format!("status {status}, expected in_progress"));
     }
     let checks = [
-        ("user_id", row.try_get::<i64>("user_id").map_err(e)?, user_id),
-        ("folder_id", row.try_get::<i64>("folder_id").map_err(e)?, folder_id),
+        ("user_id", row.try_get::<i64>("user_id").map_err(e)?, user_id as i64),
+        (
+            "folder_id",
+            row.try_get::<i64>("folder_id").map_err(e)?,
+            folder_id as i64,
+        ),
         ("declared_size", row.try_get::<i64>("declared_size").map_err(e)?, c.size),
         ("part_size", row.try_get::<i64>("part_size").map_err(e)?, init.part_size),
     ];

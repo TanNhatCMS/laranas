@@ -114,13 +114,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, created_at, updated_at) \
          VALUES ({name}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -128,12 +128,12 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64, spec: &FileSpec) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64, spec: &FileSpec) -> laravel::Result<u64> {
     let size = spec.size.text();
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
@@ -142,7 +142,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64, spec: &FileSpec) 
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id");
     if spec.trashed {

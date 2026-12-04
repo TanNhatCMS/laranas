@@ -101,13 +101,13 @@ async fn insert_user() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str, updated: u8, deleted: bool) -> laravel::Result<i64> {
+async fn insert_folder(name: &str, updated: u8, deleted: bool) -> laravel::Result<u64> {
     let offset = format!("+{updated} seconds");
     let deleted_at: Option<String> = deleted.then(|| "2024-01-01 00:00:00".to_string());
     db::query!(
@@ -117,12 +117,12 @@ async fn insert_folder(name: &str, updated: u8, deleted: bool) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64, updated: u8, deleted: bool) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64, updated: u8, deleted: bool) -> laravel::Result<u64> {
     let offset = format!("+{updated} seconds");
     let deleted_at: Option<String> = deleted.then(|| "2024-01-01 00:00:00".to_string());
     db::query!(
@@ -133,19 +133,19 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64, updated: u8, dele
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
 
-async fn check_case(app: &Application, c: &Case, world: &mut HashMap<(&'static str, i64), u8>) -> Result<(), String> {
+async fn check_case(app: &Application, c: &Case, world: &mut HashMap<(&'static str, u64), u8>) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let tag = uuid::Uuid::new_v4();
     let owner = insert_user().await.map_err(e)?;
     let actor = insert_user().await.map_err(e)?;
 
     // (item_type, id) -> updated seconds, for the items the actor may see.
-    let mut expected: HashMap<(&'static str, i64), u8> = HashMap::new();
+    let mut expected: HashMap<(&'static str, u64), u8> = HashMap::new();
 
     if c.global_admin {
         permissions::assign_role(actor.id, "admin").await.map_err(e)?;
@@ -193,7 +193,7 @@ async fn check_case(app: &Application, c: &Case, world: &mut HashMap<(&'static s
     }
 
     let pages = expected.len().div_ceil(PAGE_SIZE).max(1);
-    let mut seen: Vec<((String, i64), u8)> = Vec::new();
+    let mut seen: Vec<((String, u64), u8)> = Vec::new();
     for page in 1..=pages + 1 {
         let response = app
             .post(format!("/api/v1/recent?page={page}"))
@@ -226,8 +226,8 @@ async fn check_case(app: &Application, c: &Case, world: &mut HashMap<(&'static s
         }
         for item in items {
             let kind = item["item_type"].as_str().ok_or("item without item_type")?.to_string();
-            let id = item["id"].as_i64().ok_or("item without id")?;
-            let key: (&'static str, i64) = (if kind == "file" { "file" } else { "folder" }, id);
+            let id = item["id"].as_u64().ok_or("item without id")?;
+            let key: (&'static str, u64) = (if kind == "file" { "file" } else { "folder" }, id);
             let updated = *expected.get(&key).ok_or_else(|| {
                 format!("page {page} returned inaccessible or deleted item {kind}#{id}: {item}; tag {tag}")
             })?;

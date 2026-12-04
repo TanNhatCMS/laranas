@@ -71,7 +71,7 @@ fn forge_token(secret: &str, claims: Value) -> String {
     .expect("ky token gia")
 }
 
-fn claims_with(user_id: i64, iat: u64, exp: u64, typ: &str, sid: &str, jti: &str) -> Value {
+fn claims_with(user_id: u64, iat: u64, exp: u64, typ: &str, sid: &str, jti: &str) -> Value {
     json!({
         "iss": "laranas",
         "sub": user_id.to_string(),
@@ -84,7 +84,7 @@ fn claims_with(user_id: i64, iat: u64, exp: u64, typ: &str, sid: &str, jti: &str
     })
 }
 
-fn base_claims(user_id: i64, iat: u64, exp: u64) -> Value {
+fn base_claims(user_id: u64, iat: u64, exp: u64) -> Value {
     claims_with(
         user_id,
         iat,
@@ -95,7 +95,7 @@ fn base_claims(user_id: i64, iat: u64, exp: u64) -> Value {
     )
 }
 
-fn base_refresh_claims(user_id: i64, iat: u64, exp: u64) -> Value {
+fn base_refresh_claims(user_id: u64, iat: u64, exp: u64) -> Value {
     claims_with(
         user_id,
         iat,

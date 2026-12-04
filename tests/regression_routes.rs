@@ -44,7 +44,7 @@ fn forge(claims: Value) -> String {
     .expect("forge token")
 }
 
-fn claims(user_id: i64, typ: &str, iat: u64, exp: u64) -> Value {
+fn claims(user_id: u64, typ: &str, iat: u64, exp: u64) -> Value {
     json!({
         "iss": "laranas",
         "sub": user_id.to_string(),
@@ -315,7 +315,7 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
             &["create", "read", "update", "delete"],
         );
         assert_keys(&body["data"]["m"], &["admin", "editors", "viewers"]);
-        let docs = body["data"]["folder"]["id"].as_i64().unwrap();
+        let docs = body["data"]["folder"]["id"].as_u64().unwrap();
         let (_, other) = post(
             &app,
             "/api/v1/folders/create",
@@ -323,7 +323,7 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
             json!({ "id": root, "name": "Other" }),
         )
         .await;
-        let other = other["data"]["folder"]["id"].as_i64().unwrap();
+        let other = other["data"]["folder"]["id"].as_u64().unwrap();
 
         // folders (detail): `{success, data:{folders, members}}`.
         let (status, body) = post(&app, "/api/v1/folders", &admin, json!({ "id": root })).await;
@@ -391,7 +391,7 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         assert_eq!(file["name"], json!("dot.png"));
         assert_eq!(file["type"], json!("image"));
         assert_eq!(file["upload_by"], json!("Name admin"));
-        let file_id = file["id"].as_i64().unwrap();
+        let file_id = file["id"].as_u64().unwrap();
 
         // Link upload and the unique-name rule for links.
         let link = json!({ "path": "https://example.com/a.pdf", "name": "Ext", "folder_id": docs, "type": "link" });
@@ -419,7 +419,7 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         assert_eq!(status, 200);
         assert_eq!(body["success"], json!(true));
         assert_keys(&body["data"], &["file"]);
-        assert_eq!(body["data"]["file"]["id"].as_i64(), Some(file_id));
+        assert_eq!(body["data"]["file"]["id"].as_u64(), Some(file_id));
 
         // file/update: rename + move, message shape.
         let (status, body) = post(
@@ -431,7 +431,7 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         .await;
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["message"], json!("Tập tin đã được cập nhật!"));
-        assert_eq!(body["data"]["file"]["folder_id"].as_i64(), Some(other));
+        assert_eq!(body["data"]["file"]["folder_id"].as_u64(), Some(other));
 
         // folders/file-search: `{success, data:{files}}`.
         let (status, body) = post(
@@ -499,7 +499,7 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         assert_keys(&body["data"], &["trash"]);
         assert_keys(&body["data"]["trash"], &["files", "folders"]);
         let trashed = &body["data"]["trash"]["files"][0];
-        assert_eq!(trashed["id"].as_i64(), Some(file_id));
+        assert_eq!(trashed["id"].as_u64(), Some(file_id));
         for key in [
             "id",
             "name",
@@ -642,10 +642,10 @@ fn upload_with_same_name_replaces_and_versions_the_existing_file() {
         };
         let first = upload("same.png", 1).await;
         assert_eq!(first.status().as_u16(), 200);
-        let first_id = first.json()["data"]["files"][0]["id"].as_i64().unwrap();
+        let first_id = first.json()["data"]["files"][0]["id"].as_u64().unwrap();
         let second = upload("same.png", 2).await;
         assert_eq!(second.status().as_u16(), 200, "{}", second.text());
-        let second_id = second.json()["data"]["files"][0]["id"].as_i64().unwrap();
+        let second_id = second.json()["data"]["files"][0]["id"].as_u64().unwrap();
 
         assert_eq!(second_id, first_id, "same name now replaces the existing file");
         let count = File::query()

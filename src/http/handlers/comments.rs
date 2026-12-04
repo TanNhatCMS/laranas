@@ -9,7 +9,7 @@ use crate::services::comments::{CommentError, CommentService, CommentView, MAX_B
 use crate::services::messages;
 
 /// Tim file chua xoa va kiem tra quyen doc; `Err(response)` khi phai dung.
-async fn readable_file(user: &User, file_id: i64) -> laravel::Result<Result<File, Response>> {
+async fn readable_file(user: &User, file_id: u64) -> laravel::Result<Result<File, Response>> {
     let Some(file) = File::find_alive(file_id).await? else {
         return Ok(Err(respond::not_found(messages::not_found("Tập tin"))));
     };
@@ -40,7 +40,7 @@ fn comment_json(comment: &CommentView) -> Value {
 /// POST /api/v1/comments/create — `{file_id, body}` (Req 12.1, 12.2).
 pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(file_id) = validate::as_i64(&body, "file_id") else {
+    let Some(file_id) = validate::as_u64(&body, "file_id") else {
         return Ok(respond::bad_request(messages::required("file_id")));
     };
     let Some(text) = validate::as_str(&body, "body") else {
@@ -64,7 +64,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
 /// POST /api/v1/comments — `{file_id}`; comment cu nhat truoc (Req 12.1).
 pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(file_id) = validate::as_i64(&body, "file_id") else {
+    let Some(file_id) = validate::as_u64(&body, "file_id") else {
         return Ok(respond::bad_request(messages::required("file_id")));
     };
     let file = match readable_file(&user, file_id).await? {

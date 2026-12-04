@@ -90,7 +90,7 @@ fn application() -> laravel::Application {
         .create()
 }
 
-async fn insert_user() -> laravel::Result<i64> {
+async fn insert_user() -> laravel::Result<u64> {
     let username = format!("u-{}", uuid::Uuid::new_v4());
     db::query!(
         "INSERT INTO users (name, username, password, created_at, updated_at) \
@@ -99,12 +99,12 @@ async fn insert_user() -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -112,18 +112,18 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
 async fn insert_session(
-    user_id: i64,
-    folder_id: i64,
+    user_id: u64,
+    folder_id: u64,
     name: &str,
     declared: i64,
     part_size: i64,
-) -> laravel::Result<i64> {
+) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO upload_sessions (user_id, folder_id, file_name, declared_size, part_size, status, \
          last_activity_at, created_at, updated_at) \
@@ -134,20 +134,20 @@ async fn insert_session(
     .await?;
     Ok(
         db::query!("SELECT id FROM upload_sessions WHERE user_id = {user_id} AND file_name = {name}")
-            .scalar::<i64>()
+            .scalar::<u64>()
             .await?
             .expect("session id"),
     )
 }
 
-async fn session_status(session_id: i64) -> laravel::Result<String> {
+async fn session_status(session_id: u64) -> laravel::Result<String> {
     Ok(db::query!("SELECT status FROM upload_sessions WHERE id = {session_id}")
         .scalar::<String>()
         .await?
         .expect("status"))
 }
 
-async fn part_rows(session_id: i64) -> laravel::Result<i64> {
+async fn part_rows(session_id: u64) -> laravel::Result<i64> {
     Ok(
         db::query!("SELECT COUNT(*) FROM upload_session_parts WHERE upload_session_id = {session_id}")
             .scalar::<i64>()

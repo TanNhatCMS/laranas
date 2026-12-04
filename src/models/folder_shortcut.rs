@@ -3,9 +3,9 @@ use laravel::time::Timestamp;
 
 #[model]
 pub struct FolderShortcut {
-    pub id: i64,
-    pub user_id: i64,
-    pub folder_id: i64,
+    pub id: u64,
+    pub user_id: u64,
+    pub folder_id: u64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

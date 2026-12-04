@@ -18,7 +18,7 @@ async fn make_admin() -> laravel::Result<User> {
 async fn make_root() -> laravel::Result<Folder> {
     create!(Folder {
         name: "Home",
-        folder_id: None::<i64>,
+        folder_id: None::<u64>,
     })
     .await
 }
@@ -34,7 +34,7 @@ async fn admin_can_create_and_read_a_folder(app: Application) -> laravel::Result
         .await;
     created.assert_ok();
     let folder_id = created.json()["data"]["folder"]["id"]
-        .as_i64()
+        .as_u64()
         .expect("folder id trong response");
 
     app.post("/api/v1/folders")

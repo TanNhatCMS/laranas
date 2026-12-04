@@ -20,7 +20,7 @@ use crate::services::storage as storage_service;
 pub const THUMBNAIL_MAX_DIM: u32 = 320;
 
 /// Duong dan thumbnail cua mot file tren disk.
-pub fn thumbnail_path(file_id: i64) -> String {
+pub fn thumbnail_path(file_id: u64) -> String {
     format!("thumbnails/{file_id}.png")
 }
 
@@ -123,14 +123,14 @@ impl ThumbnailService {
 
     /// Xoa thumbnail cua file (Req 10.5). Goi SAU khi transaction xoa file da
     /// commit; loi chi ghi log (khong co thumbnail thi bo qua).
-    pub async fn delete(file_id: i64) {
+    pub async fn delete(file_id: u64) {
         if let Err(err) = storage_service::delete_object(&thumbnail_path(file_id)).await {
             tracing::warn!(file_id, error = %err, "could not delete thumbnail");
         }
     }
 
     /// Xoa thumbnail cua nhieu file (xoa vinh vien ca folder / trash purge).
-    pub async fn delete_many(file_ids: &[i64]) {
+    pub async fn delete_many(file_ids: &[u64]) {
         for &id in file_ids {
             Self::delete(id).await;
         }
@@ -138,7 +138,7 @@ impl ThumbnailService {
 
     /// Sinh va luu thumbnail cho file `file_id`. File khong con / khong phai anh
     /// duoc bo qua (Ok). Ghi de thumbnail cu (khi file bi thay noi dung).
-    pub async fn generate(file_id: i64) -> laravel::Result<()> {
+    pub async fn generate(file_id: u64) -> laravel::Result<()> {
         let Some(file) = File::find_alive(file_id).await? else {
             return Ok(());
         };

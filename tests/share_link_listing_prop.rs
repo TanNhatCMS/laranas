@@ -89,14 +89,14 @@ async fn insert_admin() -> laravel::Result<User> {
     .insert()
     .await?;
     let id = db::query!("SELECT id FROM users WHERE username = {username}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("user id");
     permissions::assign_role(id, "admin").await?;
     Ok(User::find(id).await?.expect("user"))
 }
 
-async fn insert_folder(name: &str) -> laravel::Result<i64> {
+async fn insert_folder(name: &str) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
          VALUES ({name}, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -104,12 +104,12 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM folders WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("folder id"))
 }
 
-async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Result<i64> {
+async fn insert_file(name: &str, folder_id: u64, user_id: u64) -> laravel::Result<u64> {
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', '10', {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -117,7 +117,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64) -> laravel::Resul
     .insert()
     .await?;
     Ok(db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         .expect("file id"))
 }
@@ -182,7 +182,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     for (id, role, block, has_expiry, token, hash) in &created {
         let item = items
             .iter()
-            .find(|item| item.get("id").and_then(Value::as_i64) == Some(*id))
+            .find(|item| item.get("id").and_then(Value::as_u64) == Some(*id))
             .ok_or_else(|| format!("link {id} missing from listing: {text}"))?;
         let object = item.as_object().ok_or_else(|| format!("entry not an object: {item}"))?;
         for key in REQUIRED {
@@ -204,7 +204,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         if object["block_download"] != serde_json::json!(block) {
             return Err(format!("link {id}: block_download mismatch: {item}"));
         }
-        if object["created_by"].as_i64() != Some(admin.id) {
+        if object["created_by"].as_u64() != Some(admin.id) {
             return Err(format!("link {id}: created_by mismatch: {item}"));
         }
         if object["expires_at"].is_null() == *has_expiry {
