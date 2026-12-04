@@ -20,6 +20,7 @@ import PreviewPane from './PreviewPane';
 import { toBrowserItem } from './mainListTypes';
 import type { BrowserAction, BrowserItem, BreadcrumbSegment, BulkFailure, DropTarget, Item } from './browserTypes';
 import Breadcrumb from './Breadcrumb';
+import DetailsPanel from './DetailsPanel';
 import BulkFailureDialog from './BulkFailureDialog';
 import ContextMenu, { type ExtraMenuItem } from './ContextMenu';
 import EmptyState, { type EmptyStatePage } from './EmptyState';
@@ -100,6 +101,7 @@ export default function BrowserShell({
     const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
     const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<readonly ItemKey[] | null>(null);
+    const [detailsItem, setDetailsItem] = useState<Item | null>(null);
     const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && layoutMode(window.innerWidth) === 'narrow');
 
     useEffect(() => {
@@ -166,9 +168,10 @@ export default function BrowserShell({
     const runAction = useCallback(
         (action: BrowserAction) => {
             if (action === 'delete') setConfirmDelete(selection.keys);
+            else if (action === 'details') setDetailsItem(items.find((i) => itemKey(i) === selection.keys[0]) ?? null);
             else onAction(action, selection.keys);
         },
-        [onAction, selection.keys],
+        [items, onAction, selection.keys],
     );
 
     const handleContextMenu = useCallback((item: Item, position: { x: number; y: number }) => {
@@ -292,6 +295,7 @@ export default function BrowserShell({
                     onClose={() => setMenu(null)}
                 />
             )}
+            {detailsItem && <DetailsPanel item={detailsItem} onClose={() => setDetailsItem(null)} />}
             {confirmDelete && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
                     <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-delete-title" className="w-full max-w-sm rounded bg-white p-4 shadow-lg">
