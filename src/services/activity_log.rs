@@ -181,7 +181,7 @@ impl ActivityLogService {
         let from: Timestamp = filter.from.unwrap_or_else(|| Timestamp::from_second(0).expect("epoch"));
         let to: Timestamp = filter
             .to
-            .unwrap_or_else(|| Timestamp::from_second(253_402_300_799).expect("year 9999"));
+            .unwrap_or_else(|| Timestamp::from_second(253_402_207_200).expect("max timestamp"));
 
         let rows = db::query!(
             "SELECT a.id AS id, a.description AS description, a.subject_type AS subject_type, \
