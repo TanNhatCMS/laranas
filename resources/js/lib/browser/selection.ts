@@ -20,9 +20,7 @@ export interface KeyedItem {
 
 /** Key for an item. Files carry `size`; folders do not. */
 export function itemKey(item: KeyedItem): ItemKey {
-    return 'size' in item && item.size !== undefined
-        ? `file:${item.id}`
-        : `folder:${item.id}`;
+    return 'size' in item && item.size !== undefined ? `file:${item.id}` : `folder:${item.id}`;
 }
 
 export function isSelected(sel: Selection, key: ItemKey): boolean {
@@ -72,17 +70,12 @@ export function contextMenuOn(sel: Selection, item: KeyedItem): Selection {
  * Drops keys that are no longer visible (navigation, filter change, removal).
  * Returns the same object when nothing changes.
  */
-export function prune(
-    sel: Selection,
-    visible: Iterable<ItemKey>,
-): Selection {
+export function prune(sel: Selection, visible: Iterable<ItemKey>): Selection {
     const visibleSet = new Set(visible);
     const keys = sel.keys.filter((k) => visibleSet.has(k));
     if (keys.length === sel.keys.length) return sel;
     return {
         keys,
-        anchor: sel.anchor !== null && visibleSet.has(sel.anchor)
-            ? sel.anchor
-            : null,
+        anchor: sel.anchor !== null && visibleSet.has(sel.anchor) ? sel.anchor : null,
     };
 }

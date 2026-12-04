@@ -117,13 +117,7 @@ async fn total_stars(user_id: i64) -> Result<i64, String> {
         .ok_or_else(|| "no count".to_string())
 }
 
-async fn set_star(
-    app: &Application,
-    actor: &User,
-    kind: &str,
-    id: i64,
-    starred: bool,
-) -> Result<(), String> {
+async fn set_star(app: &Application, actor: &User, kind: &str, id: i64, starred: bool) -> Result<(), String> {
     let response = app
         .post("/api/v1/stars/set")
         .acting_as(actor)
@@ -153,7 +147,10 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let (kind, id) = if c.folder_target {
         ("folder", folder)
     } else {
-        ("file", insert_file(&format!("file-{tag}"), folder, user.id).await.map_err(e)?)
+        (
+            "file",
+            insert_file(&format!("file-{tag}"), folder, user.id).await.map_err(e)?,
+        )
     };
 
     // Another user's star on the same item must never change.

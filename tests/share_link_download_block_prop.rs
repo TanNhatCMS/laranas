@@ -8,7 +8,7 @@
 //! `/share/content` handler makes: preview needs `access.read`, download needs
 //! `access.download`.
 
-use app::services::share_links::{access_for, CreateError, ShareLinkService, ShareableKind};
+use app::services::share_links::{CreateError, ShareLinkService, ShareableKind, access_for};
 use laravel::config::Env;
 use laravel::db;
 use proptest::prelude::*;
@@ -64,8 +64,14 @@ fn cases() -> Vec<Case> {
         failure_persistence: None,
         ..Config::default()
     });
-    let strategy = (role(), any::<bool>(), proptest::option::of(3_600i64..10_000_000))
-        .prop_map(|(role, folder, expires_in)| Case { role, folder, expires_in });
+    let strategy =
+        (role(), any::<bool>(), proptest::option::of(3_600i64..10_000_000)).prop_map(|(role, folder, expires_in)| {
+            Case {
+                role,
+                folder,
+                expires_in,
+            }
+        });
     (0..CASES)
         .map(|_| strategy.new_tree(&mut runner).expect("generate").current())
         .collect()

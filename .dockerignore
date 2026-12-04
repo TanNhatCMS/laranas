@@ -1,0 +1,12 @@
+.bangiao
+.cargo
+.env
+.git
+.github
+.kiro
+.agents
+bootstrap
+node_modules
+public/hot
+storage/app/private
+target

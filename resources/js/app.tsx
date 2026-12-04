@@ -1,7 +1,9 @@
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
+import PersistentLayout from './components/PersistentLayout';
 
 void createInertiaApp({
+    layout: () => PersistentLayout,
     serverHead: true,
     progress: {
         color: '#F53003',

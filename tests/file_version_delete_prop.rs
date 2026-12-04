@@ -110,10 +110,18 @@ async fn make_file(c: &Case, user_id: i64, folder: i64) -> Result<i64, String> {
     let unique = uuid::Uuid::new_v4();
     let live_path = format!("files/{unique}.bin");
     let initial = content(c.seeds[0], 0);
-    storage::put(&live_path, Bytes::from(initial.clone())).await.map_err(e)?;
-    let file_id = insert_file(&format!("file-{unique}"), &live_path, initial.len() as i64, folder, user_id)
+    storage::put(&live_path, Bytes::from(initial.clone()))
         .await
         .map_err(e)?;
+    let file_id = insert_file(
+        &format!("file-{unique}"),
+        &live_path,
+        initial.len() as i64,
+        folder,
+        user_id,
+    )
+    .await
+    .map_err(e)?;
     for n in 1..=c.versions {
         let file = File::find_alive(file_id).await.map_err(e)?.ok_or("file vanished")?;
         FileVersionService::replace(&file, Bytes::from(content(c.seeds[n], n)), user_id, c.limit)
@@ -153,7 +161,11 @@ async fn check_case(c: &Case) -> Result<(), String> {
     FileVersionService::delete_objects(&paths).await;
 
     if paths.len() != target_before.len() {
-        return Err(format!("detach_all returned {} paths, expected {}", paths.len(), target_before.len()));
+        return Err(format!(
+            "detach_all returned {} paths, expected {}",
+            paths.len(),
+            target_before.len()
+        ));
     }
     let rows = db::query!("SELECT COUNT(*) FROM file_versions WHERE file_id = {target}")
         .scalar::<i64>()

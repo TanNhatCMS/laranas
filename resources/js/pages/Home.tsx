@@ -1,11 +1,25 @@
 import { usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import MainList from '../components/MainList';
+import BrowserShell from '../components/BrowserShell';
 import MobileNav from '../components/MobileNav';
-import Spinner from '../components/Spinner';
+import FilterChips from '../components/FilterChips';
+import SearchOptionsMenu from '../components/SearchOptionsMenu';
 import TopMenu from '../components/TopMenu';
+import ShareDialog from '../components/ShareDialog';
+import VersionHistory from '../components/VersionHistory';
+import PermissionDialog from '../components/PermissionDialog';
+import UploadMenu from '../components/UploadMenu';
+import { useUploadFlow } from '../components/useUploadFlow';
 import TrashList from './TrashList';
 import { apiPost, apiUpload } from '../lib/api';
+import { summariseBulk } from '../lib/browser/bulk';
+import { buildFilterChips, searchRequestBody } from '../lib/browser/filters';
+import type { BrowserFilters } from '../lib/browser/types-admission';
+import { itemKey, type ItemKey } from '../lib/browser/selection';
+import { useThumbnails } from '../lib/browser/thumbnails';
+import { fetchSharedKeys, fetchStarredKeys, nextStarState, setStar } from '../lib/browser/starShare';
+import type { BrowserAction, BrowserItem, BulkFailure, DropTarget } from '../components/browserTypes';
+import { toBrowserItem } from '../components/mainListTypes';
 import type { FileItem, Folder, Item, SharedProps } from '../types/models';
 import { isFile } from '../types/models';
 
@@ -28,7 +42,15 @@ function pageItems(value: unknown): Folder[] {
     return [];
 }
 
-export default function Home() {
+interface HomeProps {
+    /**
+     * Opens the share dialog for one item (ShareDialog arrives with task 14.3). `onChanged`
+     * refreshes the shared indicators after links are created or revoked.
+     */
+    onShare?: (item: Item, onChanged: () => void) => void;
+}
+
+export default function Home({ onShare }: HomeProps = {}) {
     const { auth } = usePage<SharedProps>().props;
     const user = auth.user;
     const isAdmin = user?.username === 'admin';
@@ -44,6 +66,7 @@ export default function Home() {
     const [view, setView] = useState<View>('main');
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState<'all' | 'file' | 'folder'>('all');
+    const [filters, setFilters] = useState<BrowserFilters>({});
     const [showNewFolder, setShowNewFolder] = useState(false);
     const [newFolderName, setNewFolderName] = useState('');
     const [showUpload, setShowUpload] = useState(false);
@@ -51,18 +74,21 @@ export default function Home() {
     const [uploadName, setUploadName] = useState('');
     const [uploadType, setUploadType] = useState('file');
     const [uploadLink, setUploadLink] = useState('');
-    const [renameItem, setRenameItem] = useState<Item | null>(null);
-    const [renameName, setRenameName] = useState('');
-    const [manageFolder, setManageFolder] = useState<Folder | null>(null);
-    const [members, setMembers] = useState<{
-        admin: { id: number; name: string }[];
-        editors: { id: number; name: string }[];
-        viewers: { id: number; name: string }[];
+    const [renamingKey, setRenamingKey] = useState<ItemKey | null>(null);
+    const [clipboard, setClipboard] = useState<{
+        mode: 'cut' | 'copy';
+        entries: { key: ItemKey; name: string }[];
     } | null>(null);
-    const [allUsers, setAllUsers] = useState<{ id: number; name: string; username: string }[]>([]);
-    const [addUserId, setAddUserId] = useState('');
-    const [addRole, setAddRole] = useState('viewer');
+    const [bulkResult, setBulkResult] = useState<{ appliedCount: number; failures: readonly BulkFailure[] } | null>(
+        null,
+    );
+    const [manageFolder, setManageFolder] = useState<Folder | null>(null);
+    const [shareTarget, setShareTarget] = useState<{ item: Item; onChanged: () => void } | null>(null);
+    const [versionFile, setVersionFile] = useState<FileItem | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const [starredKeys, setStarredKeys] = useState<ReadonlySet<ItemKey>>(new Set());
+    const [sharedKeys, setSharedKeys] = useState<ReadonlySet<ItemKey>>(new Set());
+    const [previewId, setPreviewId] = useState<number | null>(null);
 
     const showError = (err: unknown) => {
         setError(err instanceof Error ? err.message : 'Đã có lỗi xảy ra.');
@@ -71,6 +97,7 @@ export default function Home() {
     const chooseFolder = useCallback(async (id: number) => {
         setIsLoading(true);
         setError('');
+        setPreviewId(null);
         try {
             const res = await apiPost<{ folders: FolderDetail }>('/api/v1/folders', { id });
             if (!res.success || !res.data) {
@@ -185,18 +212,16 @@ export default function Home() {
         }
     }
 
-    async function rename(event: React.FormEvent) {
-        event.preventDefault();
-        if (!renameItem) return;
+    async function renameItemTo(item: Item, name: string) {
+        setRenamingKey(null);
         try {
-            const path = isFile(renameItem) ? '/api/v1/file/update' : '/api/v1/folders/update';
-            const body: Record<string, unknown> = { id: renameItem.id, name: renameName };
-            if (!isFile(renameItem)) {
-                body.permission = (renameItem.permission as string) ?? 'read';
+            const path = isFile(item) ? '/api/v1/file/update' : '/api/v1/folders/update';
+            const body: Record<string, unknown> = { id: item.id, name };
+            if (!isFile(item)) {
+                body.permission = (item.permission as string) ?? 'read';
             }
             const res = await apiPost(path, body);
             if (res.success) {
-                setRenameItem(null);
                 setMessage('Đã đổi tên.');
                 await refresh();
             } else {
@@ -207,20 +232,158 @@ export default function Home() {
         }
     }
 
-    async function deleteItem(item: Item) {
-        if (!window.confirm(`Xóa "${item.name}" vào thùng rác?`)) return;
-        try {
-            const path = isFile(item) ? '/api/v1/file/delete' : '/api/v1/folders/delete';
-            const res = await apiPost(path, { id: item.id });
-            if (res.success) {
-                setMessage('Đã chuyển vào thùng rác.');
-                await refresh();
-            } else {
-                setError(res.message ?? 'Không xóa được.');
+    /** Runs one request per item and keeps the successes; failures are listed with their reason. */
+    async function runBulk(
+        entries: { key: ItemKey; name: string }[],
+        request: (key: ItemKey) => Promise<{ success: boolean; message?: string }>,
+        done: string,
+    ) {
+        const results = [];
+        for (const entry of entries) {
+            const id = Number(entry.key.split(':')[1]);
+            try {
+                const res = await request(entry.key);
+                results.push({ id, name: entry.name, ok: res.success, reason: res.message });
+            } catch (err) {
+                results.push({
+                    id,
+                    name: entry.name,
+                    ok: false,
+                    reason: err instanceof Error ? err.message : undefined,
+                });
             }
-        } catch (err) {
-            showError(err);
         }
+        const summary = summariseBulk(results);
+        if (summary.failures.length > 0)
+            setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
+        else setMessage(done);
+        await refresh();
+    }
+
+    async function deleteKeys(keys: readonly ItemKey[]) {
+        const entries = keys.map((key) => ({ key, name: byKey.get(key)?.name ?? key }));
+        await runBulk(
+            entries,
+            (key) =>
+                apiPost(key.startsWith('file:') ? '/api/v1/file/delete' : '/api/v1/folders/delete', {
+                    id: Number(key.split(':')[1]),
+                }),
+            'Đã chuyển vào thùng rác.',
+        );
+    }
+
+    /** Move through the existing update endpoints: `folder_id` is the new parent. */
+    async function moveEntries(entries: { key: ItemKey; name: string }[], targetFolderId: number) {
+        await runBulk(
+            entries,
+            (key) =>
+                apiPost(key.startsWith('file:') ? '/api/v1/file/update' : '/api/v1/folders/update', {
+                    id: Number(key.split(':')[1]),
+                    name: entries.find((e) => e.key === key)?.name,
+                    folder_id: targetFolderId,
+                }),
+            'Đã di chuyển.',
+        );
+    }
+
+    function dropItems(keys: readonly ItemKey[], target: DropTarget) {
+        void moveEntries(
+            keys.map((key) => ({ key, name: byKey.get(key)?.name ?? '' })),
+            target.folderId,
+        );
+    }
+
+    function pasteHere() {
+        if (!clipboard || !current) return;
+        if (clipboard.mode === 'copy') {
+            // The backend has no copy endpoint yet; only moving (cut) is available.
+            setError('Sao chép chưa được máy chủ hỗ trợ. Hãy dùng Cắt rồi Dán để di chuyển.');
+            return;
+        }
+        const entries = clipboard.entries;
+        setClipboard(null);
+        void moveEntries(entries, current.id);
+    }
+
+    function runBrowserAction(action: BrowserAction, keys: readonly ItemKey[]) {
+        const entries = keys.map((key) => ({ key, name: byKey.get(key)?.name ?? '' }));
+        switch (action) {
+            case 'open': {
+                const item = byKey.get(keys[0]);
+                if (item) {
+                    if (isFile(item)) setPreviewId(item.id);
+                    else void chooseFolder(item.id);
+                }
+                break;
+            }
+            case 'rename':
+                setRenamingKey(keys[0] ?? null);
+                break;
+            case 'delete':
+                void deleteKeys(keys);
+                break;
+            case 'cut':
+            case 'copy':
+                setClipboard({ mode: action, entries });
+                break;
+            case 'paste':
+                pasteHere();
+                break;
+            case 'star':
+                void toggleStar(keys);
+                break;
+            case 'share': {
+                const item = keys.length === 1 ? byKey.get(keys[0]) : undefined;
+                if (item) shareItem(item);
+                else setError('Chọn một mục để chia sẻ.');
+                break;
+            }
+            default:
+                break;
+        }
+    }
+    async function loadStarred() {
+        try {
+            setStarredKeys(await fetchStarredKeys());
+        } catch {
+            // The star marks are optional; the page works without them.
+        }
+    }
+
+    /** Star the keys, or unstar them when all are already starred. */
+    async function toggleStar(keys: readonly ItemKey[]) {
+        const starred = nextStarState(keys, starredKeys);
+        const entries = keys.map((key) => ({ key, name: byKey.get(key)?.name ?? '' }));
+        const results = [];
+        for (const entry of entries) {
+            const id = Number(entry.key.split(':')[1]);
+            try {
+                const res = await setStar(entry.key, starred);
+                results.push({ id, name: entry.name, ok: res.ok, reason: res.message });
+            } catch (err) {
+                results.push({
+                    id,
+                    name: entry.name,
+                    ok: false,
+                    reason: err instanceof Error ? err.message : undefined,
+                });
+            }
+        }
+        const summary = summariseBulk(results);
+        if (summary.failures.length > 0)
+            setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
+        else setMessage(starred ? 'Đã gắn sao.' : 'Đã bỏ sao.');
+        await loadStarred();
+    }
+
+    const refreshShared = useCallback(async (keys: readonly ItemKey[]) => {
+        setSharedKeys(await fetchSharedKeys(keys));
+    }, []);
+
+    function shareItem(item: Item) {
+        const onChanged = () => void refreshShared(shareableKeysRef.current);
+        if (onShare) onShare(item, onChanged);
+        else setShareTarget({ item, onChanged });
     }
 
     async function toggleShortcut(item: Item) {
@@ -244,6 +407,17 @@ export default function Home() {
         }
     }
 
+    /** Signed URL used by PreviewPane to display or download a file. */
+    const resolveFileUrl = useCallback(async (file: FileItem): Promise<string | null> => {
+        if (file.type === 'link') return file.path;
+        try {
+            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { path: file.path.replace('files/', '') });
+            return res.success && res.data?.url ? res.data.url : null;
+        } catch {
+            return null;
+        }
+    }, []);
+
     async function viewFile(file: FileItem) {
         try {
             // Goc: FE strip `files/` truoc khi goi getfile; view prepend lai.
@@ -259,17 +433,23 @@ export default function Home() {
         }
     }
 
-    async function searchInFolder(event: React.FormEvent) {
-        event.preventDefault();
-        if (!current || !search.trim()) {
+    async function runSearch(text: string, active: BrowserFilters) {
+        const hasFilters = buildFilterChips(active).length > 0;
+        if (!current || (!text.trim() && !hasFilters)) {
             if (current) await chooseFolder(current.id);
             return;
         }
         try {
-            const res = await apiPost<{ files: FileItem[]; folders: Folder[] }>('/api/v1/folders/file-search', {
-                id: current.id,
-                name: search,
-            });
+            // Search text and filters go in the request body only, never the URL or history.
+            const res = hasFilters
+                ? await apiPost<{ files: FileItem[]; folders: Folder[] }>(
+                      '/api/v1/file/search',
+                      searchRequestBody(text, active),
+                  )
+                : await apiPost<{ files: FileItem[]; folders: Folder[] }>('/api/v1/folders/file-search', {
+                      id: current.id,
+                      name: text,
+                  });
             if (res.success && res.data) {
                 setCurrent((prev) =>
                     prev ? { ...prev, files: res.data!.files ?? [], children: res.data!.folders ?? [] } : prev,
@@ -280,67 +460,19 @@ export default function Home() {
         }
     }
 
-    async function openManageUsers(folder: Folder) {
+    function searchInFolder(event: React.FormEvent) {
+        event.preventDefault();
+        return runSearch(search, filters);
+    }
+
+    function changeFilters(next: BrowserFilters) {
+        setFilters(next);
+        void runSearch(search, next);
+    }
+
+    function openManageUsers(folder: Folder) {
         setManageFolder(folder);
         setView('permissions');
-        try {
-            const res = await apiPost<{
-                admin: { id: number; name: string }[];
-                editors: { id: number; name: string }[];
-                viewers: { id: number; name: string }[];
-            }>('/api/v1/admin/folder/list-user', { folder_id: folder.id });
-            if (res.success && res.data) setMembers(res.data);
-            const usersRes = await apiPost<{ users: { id: number; name: string; username: string }[] }>(
-                '/api/v1/admin/list-user',
-                { get_all: true },
-            );
-            const users = usersRes.data?.users ?? [];
-            setAllUsers(users);
-            if (users.length > 0) setAddUserId(String(users[0].id));
-        } catch (err) {
-            showError(err);
-        }
-    }
-
-    async function addUserToFolder(event: React.FormEvent) {
-        event.preventDefault();
-        if (!manageFolder || !addUserId) return;
-        try {
-            const res = await apiPost('/api/v1/admin/folder/add-user', {
-                authorization: [
-                    {
-                        user_id: Number(addUserId),
-                        role: addRole,
-                        folder_id: manageFolder.id,
-                    },
-                ],
-            });
-            if (res.success) {
-                setMessage('Đã thêm người dùng vào thư mục.');
-                await openManageUsers(manageFolder);
-            } else {
-                setError(res.message ?? 'Không thêm được người dùng.');
-            }
-        } catch (err) {
-            showError(err);
-        }
-    }
-
-    async function removeUserFromFolder(userId: number, role: string) {
-        if (!manageFolder) return;
-        if (!window.confirm('Gỡ người dùng này khỏi thư mục?')) return;
-        try {
-            const res = await apiPost('/api/v1/admin/folder/remove-user', {
-                authorization: [{ user_id: userId, role, folder_id: manageFolder.id }],
-            });
-            if (res.success) {
-                await openManageUsers(manageFolder);
-            } else {
-                setError(res.message ?? 'Không gỡ được người dùng.');
-            }
-        } catch (err) {
-            showError(err);
-        }
     }
 
     const allItems: Item[] = current ? [...(current.children ?? []), ...(current.files ?? [])] : [];
@@ -349,9 +481,34 @@ export default function Home() {
         if (filter === 'folder' && isFile(item)) return false;
         return true;
     });
+    const thumbnailUrl = useThumbnails(filtered.filter(isFile), view === 'main');
+    const byKey = new Map<ItemKey, Item>(allItems.map((i) => [itemKey(i), i]));
+    const browserItems = new Map<ItemKey, BrowserItem>(filtered.map((i) => [itemKey(i), toBrowserItem(i)]));
+    const shareableKeys = filtered.filter((i) => toBrowserItem(i).permissions.canShare).map(itemKey);
+    const shareableKeysRef = useRef<ItemKey[]>(shareableKeys);
+    shareableKeysRef.current = shareableKeys;
+    const shareableSignature = shareableKeys.join(',');
+    useEffect(() => {
+        void refreshShared(shareableKeysRef.current);
+    }, [shareableSignature, refreshShared]);
+    useEffect(() => {
+        void loadStarred();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [current?.id]);
+
     const currentPerms =
         current && typeof current === 'object' ? ((current as unknown as Folder).permissions ?? null) : null;
     const canCreate = isAdmin || currentPerms?.create;
+    const openFolderEditable = isAdmin || (currentPerms ? currentPerms.update : true);
+
+    const refreshRef = useRef(refresh);
+    refreshRef.current = refresh;
+    const uploads = useUploadFlow({
+        folderId: canCreate && current ? current.id : null,
+        folderName: current?.name,
+        existingNames: allItems.map((i) => i.name),
+        onTransferCompleted: () => void refreshRef.current(),
+    });
 
     return (
         <div className="min-h-screen bg-gray-50 pb-16 pt-16 md:pb-0">
@@ -434,100 +591,15 @@ export default function Home() {
                     {view === 'trash' ? (
                         <TrashList onBack={() => setView('main')} onChanged={() => void refresh()} />
                     ) : view === 'permissions' && manageFolder ? (
-                        <section>
-                            <h1 className="mb-3 text-lg font-semibold">Quyền thư mục: {manageFolder.name}</h1>
-                            {members && (
-                                <div className="mb-4 space-y-3">
-                                    {(
-                                        [
-                                            ['admin', members.admin],
-                                            ['editor', members.editors],
-                                            ['viewer', members.viewers],
-                                        ] as const
-                                    ).map(([role, users]) => (
-                                        <div key={role}>
-                                            <h3 className="text-sm font-semibold capitalize">{role}</h3>
-                                            {users.length === 0 ? (
-                                                <p className="text-xs text-gray-400">Không có.</p>
-                                            ) : (
-                                                <ul className="divide-y">
-                                                    {users.map((u) => (
-                                                        <li
-                                                            key={u.id}
-                                                            className="flex items-center justify-between py-1 text-sm"
-                                                        >
-                                                            <span>
-                                                                {u.name} (id {u.id})
-                                                            </span>
-                                                            <button
-                                                                type="button"
-                                                                className="text-xs text-red-600"
-                                                                onClick={() => void removeUserFromFolder(u.id, role)}
-                                                            >
-                                                                Gỡ
-                                                            </button>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            <form onSubmit={addUserToFolder} className="flex flex-wrap gap-2">
-                                <select
-                                    value={addUserId}
-                                    onChange={(e) => setAddUserId(e.target.value)}
-                                    className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-                                >
-                                    {allUsers.map((u) => (
-                                        <option key={u.id} value={u.id}>
-                                            {u.name} ({u.username})
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
-                                    value={addRole}
-                                    onChange={(e) => setAddRole(e.target.value)}
-                                    className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-                                >
-                                    <option value="admin">admin</option>
-                                    <option value="editor">editor</option>
-                                    <option value="viewer">viewer</option>
-                                </select>
-                                <button
-                                    type="submit"
-                                    className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
-                                >
-                                    Thêm vào thư mục
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setView('main')}
-                                    className="rounded-md bg-gray-200 px-3 py-1.5 text-sm"
-                                >
-                                    Quay lại
-                                </button>
-                            </form>
-                        </section>
+                        <PermissionDialog
+                            folder={manageFolder}
+                            currentUserId={user?.id}
+                            isSystemAdmin={isAdmin}
+                            onBack={() => setView('main')}
+                            onChanged={() => void refresh()}
+                        />
                     ) : (
                         <>
-                            {/* Breadcrumb */}
-                            <nav className="mb-3 flex flex-wrap gap-1 text-sm" aria-label="Breadcrumb">
-                                {breadcrumb.map((b, i) => (
-                                    <span key={b.id} className="flex items-center gap-1">
-                                        {i > 0 && <span className="text-gray-400">/</span>}
-                                        <button
-                                            type="button"
-                                            onClick={() => void chooseFolder(b.id)}
-                                            className="text-blue-600 hover:underline"
-                                        >
-                                            {b.name}
-                                        </button>
-                                    </span>
-                                ))}
-                            </nav>
-
                             <div className="mb-3 flex flex-wrap items-center gap-2">
                                 <form onSubmit={searchInFolder} className="flex gap-2">
                                     <input
@@ -549,25 +621,9 @@ export default function Home() {
                                     <option value="file">Tập tin</option>
                                     <option value="folder">Thư mục</option>
                                 </select>
-                                {canCreate && (
-                                    <>
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowNewFolder((v) => !v)}
-                                            className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
-                                        >
-                                            + Thư mục mới
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowUpload((v) => !v)}
-                                            className="rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white"
-                                        >
-                                            ⬆ Tải lên
-                                        </button>
-                                    </>
-                                )}
+                                <SearchOptionsMenu filters={filters} onChange={changeFilters} />
                             </div>
+                            <FilterChips filters={filters} onChange={changeFilters} />
 
                             {showNewFolder && (
                                 <form
@@ -659,51 +715,73 @@ export default function Home() {
                                 </form>
                             )}
 
-                            {isLoading ? (
-                                <Spinner />
-                            ) : (
-                                <MainList
-                                    items={filtered}
-                                    onOpenFolder={(f) => void chooseFolder(f.id)}
-                                    onViewFile={(f) => void viewFile(f)}
-                                    onRename={(item) => {
-                                        setRenameItem(item);
-                                        setRenameName(item.name);
-                                    }}
-                                    onDelete={(item) => void deleteItem(item)}
-                                    onToggleShortcut={(item) => void toggleShortcut(item)}
-                                    onManageUsers={(f) => void openManageUsers(f)}
-                                />
-                            )}
-
-                            {renameItem && (
-                                <form
-                                    onSubmit={rename}
-                                    className="mt-3 flex gap-2 rounded border border-gray-200 bg-gray-50 p-3"
-                                >
-                                    <input
-                                        value={renameName}
-                                        onChange={(e) => setRenameName(e.target.value)}
-                                        required
-                                        autoFocus
-                                        className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm"
-                                    />
-                                    <button
-                                        type="submit"
-                                        className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
-                                    >
-                                        Lưu
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setRenameItem(null)}
-                                        className="rounded-md bg-gray-200 px-3 py-1.5 text-sm"
-                                    >
-                                        Hủy
-                                    </button>
-                                </form>
-                            )}
-
+                            {uploads.dialogs}
+                            <BrowserShell
+                                items={filtered}
+                                browserItems={browserItems}
+                                loading={isLoading}
+                                emptyPage="home"
+                                breadcrumb={breadcrumb.map((b) => ({ folderId: b.id, name: b.name }))}
+                                onNavigate={(id) => {
+                                    if (id !== null) void chooseFolder(id);
+                                }}
+                                clipboardHasItems={clipboard !== null}
+                                openFolderEditable={openFolderEditable}
+                                uploadMenu={
+                                    canCreate ? (
+                                        <UploadMenu
+                                            onFiles={(c) => void uploads.start(c)}
+                                            onAddLink={() => {
+                                                setUploadKind('link');
+                                                setShowUpload(true);
+                                            }}
+                                        />
+                                    ) : undefined
+                                }
+                                onExternalDrop={canCreate ? (dt) => void uploads.handleDrop(dt) : undefined}
+                                onNewFolder={canCreate ? () => setShowNewFolder((v) => !v) : undefined}
+                                onAction={runBrowserAction}
+                                previewFileId={previewId}
+                                onPreviewChange={setPreviewId}
+                                resolveFileUrl={resolveFileUrl}
+                                starredKeys={starredKeys}
+                                onDropItems={dropItems}
+                                bulkResult={bulkResult}
+                                onBulkResultClose={() => setBulkResult(null)}
+                                extraMenuItems={(keys) => {
+                                    const item = keys.length === 1 ? byKey.get(keys[0]) : undefined;
+                                    if (!item) return [];
+                                    const extra: { label: string; run: () => void }[] = [
+                                        { label: 'Lối tắt', run: () => void toggleShortcut(item) },
+                                    ];
+                                    if (!isFile(item) && browserItems.get(keys[0])?.permissions.canEdit) {
+                                        extra.push({ label: 'Quyền', run: () => openManageUsers(item) });
+                                    }
+                                    if (isFile(item)) {
+                                        extra.push({ label: 'Phiên bản', run: () => setVersionFile(item) });
+                                    }
+                                    return extra;
+                                }}
+                                listProps={{
+                                    sharedIndicator: (item) => sharedKeys.has(itemKey(item)),
+                                    isStarred: (item) => starredKeys.has(itemKey(item)),
+                                    onToggleStar: (item) => void toggleStar([itemKey(item)]),
+                                    onShare: shareItem,
+                                    onOpenFolder: (f) => void chooseFolder(f.id),
+                                    onViewFile: (f) => setPreviewId(f.id),
+                                    thumbnailUrl,
+                                    renamingKey,
+                                    onRenameCommit: (item, name) => void renameItemTo(item, name),
+                                    onRenameCancel: () => setRenamingKey(null),
+                                    getAncestry: () => breadcrumb.map((b) => `folder:${b.id}`),
+                                    onDropRejected: (reason) =>
+                                        setError(
+                                            reason === 'no-edit-rights'
+                                                ? 'Bạn không có quyền ghi vào thư mục này.'
+                                                : 'Không thể thả mục vào chính nó hoặc thư mục con của nó.',
+                                        ),
+                                }}
+                            />
                             {view === 'shortcuts' && (
                                 <p className="mt-4 text-xs text-gray-400">
                                     Lối tắt nằm ở cột bên trái (màn hình lớn) — chọn một mục để mở.
@@ -713,6 +791,22 @@ export default function Home() {
                     )}
                 </main>
             </div>
+            {shareTarget && (
+                <ShareDialog
+                    item={shareTarget.item}
+                    onChanged={shareTarget.onChanged}
+                    onClose={() => setShareTarget(null)}
+                />
+            )}
+            {versionFile && (
+                <VersionHistory
+                    file={versionFile}
+                    canEdit={isAdmin || (versionFile.permissions?.update ?? openFolderEditable)}
+                    onClose={() => setVersionFile(null)}
+                    onRestored={() => void refresh()}
+                    onDownload={(f) => void viewFile(f)}
+                />
+            )}
             <MobileNav
                 view={view}
                 onViewChange={(v) => {

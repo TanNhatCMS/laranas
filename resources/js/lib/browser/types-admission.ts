@@ -62,9 +62,7 @@ export interface BulkSummary {
     failures: BulkFailure[];
 }
 
-export type CommentSegment =
-    | { kind: 'text'; text: string }
-    | { kind: 'mention'; text: string; username: string };
+export type CommentSegment = { kind: 'text'; text: string } | { kind: 'mention'; text: string; username: string };
 
 export interface BrowserFilters {
     type?: string;

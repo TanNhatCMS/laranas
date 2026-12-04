@@ -60,11 +60,19 @@ proptest! {
 }
 
 async fn count_files() -> i64 {
-    db::query!("SELECT COUNT(*) FROM files").scalar::<i64>().await.expect("count").unwrap_or(0)
+    db::query!("SELECT COUNT(*) FROM files")
+        .scalar::<i64>()
+        .await
+        .expect("count")
+        .unwrap_or(0)
 }
 
 async fn count_versions() -> i64 {
-    db::query!("SELECT COUNT(*) FROM file_versions").scalar::<i64>().await.expect("count").unwrap_or(0)
+    db::query!("SELECT COUNT(*) FROM file_versions")
+        .scalar::<i64>()
+        .await
+        .expect("count")
+        .unwrap_or(0)
 }
 
 // Feature: laranas-drive-parity, Property 18: Uploads that would exceed quota are rejected before any write
@@ -72,7 +80,11 @@ async fn count_versions() -> i64 {
 #[ignore = "needs a database: run with DB_CONNECTION=primary DATABASE_URL=sqlite://<abs-path>/q.sqlite?mode=rwc&journal_mode=memory&synchronous=off JWT_SECRET=<32+ chars> cargo test --test quota_rejection_prop -- --include-ignored"]
 #[laravel::test]
 async fn check_upload_rejects_without_writing(_app: laravel::Application) -> laravel::Result<()> {
-    let mut runner = TestRunner::new(Config { cases: CASES, failure_persistence: None, ..Config::default() });
+    let mut runner = TestRunner::new(Config {
+        cases: CASES,
+        failure_persistence: None,
+        ..Config::default()
+    });
     let strategy = amounts();
     for case in 0..CASES {
         let (used, quota, incoming) = strategy.new_tree(&mut runner).expect("generate").current();
@@ -96,7 +108,11 @@ async fn check_upload_rejects_without_writing(_app: laravel::Application) -> lar
         let after = (count_files().await, count_versions().await);
 
         let expect_reject = reference(used, quota, incoming);
-        assert_eq!(result.is_some(), expect_reject, "case {case}: used={used} quota={quota} incoming={incoming}");
+        assert_eq!(
+            result.is_some(),
+            expect_reject,
+            "case {case}: used={used} quota={quota} incoming={incoming}"
+        );
         if let Some(exceeded) = result {
             assert_eq!((exceeded.used_bytes, exceeded.quota_bytes), (used, quota));
         }
@@ -106,7 +122,10 @@ async fn check_upload_rejects_without_writing(_app: laravel::Application) -> lar
             .scalar::<i64>()
             .await?
             .unwrap_or(-1);
-        assert_eq!(stored, used, "case {case}: used_bytes must be unchanged by check_upload");
+        assert_eq!(
+            stored, used,
+            "case {case}: used_bytes must be unchanged by check_upload"
+        );
     }
     Ok(())
 }

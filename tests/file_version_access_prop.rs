@@ -13,6 +13,7 @@
 //!   unrelated folder) get 403 on list and restore; a viewer may list but gets
 //!   403 on restore (restore needs edit rights); editors, folder admins and
 //!   global admins are never refused with 403 on either.
+//!
 //! Refused requests must not change any `file_versions` row.
 
 use app::models::{Folder, User};
@@ -150,12 +151,10 @@ async fn post(app: &Application, uri: &str, actor: &User, body: serde_json::Valu
 }
 
 async fn snapshot(file_id: i64) -> Result<Vec<(i64, i64, String)>, String> {
-    let rows = db::query!(
-        "SELECT id, version_number, size FROM file_versions WHERE file_id = {file_id} ORDER BY id"
-    )
-    .select()
-    .await
-    .map_err(|e| format!("{e:?}"))?;
+    let rows = db::query!("SELECT id, version_number, size FROM file_versions WHERE file_id = {file_id} ORDER BY id")
+        .select()
+        .await
+        .map_err(|e| format!("{e:?}"))?;
     let mut out = Vec::new();
     for row in rows {
         let id: i64 = row.try_get("id").map_err(|e| format!("{e:?}"))?;
@@ -198,8 +197,13 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let version_number = if c.real_version { 1 } else { 999 };
     let before = snapshot(file).await?;
 
-    let (list_status, list_json) =
-        post(app, "/api/v1/file/versions", &actor, serde_json::json!({ "id": target })).await;
+    let (list_status, list_json) = post(
+        app,
+        "/api/v1/file/versions",
+        &actor,
+        serde_json::json!({ "id": target }),
+    )
+    .await;
     let (restore_status, restore_json) = post(
         app,
         "/api/v1/file/versions/restore",
@@ -209,9 +213,15 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     .await;
 
     if !c.file_exists {
-        for (name, status, json) in [("list", list_status, &list_json), ("restore", restore_status, &restore_json)] {
+        for (name, status, json) in [
+            ("list", list_status, &list_json),
+            ("restore", restore_status, &restore_json),
+        ] {
             if status != 404 {
-                return Err(format!("{:?} {name} on missing file: status {status}, expected 404 ({json})", c.actor));
+                return Err(format!(
+                    "{:?} {name} on missing file: status {status}, expected 404 ({json})",
+                    c.actor
+                ));
             }
         }
         return Ok(());
@@ -225,11 +235,17 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             return Err(format!("{:?} list refused with {list_status}: {list_json}", c.actor));
         }
         if list_status != 200 {
-            return Err(format!("{:?} list: status {list_status}, expected 200 ({list_json})", c.actor));
+            return Err(format!(
+                "{:?} list: status {list_status}, expected 200 ({list_json})",
+                c.actor
+            ));
         }
     } else {
         if list_status != 403 {
-            return Err(format!("{:?} list: status {list_status}, expected 403 ({list_json})", c.actor));
+            return Err(format!(
+                "{:?} list: status {list_status}, expected 403 ({list_json})",
+                c.actor
+            ));
         }
         if list_json.to_string().contains("content_hash") {
             return Err(format!("list 403 body leaks version data: {list_json}"));
@@ -242,7 +258,10 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         }
     } else {
         if restore_status != 403 {
-            return Err(format!("{:?} restore: status {restore_status}, expected 403 ({restore_json})", c.actor));
+            return Err(format!(
+                "{:?} restore: status {restore_status}, expected 403 ({restore_json})",
+                c.actor
+            ));
         }
         if snapshot(file).await? != before {
             return Err("a 403 restore changed file_versions".into());

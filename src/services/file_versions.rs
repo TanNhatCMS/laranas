@@ -15,7 +15,7 @@ use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
 use crate::models::File;
-use crate::services::quota::{QuotaExceeded, QuotaService, parse_size};
+use crate::services::quota::{QuotaAccount, QuotaExceeded, QuotaService, parse_size};
 use crate::services::storage as storage_service;
 
 /// Gioi han phien ban moi file mac dinh (Req 7.3). Gia tri cau hinh nam o
@@ -121,7 +121,7 @@ impl FileVersionService {
         let (current, path) = Self::load_current(file).await?;
         let new_size = content.len() as i64;
         // Noi dung cu chuyen sang phien ban (khong doi tong), noi dung moi cong them.
-        Self::check_quota(file.user_id, new_size).await?;
+        Self::check_quota(file, new_size).await?;
         Self::write(file, &path, current, content, new_size, actor_id, limit).await
     }
 
@@ -129,20 +129,17 @@ impl FileVersionService {
     /// moi, roi noi dung cua `version_number` tro thanh noi dung file.
     /// Phien ban duoc chon van con. Hash noi dung sau khoi phuc bang
     /// `content_hash` cua phien ban.
-    pub async fn restore(
-        file: &File,
-        version_number: i64,
-        actor_id: i64,
-        limit: usize,
-    ) -> Result<File, VersionError> {
-        let version = Self::find(file.id, version_number).await?.ok_or(VersionError::NotFound)?;
+    pub async fn restore(file: &File, version_number: i64, actor_id: i64, limit: usize) -> Result<File, VersionError> {
+        let version = Self::find(file.id, version_number)
+            .await?
+            .ok_or(VersionError::NotFound)?;
         let (current, path) = Self::load_current(file).await?;
         let target = storage_service::read_object(&version.storage_path).await?;
         if hash_content(&target) != version.content_hash {
             return Err(VersionError::HashMismatch);
         }
         let target_size = target.len() as i64;
-        Self::check_quota(file.user_id, target_size).await?;
+        Self::check_quota(file, target_size).await?;
         Self::write(file, &path, current, target, target_size, actor_id, limit).await
     }
 
@@ -152,13 +149,17 @@ impl FileVersionService {
         if fresh.file_type == "link" {
             return Err(VersionError::NoContent);
         }
-        let path = fresh.path.clone().filter(|p| !p.is_empty()).ok_or(VersionError::NoContent)?;
+        let path = fresh
+            .path
+            .clone()
+            .filter(|p| !p.is_empty())
+            .ok_or(VersionError::NoContent)?;
         let bytes = storage_service::read_object(&path).await?;
         Ok((bytes, path))
     }
 
-    async fn check_quota(owner_id: i64, net_growth: i64) -> Result<(), VersionError> {
-        match QuotaService::check_upload(owner_id, net_growth).await? {
+    async fn check_quota(file: &File, net_growth: i64) -> Result<(), VersionError> {
+        match QuotaService::check_upload_in(file.user_id, file.folder_id, net_growth).await? {
             Some(exceeded) => Err(VersionError::QuotaExceeded(exceeded)),
             None => Ok(()),
         }
@@ -177,7 +178,7 @@ impl FileVersionService {
         limit: usize,
     ) -> Result<File, VersionError> {
         let file_id = file.id;
-        let owner_id = file.user_id;
+        let account = QuotaService::account_for(file.user_id, file.folder_id).await?;
         let number = Self::next_number(file_id).await?;
         let version_path = version_storage_path(file_id, number);
         let hash = hash_content(&current);
@@ -188,7 +189,7 @@ impl FileVersionService {
         storage::put(&version_path, current).await?;
 
         let result = db::transaction(async |_tx| {
-            QuotaService::adjust(owner_id, next_size).await?;
+            QuotaService::adjust_account(account, next_size).await?;
             db::query!(
                 "INSERT INTO file_versions (file_id, version_number, size, content_hash, storage_path, created_by) \
                  VALUES ({file_id}, {number}, {size_text}, {hash}, {version_path}, {actor_id})"
@@ -200,7 +201,7 @@ impl FileVersionService {
                 .filter(col("id").eq(file_id))
                 .update(values! { size: new_size_text.clone(), updated_at: now })
                 .await?;
-            let pruned = Self::prune_rows(file_id, owner_id, limit).await?;
+            let pruned = Self::prune_rows(file_id, account, limit).await?;
             storage::put(live_path, next.clone()).await?;
             Ok(pruned)
         })
@@ -220,14 +221,14 @@ impl FileVersionService {
 
     /// Xoa hang phien ban cu nhat vuot `limit` va giai phong quota cua chung
     /// (goi trong transaction). Tra duong dan object can xoa sau commit.
-    async fn prune_rows(file_id: i64, owner_id: i64, limit: usize) -> laravel::Result<Vec<String>> {
+    async fn prune_rows(file_id: i64, account: QuotaAccount, limit: usize) -> laravel::Result<Vec<String>> {
         let versions = Self::list(file_id).await?;
         let excess = excess_versions(versions.len(), limit);
         let mut paths = Vec::with_capacity(excess);
         // `list` giam dan: cac phien ban cu nhat nam o cuoi.
         for old in versions.iter().rev().take(excess) {
             let size = parse_size(file_id, &old.size);
-            QuotaService::adjust(owner_id, -size).await?;
+            QuotaService::adjust_account(account, -size).await?;
             let id = old.id;
             db::query!("DELETE FROM file_versions WHERE id = {id}").update().await?;
             paths.push(old.storage_path.clone());
@@ -241,7 +242,9 @@ impl FileVersionService {
     /// `delete_objects` sau commit.
     pub async fn detach_all(file_id: i64) -> laravel::Result<Vec<String>> {
         let paths = Self::list(file_id).await?.into_iter().map(|v| v.storage_path).collect();
-        db::query!("DELETE FROM file_versions WHERE file_id = {file_id}").update().await?;
+        db::query!("DELETE FROM file_versions WHERE file_id = {file_id}")
+            .update()
+            .await?;
         Ok(paths)
     }
 

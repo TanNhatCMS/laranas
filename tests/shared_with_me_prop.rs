@@ -15,6 +15,7 @@
 //!   parent is not itself reachable);
 //! - file listed: in a reachable folder, not deleted, and (active Share_Link by
 //!   someone else, or uploaded by someone else).
+//!
 //! Only ids created by the case are compared (an admin also sees other cases).
 
 use std::collections::BTreeSet;
@@ -225,7 +226,11 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             .init_authored_folder()
             .await
             .map_err(e)?;
-        let owner = if node.file_owned_by_subject { subject.id } else { other.id };
+        let owner = if node.file_owned_by_subject {
+            subject.id
+        } else {
+            other.id
+        };
         let file = insert_file(&format!("file{i}-{tag}"), folder, owner).await.map_err(e)?;
         file_ids.push(file);
         match node.role {
@@ -278,13 +283,19 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         }
     }
 
-    let response = app.post("/api/v1/shared-with-me").acting_as(&subject).json(serde_json::json!({})).await;
+    let response = app
+        .post("/api/v1/shared-with-me")
+        .acting_as(&subject)
+        .json(serde_json::json!({}))
+        .await;
     let status = response.status().as_u16();
     let body: serde_json::Value = response.json();
     if status != 200 {
         return Err(format!("status {status}: {body}"));
     }
-    let items = body["data"]["items"].as_array().ok_or_else(|| format!("no items array: {body}"))?;
+    let items = body["data"]["items"]
+        .as_array()
+        .ok_or_else(|| format!("no items array: {body}"))?;
     let mine: BTreeSet<(String, i64)> = folder_ids
         .iter()
         .map(|id| ("folder".to_string(), *id))

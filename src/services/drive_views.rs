@@ -14,8 +14,9 @@ use crate::models::{File, Folder, ShareLink, User};
 use crate::services::permissions;
 use crate::services::share_links::{ShareableKind, is_active};
 
-/// So ngay giu trong thung rac truoc khi xoa vinh vien (Req 9.5, 9.6).
-pub const TRASH_RETENTION_DAYS: i64 = 30;
+/// So ngay giu trong thung rac truoc khi xoa vinh vien (Req 9.5, 9.6): dung
+/// chung mot hang so voi Trash_Purger.
+pub use crate::services::trash_purge::TRASH_RETENTION_DAYS;
 /// So muc moi trang cua Recent (Req 9.10).
 pub const RECENT_PAGE_SIZE: u64 = 50;
 
@@ -25,12 +26,14 @@ const SECONDS_PER_DAY: i64 = 86_400;
 /// Nhat quan voi cua so purge: muc bi xoa khi `deleted_at` cu hon 30 ngay,
 /// tuc la `now - deleted_at > 30 ngay` <=> `days_remaining == 0`.
 pub fn days_remaining(deleted_at: Timestamp, now: Timestamp) -> i64 {
-    let purge_at = deleted_at.as_second().saturating_add(TRASH_RETENTION_DAYS * SECONDS_PER_DAY);
+    let purge_at = deleted_at
+        .as_second()
+        .saturating_add(TRASH_RETENTION_DAYS * SECONDS_PER_DAY);
     let left = purge_at.saturating_sub(now.as_second());
     if left <= 0 {
         0
     } else {
-        (left + SECONDS_PER_DAY - 1) / SECONDS_PER_DAY
+        ((left + SECONDS_PER_DAY - 1) / SECONDS_PER_DAY).min(TRASH_RETENTION_DAYS)
     }
 }
 
@@ -75,11 +78,7 @@ impl Item {
 
 /// Sap xep `updated_at` giam dan, hoa thi `id` giam dan (on dinh).
 fn sort_recent(items: &mut [Item]) {
-    items.sort_by(|a, b| {
-        b.updated_at()
-            .cmp(&a.updated_at())
-            .then_with(|| b.id().cmp(&a.id()))
-    });
+    items.sort_by(|a, b| b.updated_at().cmp(&a.updated_at()).then_with(|| b.id().cmp(&a.id())));
 }
 
 /// JSON cua mot muc + `item_type` + `starred`.

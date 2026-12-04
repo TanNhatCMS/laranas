@@ -1,9 +1,15 @@
+pub mod activity;
 pub mod auth;
 pub mod authorize;
+pub mod comments;
 pub mod common;
+pub mod dashboard;
 pub mod drive;
+pub mod file_requests;
 pub mod files;
 pub mod folders;
 pub mod pages;
 pub mod quota;
 pub mod share_links;
+pub mod shared_drives;
+pub mod uploads;

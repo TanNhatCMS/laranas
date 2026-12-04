@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
-import MainList from '../components/MainList';
-import Spinner from '../components/Spinner';
+import BrowserShell from '../components/BrowserShell';
 import { apiPost } from '../lib/api';
+import { summariseBulk } from '../lib/browser/bulk';
+import { itemKey, type ItemKey } from '../lib/browser/selection';
+import { parseKey, trashPath, type TrashOperation } from '../lib/browser/starShare';
+import type { BulkFailure } from '../components/browserTypes';
+import type { BrowserItem } from '../lib/browser/types-actions';
 import type { FileItem, Folder, Item } from '../types/models';
-import { isFile } from '../types/models';
+
+const NO_BROWSER_ITEMS: ReadonlyMap<ItemKey, BrowserItem> = new Map();
 
 interface TrashListProps {
     onBack: () => void;
@@ -18,6 +23,9 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
+    const [bulkResult, setBulkResult] = useState<{ appliedCount: number; failures: readonly BulkFailure[] } | null>(
+        null,
+    );
 
     async function load() {
         setIsLoading(true);
@@ -36,39 +44,44 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
         void load();
     }, []);
 
-    async function restore(item: Item) {
-        try {
-            const path = isFile(item) ? '/api/v1/file/restore' : '/api/v1/folders/restore';
-            const res = await apiPost(path, { id: item.id });
-            if (res.success) {
-                setMessage('Đã khôi phục.');
-                await load();
-                onChanged();
-            } else {
-                setError(res.message ?? 'Không khôi phục được.');
+    /** One request per item; successes stay applied and failures are listed with their reason. */
+    async function runTrash(entries: { key: ItemKey; name: string }[], operation: TrashOperation, done: string) {
+        const results = [];
+        for (const entry of entries) {
+            const { kind, id } = parseKey(entry.key);
+            try {
+                const res = await apiPost(trashPath(kind, operation), { id });
+                results.push({ id, name: entry.name, ok: res.success, reason: res.message });
+            } catch (err) {
+                results.push({
+                    id,
+                    name: entry.name,
+                    ok: false,
+                    reason: err instanceof Error ? err.message : undefined,
+                });
             }
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Không khôi phục được.');
         }
+        const summary = summariseBulk(results);
+        setError('');
+        if (summary.failures.length > 0)
+            setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
+        else setMessage(done);
+        await load();
+        onChanged();
     }
 
-    async function deletePermanently(item: Item) {
-        if (!window.confirm(`Xóa vĩnh viễn "${item.name}"? Không thể hoàn tác.`)) return;
-        try {
-            const path = isFile(item) ? '/api/v1/file/delete-permanently' : '/api/v1/folders/delete-permanently';
-            const res = await apiPost(path, { id: item.id });
-            if (res.success) {
-                setMessage('Đã xóa vĩnh viễn.');
-                await load();
-                onChanged();
-            } else {
-                setError(res.message ?? 'Không xóa được.');
-            }
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Không xóa được.');
-        }
+    const byKey = new Map<ItemKey, Item>([...folders, ...files].map((i) => [itemKey(i), i]));
+    const entriesFor = (keys: readonly ItemKey[]) => keys.map((key) => ({ key, name: byKey.get(key)?.name ?? key }));
+
+    function restoreKeys(keys: readonly ItemKey[]) {
+        void runTrash(entriesFor(keys), 'restore', 'Đã khôi phục.');
     }
 
+    function deleteKeys(keys: readonly ItemKey[]) {
+        const label = keys.length === 1 ? `"${byKey.get(keys[0])?.name ?? ''}"` : `${keys.length} mục`;
+        if (!window.confirm(`Xóa vĩnh viễn ${label}? Không thể hoàn tác.`)) return;
+        void runTrash(entriesFor(keys), 'delete-permanently', 'Đã xóa vĩnh viễn.');
+    }
     const items: Item[] = [...folders, ...files];
 
     return (
@@ -81,21 +94,25 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
             </div>
             {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
             {message && <p className="mb-3 text-sm text-green-600">{message}</p>}
-            {isLoading ? (
-                <Spinner />
-            ) : (
-                <MainList
-                    items={items}
-                    trashed
-                    onOpenFolder={() => undefined}
-                    onViewFile={() => undefined}
-                    onRename={() => undefined}
-                    onDelete={() => undefined}
-                    onRestore={(item) => void restore(item)}
-                    onDeletePermanently={(item) => void deletePermanently(item)}
-                    onToggleShortcut={() => undefined}
-                />
-            )}
+            <BrowserShell
+                items={items}
+                browserItems={NO_BROWSER_ITEMS}
+                loading={isLoading}
+                emptyPage="trash"
+                enableContextMenu={false}
+                onAction={() => undefined}
+                toolbarExtra={(keys) => [
+                    { label: 'Khôi phục', run: () => restoreKeys(keys) },
+                    { label: 'Xóa vĩnh viễn', run: () => deleteKeys(keys) },
+                ]}
+                bulkResult={bulkResult}
+                onBulkResultClose={() => setBulkResult(null)}
+                listProps={{
+                    trashed: true,
+                    onRestore: (item) => restoreKeys([itemKey(item)]),
+                    onDeletePermanently: (item) => deleteKeys([itemKey(item)]),
+                }}
+            />
         </section>
     );
 }

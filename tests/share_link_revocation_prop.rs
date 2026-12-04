@@ -48,14 +48,16 @@ fn case() -> impl Strategy<Value = Case> {
         1usize..4,
         1usize..8,
     )
-        .prop_map(|(editor, block_download, expires_in, resolves_before, revokes, resolves_after)| Case {
-            editor,
-            block_download,
-            expires_in,
-            resolves_before,
-            revokes,
-            resolves_after,
-        })
+        .prop_map(
+            |(editor, block_download, expires_in, resolves_before, revokes, resolves_after)| Case {
+                editor,
+                block_download,
+                expires_in,
+                resolves_before,
+                revokes,
+                resolves_after,
+            },
+        )
 }
 
 fn cases() -> Vec<Case> {
@@ -131,7 +133,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
     let file_id = insert_file(user_id).await.map_err(e)?;
     let role = if c.editor { "editor" } else { "viewer" };
     let now: Timestamp = laravel::now().into();
-    let expires = c.expires_in.map(|s| Timestamp::from_second(now.as_second() + s).unwrap());
+    let expires = c
+        .expires_in
+        .map(|s| Timestamp::from_second(now.as_second() + s).unwrap());
 
     let target = ShareLinkService::create(user_id, ShareableKind::File, file_id, role, expires, c.block_download)
         .await
@@ -169,7 +173,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
                 return Err(format!("resolve {i} after revoke {n} still succeeded"));
             }
         }
-        let active = ShareLinkService::list_active(ShareableKind::File, file_id).await.map_err(e)?;
+        let active = ShareLinkService::list_active(ShareableKind::File, file_id)
+            .await
+            .map_err(e)?;
         if active.iter().any(|l| l.id == target.link.id) {
             return Err(format!("revoked link still listed active after revoke {n}"));
         }

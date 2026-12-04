@@ -2,6 +2,8 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { SharedProps } from '../types/models';
 import { apiPost } from '../lib/api';
+import { ROUTE_LINKS } from './MobileNav';
+import StorageMeter from './StorageMeter';
 
 export default function TopMenu() {
     const { auth } = usePage<SharedProps>().props;
@@ -20,6 +22,19 @@ export default function TopMenu() {
                 <Link href="/" className="text-lg font-semibold text-gray-900">
                     Report Manager
                 </Link>
+                {user && (
+                    <div className="ml-6 hidden flex-1 gap-4 md:flex" aria-label="Điều hướng">
+                        <Link href="/" className="text-sm text-gray-700 hover:text-blue-600">
+                            Trang chính
+                        </Link>
+                        {ROUTE_LINKS.map((link) => (
+                            <Link key={link.key} href={link.href} className="text-sm text-gray-700 hover:text-blue-600">
+                                {link.label}
+                            </Link>
+                        ))}
+                    </div>
+                )}
+                {user && <StorageMeter />}
                 {user ? (
                     <div className="relative">
                         <button

@@ -153,10 +153,16 @@ async fn check_case(case: &Case) -> Result<(), String> {
     let file_id = insert_file(folder_id, user_id).await.map_err(e)?;
     let other_file_id = insert_file(folder_id, user_id).await.map_err(e)?;
 
-    grant(user_id, "Folder", folder_id, case.folder_grants).await.map_err(e)?;
-    grant(user_id, "Folder", other_folder_id, case.other_folder_grants).await.map_err(e)?;
+    grant(user_id, "Folder", folder_id, case.folder_grants)
+        .await
+        .map_err(e)?;
+    grant(user_id, "Folder", other_folder_id, case.other_folder_grants)
+        .await
+        .map_err(e)?;
     // Other file's grants are scoped to that file only; this file has none.
-    grant(user_id, "File", other_file_id, case.other_file_grants).await.map_err(e)?;
+    grant(user_id, "File", other_file_id, case.other_file_grants)
+        .await
+        .map_err(e)?;
     if case.admin {
         permissions::assign_role(user_id, "admin").await.map_err(e)?;
     }
@@ -170,7 +176,11 @@ async fn check_case(case: &Case) -> Result<(), String> {
     if !case.admin {
         let [c, r, u, d] = case.folder_grants;
         if tuple(&effective) != (c, r, u, d) {
-            return Err(format!("effective {:?} != granted {:?}", tuple(&effective), case.folder_grants));
+            return Err(format!(
+                "effective {:?} != granted {:?}",
+                tuple(&effective),
+                case.folder_grants
+            ));
         }
     }
     Ok(())
@@ -207,8 +217,12 @@ fn file_level_grant_overrides_parent_folder() {
             let user_id = insert_user().await.unwrap();
             let folder_id = insert_folder().await.unwrap();
             let file_id = insert_file(folder_id, user_id).await.unwrap();
-            grant(user_id, "Folder", folder_id, [true, true, true, true]).await.unwrap();
-            grant(user_id, "File", file_id, [false, true, false, false]).await.unwrap();
+            grant(user_id, "Folder", folder_id, [true, true, true, true])
+                .await
+                .unwrap();
+            grant(user_id, "File", file_id, [false, true, false, false])
+                .await
+                .unwrap();
             let file = File::find(file_id).await.unwrap().unwrap();
             let effective = share_links::file_permissions(user_id, &file).await.unwrap();
             assert_eq!(tuple(&effective), (false, true, false, false));

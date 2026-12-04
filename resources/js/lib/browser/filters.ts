@@ -42,6 +42,16 @@ export function filtersToQuery(filters: BrowserFilters): string {
     return s ? `?${s}` : '';
 }
 
+/** Body of `POST /api/v1/file/search`: search text and filters travel in the body, never the URL. */
+export function searchRequestBody(searchText: string, filters: BrowserFilters): Record<string, string> {
+    const body: Record<string, string> = { name: searchText };
+    if (filters.type) body.type = filters.type;
+    if (filters.dateFrom) body.date_from = filters.dateFrom;
+    if (filters.dateTo) body.date_to = filters.dateTo;
+    if (filters.owner) body.owner = filters.owner;
+    return body;
+}
+
 /** URL for the browser location; never includes search text. */
 export function browserUrl(path: string, filters: BrowserFilters, _searchText?: string): string {
     return `${path}${filtersToQuery(filters)}`;

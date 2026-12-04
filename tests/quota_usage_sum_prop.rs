@@ -124,7 +124,12 @@ async fn run_case(case: usize, ops: &[Op], next_file_id: &mut i64) -> laravel::R
                     Ok(())
                 })
                 .await?;
-                files.push(Tracked { id, size, versions: vec![], next_version: 1 });
+                files.push(Tracked {
+                    id,
+                    size,
+                    versions: vec![],
+                    next_version: 1,
+                });
                 expected += size;
             }
             Op::AddVersion(i, size) if !files.is_empty() => {
@@ -152,7 +157,9 @@ async fn run_case(case: usize, ops: &[Op], next_file_id: &mut i64) -> laravel::R
                 let (file_id, delta, text) = (f.id, size - f.size, size.to_string());
                 db::transaction(async |_tx| {
                     QuotaService::adjust(user_id, delta).await?;
-                    db::query!("UPDATE files SET size = {text} WHERE id = {file_id}").update().await?;
+                    db::query!("UPDATE files SET size = {text} WHERE id = {file_id}")
+                        .update()
+                        .await?;
                     Ok(())
                 })
                 .await?;
@@ -162,7 +169,9 @@ async fn run_case(case: usize, ops: &[Op], next_file_id: &mut i64) -> laravel::R
             Op::SoftDelete(i) if !files.is_empty() => {
                 // Trashed files still count until permanently deleted (Req 8.6).
                 let file_id = files[i % files.len()].id;
-                db::query!("UPDATE files SET deleted_at = {TS} WHERE id = {file_id}").update().await?;
+                db::query!("UPDATE files SET deleted_at = {TS} WHERE id = {file_id}")
+                    .update()
+                    .await?;
             }
             Op::Purge(i) if !files.is_empty() => {
                 let f = files.remove(i % files.len());
@@ -170,7 +179,9 @@ async fn run_case(case: usize, ops: &[Op], next_file_id: &mut i64) -> laravel::R
                 let file_id = f.id;
                 db::transaction(async |_tx| {
                     QuotaService::release_file(&file).await?;
-                    db::query!("DELETE FROM file_versions WHERE file_id = {file_id}").update().await?;
+                    db::query!("DELETE FROM file_versions WHERE file_id = {file_id}")
+                        .update()
+                        .await?;
                     db::query!("DELETE FROM files WHERE id = {file_id}").update().await?;
                     Ok(())
                 })
@@ -180,15 +191,26 @@ async fn run_case(case: usize, ops: &[Op], next_file_id: &mut i64) -> laravel::R
             _ => {}
         }
         let used = QuotaService::usage(user_id).await?.used_bytes;
-        assert_eq!(used, expected, "case {case} step {step} ({op:?}): used_bytes != sum of sizes");
+        assert_eq!(
+            used, expected,
+            "case {case} step {step} ({op:?}): used_bytes != sum of sizes"
+        );
     }
 
     let sum: i64 = files.iter().map(Tracked::total).sum();
     assert_eq!(sum, expected, "case {case}: test bookkeeping");
-    assert_eq!(QuotaService::compute_used(user_id).await?, expected, "case {case}: compute_used");
+    assert_eq!(
+        QuotaService::compute_used(user_id).await?,
+        expected,
+        "case {case}: compute_used"
+    );
     let recalculated = QuotaService::recalculate(Some(user_id)).await?;
     assert_eq!(recalculated, vec![(user_id, expected)], "case {case}: recalculate");
-    assert_eq!(QuotaService::usage(user_id).await?.used_bytes, expected, "case {case}: after recalculate");
+    assert_eq!(
+        QuotaService::usage(user_id).await?.used_bytes,
+        expected,
+        "case {case}: after recalculate"
+    );
     Ok(())
 }
 

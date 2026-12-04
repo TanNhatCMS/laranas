@@ -29,6 +29,8 @@ export interface Folder {
     name: string;
     updated_at: string;
     deleted_at?: string | null;
+    /** Days left before the trash purge (trash listing only). */
+    days_remaining?: number;
     parent?: Folder | null;
     permission: Permissions | string;
     permissions?: Permissions;
@@ -54,6 +56,8 @@ export interface FileItem {
     updated_at: string;
     upload_by: string;
     deleted_at?: string | null;
+    /** Days left before the trash purge (trash listing only). */
+    days_remaining?: number;
     _display?: boolean;
 }
 

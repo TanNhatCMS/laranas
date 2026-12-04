@@ -32,11 +32,7 @@ function compareName(a: SortableItem, b: SortableItem): number {
     return byName !== 0 ? byName : a.id - b.id;
 }
 
-function compareByColumn(
-    a: SortableItem,
-    b: SortableItem,
-    column: SortColumn,
-): number {
+function compareByColumn(a: SortableItem, b: SortableItem, column: SortColumn): number {
     switch (column) {
         case 'size': {
             const diff = (a.size ?? 0) - (b.size ?? 0);
@@ -45,8 +41,7 @@ function compareByColumn(
         case 'modified': {
             const ta = Date.parse(a.updated_at);
             const tb = Date.parse(b.updated_at);
-            const diff =
-                (Number.isNaN(ta) ? 0 : ta) - (Number.isNaN(tb) ? 0 : tb);
+            const diff = (Number.isNaN(ta) ? 0 : ta) - (Number.isNaN(tb) ? 0 : tb);
             return diff !== 0 ? diff : compareName(a, b);
         }
         default:

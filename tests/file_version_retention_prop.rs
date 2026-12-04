@@ -120,10 +120,18 @@ async fn check_case(c: &Case) -> Result<(), String> {
     let live_path = format!("files/{unique}.bin");
 
     let initial = content(c.seeds[0], 0);
-    storage::put(&live_path, Bytes::from(initial.clone())).await.map_err(e)?;
-    let file_id = insert_file(&format!("file-{unique}"), &live_path, initial.len() as i64, folder, user_id)
+    storage::put(&live_path, Bytes::from(initial.clone()))
         .await
         .map_err(e)?;
+    let file_id = insert_file(
+        &format!("file-{unique}"),
+        &live_path,
+        initial.len() as i64,
+        folder,
+        user_id,
+    )
+    .await
+    .map_err(e)?;
 
     let total = c.limit + c.extra;
     for n in 1..=total {
@@ -144,7 +152,11 @@ async fn check_case(c: &Case) -> Result<(), String> {
             .collect();
         let expected: Vec<i64> = (oldest_kept..=n as i64).rev().collect();
         if remaining.len() > c.limit {
-            return Err(format!("after #{n}: {} versions exceed limit {}", remaining.len(), c.limit));
+            return Err(format!(
+                "after #{n}: {} versions exceed limit {}",
+                remaining.len(),
+                c.limit
+            ));
         }
         if remaining != expected {
             return Err(format!("after #{n}: remaining {remaining:?}, expected {expected:?}"));

@@ -38,7 +38,10 @@ struct Case {
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    (prop::collection::vec(prop::collection::vec(any::<u8>(), 0..256), 2..=7), any::<usize>())
+    (
+        prop::collection::vec(prop::collection::vec(any::<u8>(), 0..256), 2..=7),
+        any::<usize>(),
+    )
         .prop_map(|(contents, pick)| Case { contents, pick })
 }
 

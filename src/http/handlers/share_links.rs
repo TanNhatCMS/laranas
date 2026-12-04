@@ -9,9 +9,12 @@ use laravel::stream::TryStreamExt;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
+use crate::http::handlers::files;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, ShareLink, User};
+use crate::services::activity_log::{ACTION_DOWNLOADED, ACTION_SHARE_REVOKED, ACTION_SHARED, ActivityLogService};
 use crate::services::share_links::{CreateError, ResolvedShareLink, ShareLinkService, ShareableKind};
+use crate::services::thumbnails::ThumbnailService;
 use crate::services::{messages, permissions::FolderPermissions};
 
 /// Thong diep chung cho moi token khong dung duoc (khong ton tai, het han,
@@ -22,7 +25,7 @@ fn invalid_link() -> Response {
 
 /// `expires_at` nhan so giay epoch hoac chuoi RFC 3339 co offset; `null` /
 /// vang mat = khong het han. Sai dinh dang -> `Err(())`.
-fn parse_expiry(body: &Value) -> Result<Option<Timestamp>, ()> {
+pub(crate) fn parse_expiry(body: &Value) -> Result<Option<Timestamp>, ()> {
     match body.get("expires_at") {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Number(n)) => {
@@ -65,6 +68,12 @@ pub async fn create(Authenticated(user): Authenticated<User>, request: Request) 
 
     match ShareLinkService::create(user.id, kind, shareable_id, role, expires_at, block_download).await {
         Ok(created) => {
+            let props = json!({
+                "share_link_id": created.link.id,
+                "role": created.link.role,
+                "block_download": created.link.block_download,
+            });
+            ActivityLogService::record(Some(user.id), ACTION_SHARED, kind, shareable_id, Some(props)).await;
             let mut data = link_json(&created.link, Some(&user.name));
             data["token"] = json!(created.token);
             Ok(respond::ok_msg("Đã tạo liên kết chia sẻ.", data))
@@ -112,6 +121,14 @@ pub async fn revoke(Authenticated(user): Authenticated<User>, request: Request) 
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     ShareLinkService::revoke(id).await?;
+    ActivityLogService::record(
+        Some(user.id),
+        ACTION_SHARE_REVOKED,
+        kind,
+        link.shareable_id,
+        Some(json!({ "share_link_id": id })),
+    )
+    .await;
     Ok(respond::ok_msg("Đã thu hồi liên kết chia sẻ.", json!({ "id": id })))
 }
 
@@ -217,6 +234,38 @@ pub async fn access(request: Request) -> respond::ApiResult {
     }
 }
 
+/// POST /api/v1/share/thumbnail — cong khai, `{token, file_id?}`. Cung dieu
+/// kien truy cap voi `content` che do preview (link con hieu luc, file nam
+/// trong pham vi link, quyen `read`); `block_download` van cho xem thumbnail.
+pub async fn thumbnail(request: Request) -> laravel::Result<Response> {
+    let body = validate::body(&request).await;
+    let Some(token) = validate::as_str(&body, "token") else {
+        return Ok(invalid_link());
+    };
+    let Some(resolved) = ShareLinkService::resolve(token).await? else {
+        return Ok(invalid_link());
+    };
+    let file_id = match resolved.kind {
+        ShareableKind::File => resolved.link.shareable_id,
+        ShareableKind::Folder => match validate::as_i64(&body, "file_id") {
+            Some(id) => id,
+            None => return Ok(respond::bad_request(messages::required("file_id"))),
+        },
+    };
+    let Some(file) = File::find_alive(file_id).await? else {
+        return Ok(invalid_link());
+    };
+    if resolved.kind == ShareableKind::Folder && !folder_in_subtree(resolved.link.shareable_id, file.folder_id).await? {
+        return Ok(invalid_link());
+    }
+    if !resolved.access.read {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    Ok(files::thumbnail_response(
+        ThumbnailService::load_or_placeholder(&file).await,
+    ))
+}
+
 /// POST /api/v1/share/content — cong khai, `{token, file_id?, mode}` voi
 /// `mode` = `preview` (mac dinh) | `download`. Download bi 403 khi link co
 /// `block_download`; preview van cho phep (Req 6.4).
@@ -252,6 +301,16 @@ pub async fn content(request: Request) -> laravel::Result<Response> {
     }
     if download && !resolved.access.download {
         return Ok(respond::forbidden("Liên kết này không cho phép tải xuống."));
+    }
+    if download {
+        ActivityLogService::record(
+            None,
+            ACTION_DOWNLOADED,
+            ShareableKind::File,
+            file.id,
+            Some(json!({ "via": "share_link", "share_link_id": resolved.link.id })),
+        )
+        .await;
     }
 
     let Some(path) = file.path.clone() else {

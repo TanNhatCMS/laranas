@@ -9,6 +9,7 @@ use crate::config::JwtConfig;
 use crate::http::handlers::common::required_id;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, User};
+use crate::services::search::{ContentIndex, SearchFilters};
 use crate::services::{accents, drive_views, jwt, messages};
 
 /// POST /api/v1/auth/register — chi admin. Tra 201 envelope
@@ -567,6 +568,12 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
     if target.has_role("admin").await? {
         return Ok(respond::bad_request(messages::cannot_delete("Admin")));
     }
+    // Req 14.2: file trong shared drive khong bi cascade xoa theo user.
+    match crate::services::shared_drives::SharedDriveService::detach_user(target.id).await {
+        Ok(()) => {}
+        Err(crate::services::shared_drives::DriveError::Db(err)) => return Err(err),
+        Err(_) => return Ok(respond::bad_request(messages::cannot_delete("Người dùng"))),
+    }
     let value = serialize::user_json(&target);
     target.delete().await?;
     Ok(respond::ok_msg(
@@ -578,17 +585,43 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
 /// POST /api/v1/file/search — tim file + folder theo ten. Admin tim toan cuc;
 /// non-admin chi trong folder co quyen `read` (kem so sanh khong dau cho
 /// ten folder). `is_trashed` -> chi tim trong trash.
+///
+/// Tham so tuy chon (Req 13.1-13.3), tat ca ket hop bang AND:
+/// - `type`: chuoi hoac mang trong `document|image|video|audio|file|link|folder`.
+/// - `date_from`, `date_to`: `YYYY-MM-DD` hoac RFC 3339, loc theo `updated_at`.
+/// - `owner_id` (so) hoac `owner` (username): chu file (folder khong co chu).
+/// - `content` (bool): them file txt/pdf/docx co noi dung khop `name` khi
+///   `SEARCH_CONTENT_INDEX=true`.\n///\n/// Shape response khong doi: `{ files, folders }`.
 pub async fn search_file(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let name = validate::as_str(&body, "name").unwrap_or("");
     let is_trashed = validate::as_bool(&body, "is_trashed").unwrap_or(false);
+    let with_content = validate::as_bool(&body, "content").unwrap_or(false);
     let is_admin = user.has_role("admin").await?;
 
-    let mut files_json: Vec<Value> = Vec::new();
-    let mut folders_json: Vec<Value> = Vec::new();
+    let mut filters = match SearchFilters::from_body(&body) {
+        Ok(filters) => filters,
+        Err(err) => return Ok(respond::bad_request(messages::invalid_type(err.0, "giá trị hợp lệ"))),
+    };
+    if filters.owner_id.is_none()
+        && let Some(username) = validate::as_str(&body, "owner").filter(|s| !s.trim().is_empty())
+    {
+        // Username khong ton tai -> khong co ket qua (id khong the khop).
+        filters.owner_id = Some(
+            match User::query().filter(User::username.eq(username.trim())).first().await? {
+                Some(owner) => owner.id,
+                None => -1,
+            },
+        );
+    }
+
+    let mut files: Vec<File> = Vec::new();
+    let mut folders: Vec<Folder> = Vec::new();
+    let mut seen_file_ids: Vec<i64> = Vec::new();
+    let mut seen_folder_ids: Vec<i64> = Vec::new();
 
     if is_admin {
-        let files = if is_trashed {
+        let found = if is_trashed {
             File::query()
                 .filter(File::deleted_at.is_not_null() & (File::name.contains(name) | File::path.contains(name)))
                 .order_by(File::id)
@@ -601,12 +634,11 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
                 .get()
                 .await?
         };
-        for file in &files {
-            let perms = file.file_permissions(&user).await?;
-            let upload_by = file.upload_by_name().await?;
-            files_json.push(serialize::file_json(file, &perms, &upload_by));
+        for file in found {
+            seen_file_ids.push(file.id);
+            files.push(file);
         }
-        let folders = if is_trashed {
+        let found = if is_trashed {
             Folder::query()
                 .filter(Folder::deleted_at.is_not_null() & Folder::name.contains(name))
                 .order_by(Folder::id)
@@ -619,14 +651,9 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
                 .get()
                 .await?
         };
-        for folder in &folders {
-            let perms = folder.folder_permission(&user).await?;
-            folders_json.push(serialize::folder_json(folder, &perms));
-        }
+        folders.extend(found);
     } else {
         let roles = user.role_names().await?;
-        let mut seen_file_ids: Vec<i64> = Vec::new();
-        let mut seen_folder_ids: Vec<i64> = Vec::new();
         let wanted = accents::search_key(name);
         for role in &roles {
             let parts: Vec<&str> = role.split('.').collect();
@@ -642,17 +669,11 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
                 Folder::find_alive(folder_id).await?
             };
             let Some(folder) = folder else { continue };
-            if is_trashed && !folder.is_trashed() {
-                // Van tim file trashed trong folder chua xoa (goc: chi
-                // check folder ton tai, khong check folder co trashed khong).
-            }
             if !folder.permission.contains("read") && !is_admin {
                 // Goc check chuoi CSV `permission` cua folder co chua 'read'.
-                // (Quyen thuc te tinh qua spatie; giu them dieu kien nay
-                // dung nhu goc.)
                 continue;
             }
-            let files = if is_trashed {
+            let found = if is_trashed {
                 File::query()
                     .filter(
                         File::deleted_at.is_not_null()
@@ -673,12 +694,10 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
                     .get()
                     .await?
             };
-            for file in &files {
+            for file in found {
                 if !seen_file_ids.contains(&file.id) {
                     seen_file_ids.push(file.id);
-                    let perms = file.file_permissions(&user).await?;
-                    let upload_by = file.upload_by_name().await?;
-                    files_json.push(serialize::file_json(file, &perms, &upload_by));
+                    files.push(file);
                 }
             }
             if accents::search_key(&folder.name).contains(&wanted)
@@ -686,10 +705,50 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
                 && (!is_trashed || folder.is_trashed())
             {
                 seen_folder_ids.push(folder.id);
-                let perms = folder.folder_permission(&user).await?;
-                folders_json.push(serialize::folder_json(&folder, &perms));
+                folders.push(folder);
             }
         }
+    }
+
+    // Khop noi dung (Req 13.3): file co chi muc noi dung chua `name`, trong
+    // pham vi user doc duoc. Chi chay khi chi muc bat va client yeu cau.
+    if with_content && !name.trim().is_empty() {
+        let mut ids = ContentIndex::matching_file_ids(name).await?;
+        ids.sort_unstable();
+        for id in ids {
+            if seen_file_ids.contains(&id) {
+                continue;
+            }
+            let Some(file) = File::find_with_trashed(id).await? else {
+                continue;
+            };
+            if file.is_trashed() != is_trashed {
+                continue;
+            }
+            if !is_admin && !file.file_permissions(&user).await?.read {
+                continue;
+            }
+            seen_file_ids.push(id);
+            files.push(file);
+        }
+        files.sort_by_key(|f| f.id);
+    }
+
+    if !filters.is_empty() {
+        files.retain(|f| filters.matches_file(f));
+        folders.retain(|f| filters.matches_folder(f));
+    }
+
+    let mut files_json: Vec<Value> = Vec::new();
+    for file in &files {
+        let perms = file.file_permissions(&user).await?;
+        let upload_by = file.upload_by_name().await?;
+        files_json.push(serialize::file_json(file, &perms, &upload_by));
+    }
+    let mut folders_json: Vec<Value> = Vec::new();
+    for folder in &folders {
+        let perms = folder.folder_permission(&user).await?;
+        folders_json.push(serialize::folder_json(folder, &perms));
     }
 
     Ok(respond::ok(json!({

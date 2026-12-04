@@ -1,63 +1,96 @@
 # LaraNAS → thay thế Google Drive: phân tích khoảng trống tính năng
 
-Ngày: 2026-12-03. Nguồn: đọc trực tiếp code LaraNAS tại `~/workspace/projects/laranas`
-(routes `src/routes/api.rs`, handlers, models, migrations, FE `resources/js`) + đối chiếu
-tính năng Google Drive 2026 qua trang Workspace và các bài đánh giá (workspace.google.com,
-thegeeksclub, toolpilot, saascrmreview). Mọi khẳng định về LaraNAS đều kiểm chứng từ code;
-mọi khẳng định về Drive đều có nguồn 2026.
+Ngày: 2026-12-03 (cập nhật sau khi triển khai spec laranas-drive-parity). Nguồn: đọc trực tiếp
+code LaraNAS tại `~/workspace/projects/laranas` (routes `src/routes/api.rs`, handlers, models,
+migrations, FE `resources/js`) + đối chiếu tính năng Google Drive 2026 qua trang Workspace và các
+bài đánh giá (workspace.google.com, thegeeksclub, toolpilot, saascrmreview). Mọi khẳng định về
+LaraNAS đều kiểm chứng từ code; mọi khẳng định về Drive đều có nguồn 2026.
+
+Verdict từng package Spatie Rust lấy từ `docs/laranas-compatibility-report.md`
+(Compatibility_Report); version lấy từ `docs/spatie-rust/README.md`.
 
 ## 1. LaraNAS hiện có gì (đã kiểm chứng)
 
+Phần nền có từ trước:
+
 - Auth: login/logout/refresh JWT 2-token (access 1 ngày, refresh 14 ngày), register, profile.
 - File/folder: tạo, sửa, xóa mềm, khôi phục, xóa vĩnh viễn, shortcut file/folder, URL xem/tải
-  có ký (`/view/{base64}`), upload tối đa 100 MiB (mặc định, chỉnh bằng `UPLOAD_MAX_SIZE_MB`).
-- Tìm kiếm: chỉ theo tên/đường dẫn (substring, không phân biệt dấu); không tìm nội dung file,
-  không OCR, không lọc theo loại/chủ sở hữu/ngày.
-- Phân quyền: role/permission kiểu Spatie, gán user vào folder (admin: add/remove/list-user),
-  quyền trả kèm từng item; chưa có share link, chưa có hạn dùng, chưa có chặn tải/xem.
+  có ký (`/view/{base64}`).
+- Phân quyền: role/permission kiểu Spatie tự viết (`src/services/permissions.rs`), gán user vào
+  folder (admin: add/remove/list-user), quyền trả kèm từng item.
 - Admin: list/edit/delete user, list folder của user, chặn bằng `require_admin`.
-- FE: Home, TrashList, UserManager, Login, Register; TopMenu, MobileNav, MainList, Spinner.
-- Không có: versions, quota/dung lượng, starred/recent/shared-with-me, thumbnail/preview,
-  comments, activity log, client đồng bộ, app mobile, sửa tài liệu online, AI.
+
+Đã triển khai trong spec laranas-drive-parity (route dưới `/api/v1`, xem `src/routes/api.rs`):
+
+- **Share link** (`/share-links/create|list|revoke`, truy cập không cần tài khoản qua
+  `/share/access`, `/share/content`, `/share/thumbnail`): token, vai trò, hạn dùng, chặn tải.
+- **Versions** (`/file/versions`, `/file/versions/restore`): giữ nhiều bản, khôi phục bản cũ.
+- **Quota** (`/storage/usage`, admin `/quota/set`, `/quota/recalculate`): dung lượng đã dùng,
+  đồng hồ dung lượng, chặn upload khi đầy.
+- **Starred / Recent / Shared with me** (`/stars/set`, `/starred`, `/recent`, `/shared-with-me`)
+  và **trash purge** (xóa vĩnh viễn tự động theo hạn giữ thùng rác).
+- **Thumbnail do code LaraNAS tạo** (`/file/thumbnail`, job trong hàng đợi) — xem mục quyết định
+  thumbnail bên dưới.
+- **Chunked/resumable upload** (`/upload/init|part|complete|status`) và **upload thư mục** bằng
+  `relative_path` (server tạo thư mục con thiếu, `src/services/upload_paths.rs`).
+- **Comments** (`/comments`, `/comments/create`) và **activity log** (`/activity`, admin
+  `/audit-log`).
+- **Tìm kiếm có bộ lọc** (`/file/search`, `/folders/file-search`).
+- **Dashboard admin** (`/admin/dashboard`).
+- **Shared drives** (`/admin/shared-drives/*`: tạo, thành viên, đổi vai trò, quota).
+- **File request** (`/file-requests/create`, `/file-requests/upload` không cần đăng nhập).
+- **Browser_Shell UI mới** ở FE (`resources/js`, thư viện `lib/browser`, `UploadMenu`...) thay
+  cho giao diện cũ, gồm trang Starred/Recent/Shared with me, upload thư mục, quản lý share.
+
+Vẫn chưa có: tìm nội dung file/OCR, client đồng bộ desktop, app mobile, sửa tài liệu online,
+AI, eSignature.
 
 ## 2. Ma trận đối chiếu
 
-| Nhóm | Google Drive | LaraNAS hiện tại | Khoảng trống | Spatie Rust áp dụng được | Ưu tiên |
+Cột "Trạng thái LaraNAS" phản ánh code hiện tại. Cột Spatie ghi verdict của Compatibility_Report:
+`blocked` = package đòi `laravel-rust =0.1.0` trong khi `Cargo.lock` khóa 0.1.5, không thêm được
+vào `Cargo.toml`; `compatible` = không phụ thuộc `laravel-rust`; `keep` / `build in LaraNAS` =
+khuyến nghị giữ/tự viết. Hiện không crate Spatie Rust nào được thêm vào `Cargo.toml`.
+
+| Nhóm | Google Drive | Trạng thái LaraNAS | Còn thiếu | Spatie Rust (verdict Compatibility_Report) | Ưu tiên |
 |---|---|---|---|---|---|
-| Lưu trữ & quota | 15 GB miễn phí (tài khoản mới 5 GB tới khi xác minh SĐT), tới 5 TB/user trả phí; đồng hồ dung lượng | Không có quota, không có đồng hồ dung lượng, không có giới hạn theo user | Bảng quota + tính dung lượng đã dùng + chặn upload khi đầy | `health` — `UsedDiskSpaceCheck` gắn với đồng hồ dung lượng (gián tiếp); quota/chặn upload vẫn tự viết | P0 |
-| Upload | Kéo thả, upload cả thư mục, nối lại khi đứt, file tới 5 TB | Upload đơn, tối đa 100 MiB | Upload thư mục, chunked/resumable upload, tăng giới hạn | `temporary-directory` — thư mục tạm cho các part upload chunked (hạ tầng, gián tiếp) | P0 |
-| Chia sẻ link | Link cho người cụ thể / cả tổ chức / anyone with link; hạn dùng; chặn tải/in/copy | Không có share link | Bảng `share_links` (token, scope, role, expires_at, chặn download) + endpoint tạo/thu hồi + trang quản lý link | `url-signer` — trùng cơ chế ký URL đã có; chỉ dùng nếu chuẩn hóa lại cách ký | P0 |
-| Quyền trên file | Viewer / Commenter / Editor từng file/folder; kế thừa từ folder cha | Gán user vào folder (admin/editor/viewer kiểu Spatie); chưa có quyền riêng từng file | Mở rộng `check_folder_permission` xuống file + vai trò commenter + hết hạn quyền | `permission` — thay lớp tự viết, không thêm tính năng; mới test trên SQLite | P0 |
-| Shared drives | Ổ nhóm thuộc về team (tới 600 thành viên, 500k item), file không mất khi người rời đi | Chưa có; shortcut chỉ trỏ tới file/folder cá nhân | Loại folder `shared_drive` sở hữu bởi team + quyền quản trị riêng | — | P1 |
-| Versions | Lưu mọi phiên bản, đặt tên version, khôi phục bất kỳ bản nào | Không có bảng versions; upload đè là mất bản cũ | Bảng `file_versions` (file_id, version, size, hash, created_by) + giữ N bản + khôi phục | — | P0 |
-| Thùng rác | Tự xóa sau 30 ngày | Xóa mềm + khôi phục + xóa vĩnh viễn bằng tay; không tự xóa | Job dọn rác 30 ngày + hiển thị ngày còn lại | — | P0 |
-| Chế độ xem | My Drive, Shared with me, Recent, Starred, Trash, tìm kiếm | Chỉ Home + TrashList + UserManager | Trang Starred, Recent, Shared with me (bảng `file_stars`, truy vấn theo `updated_at`/quyền) | — | P0 |
-| Preview | Xem ảnh/video/PDF/Office ngay trong trình duyệt, thumbnail | Chỉ URL có ký mở file gốc; không thumbnail, không preview | Thumbnail (ảnh/video/PDF) + panel preview dùng `@harryy/react-file-browser` | `medialibrary` — conversions sinh thumbnail (trực tiếp) + `image-optimizer` — tối ưu ảnh (gián tiếp) | P0 |
-| Tìm kiếm | Full-text trong nội dung, OCR ảnh/PDF, lọc loại/chủ/ngày; Gemini tìm + tóm tắt | Chỉ tên/đường dẫn | Lọc theo loại/ngày/chủ + tìm nội dung (text extraction cho txt/pdf/docx, FTS Postgres) + OCR sau; AI để P2 | `query-builder` — lọc theo loại/ngày/chủ (gián tiếp); không làm full-text/OCR | P1 |
-| Bình luận & hoạt động | Comment, gợi ý, @mention, activity dashboard, thông báo | Không có comment, không có activity log | Bảng `comments` + `activity_log` (upload/sửa/share/xóa) + feed Hoạt động | `activitylog` — ghi `activity_log` + observer tự động (trực tiếp, khớp nhất) | P1 |
-| Đồng bộ & offline | Drive for desktop (stream/mirror, tới 4 tài khoản), app mobile, scan tài liệu thành PDF tìm được | Không có client; chỉ web | App desktop sync (Tauri/Electron, dùng API + delta sync) + PWA offline cơ bản; app mobile để sau | — | P2 |
-| Sửa tài liệu | Docs/Sheets/Slides sửa chung thời gian thực | Không có | KHÔNG tự build — tích hợp OnlyOffice hoặc Collabora qua WOPI | — | P2 |
-| Admin | Admin Console, Vault, DLP, phát hiện ransomware, mã hóa phía client | UserManager + gán user vào folder | Dashboard admin (dung lượng, user, file), audit log xem được, chính sách chia sẻ | `health` — dashboard dung lượng (trực tiếp) + `activitylog` — audit log xem được + `suspicious-login` — phát hiện đăng nhập lạ (gián tiếp) | P1 |
-| AI | Gemini trong Drive: tìm, tóm tắt, phân tích file | Không có | Để sau khi xong P0/P1; dùng VLM/model local đã có trên flex làm bước đầu | — | P2 |
-| Khác | File request (nhờ người khác upload vào folder), eSignature, labels | Không có | File request là P1 rẻ (link upload không cần đăng nhập + giới hạn folder); eSignature bỏ | — | P1/P2 |
+| Lưu trữ & quota | 15 GB miễn phí, tới 5 TB/user trả phí; đồng hồ dung lượng | **Đã có**: quota theo user, `/storage/usage`, chặn upload khi đầy, admin set/tính lại | Mặc định/chính sách quota theo gói nếu cần | `health` 0.1.2 — `blocked` (version); `UsedDiskSpaceCheck` chỉ liên quan gián tiếp, quota tự viết | P0 ✔ |
+| Upload | Kéo thả, thư mục, nối lại khi đứt, file tới 5 TB | **Đã có**: chunked/resumable upload, upload thư mục (`relative_path`) | — | `temporary-directory` (version chưa nêu) — `compatible`, chỉ là hạ tầng thư mục tạm, chưa gắn | P0 ✔ |
+| Chia sẻ link | Link người cụ thể / tổ chức / anyone with link; hạn dùng; chặn tải | **Đã có**: bảng `share_links`, tạo/liệt kê/thu hồi, truy cập không cần tài khoản, hạn dùng, chặn tải | — | `url-signer` (version chưa nêu) — `compatible` nhưng không cần cho `/view/{base64}`; chưa dùng | P0 ✔ |
+| Quyền trên file | Viewer / Commenter / Editor từng file/folder; kế thừa | **Đã có** quyền theo folder và quyền qua share link; phân quyền vẫn trên `Permission_Service` | Quyền riêng từng file đầy đủ như Drive | `permission` 0.1.1 — **keep the Permission_Service** (cũng `blocked`: `=0.1.0`; Postgres chưa test runtime, thiếu `team_id`, morph alias khác) | P0 ✔ (một phần) |
+| Shared drives | Ổ nhóm thuộc team, file không mất khi người rời đi | **Đã có**: shared drive sở hữu bởi team, thành viên/vai trò/quota (admin) | — | — | P1 ✔ |
+| Versions | Lưu mọi phiên bản, khôi phục | **Đã có**: bảng `file_versions`, list + khôi phục | — | — | P0 ✔ |
+| Thùng rác | Tự xóa sau 30 ngày | **Đã có**: xóa mềm, khôi phục, xóa vĩnh viễn tay + tự động purge | — | — | P0 ✔ |
+| Chế độ xem | My Drive, Shared with me, Recent, Starred, Trash | **Đã có**: Starred, Recent, Shared with me, Trash trong Browser_Shell | — | — | P0 ✔ |
+| Preview | Xem ảnh/video/PDF/Office trong trình duyệt, thumbnail | **Đã có thumbnail** do code LaraNAS tạo (job queue + storage), preview trong Browser_Shell | Preview Office | `medialibrary` 0.1.2 — **build in LaraNAS** (cũng `blocked`); `image-optimizer` 1.0.3 — `compatible`, chỉ tối ưu ảnh, cần encoder ngoài, chưa gắn | P0 ✔ |
+| Tìm kiếm | Full-text nội dung, OCR, lọc loại/chủ/ngày; Gemini | **Đã có** lọc theo loại/ngày/chủ trên tên/đường dẫn | Tìm nội dung (text extraction/FTS), OCR; AI P2 | `query-builder` 0.1.0 — `blocked` (version); lọc tự viết | P1 ✔ (một phần) |
+| Bình luận & hoạt động | Comment, @mention, activity dashboard, thông báo | **Đã có**: bảng `comments`, `activity_log`, feed hoạt động, audit log admin | @mention/thông báo nếu cần | `activitylog` 0.1.1 — `blocked` (version; Postgres chưa test runtime); `activity_log` tự viết | P1 ✔ |
+| Đồng bộ & offline | Drive for desktop, app mobile, scan | Không có client; chỉ web | App desktop sync (Tauri/Electron), PWA offline, mobile | — | P2 |
+| Sửa tài liệu | Docs/Sheets/Slides sửa chung | Không có | KHÔNG tự build — tích hợp OnlyOffice/Collabora qua WOPI | — | P2 |
+| Admin | Admin Console, Vault, DLP, ransomware, mã hóa client | **Đã có**: dashboard admin (dung lượng, user, file), audit log xem được, quota, shared drives | Chính sách chia sẻ, DLP | `health` 0.1.2 và `suspicious-login` 0.1.1 — cùng `blocked` (version); `activitylog` — `blocked` | P1 ✔ |
+| AI | Gemini trong Drive | Không có | Để sau; dùng VLM/model local | — | P2 |
+| Khác | File request, eSignature, labels | **Đã có file request** (link upload không cần đăng nhập, giới hạn folder); eSignature bỏ | — | — | P1 ✔ / P2 |
 
-## 3. Lộ trình đề xuất
+Package không map tới mục nào: `responsecache` 0.1.1, `package-tools` 0.1.2,
+`missing-page-redirector` 0.1.1 — đều `blocked` (version).
 
-### Giai đoạn 1 — parity lõi (để dùng thay Drive cá nhân được)
-1. Share link + quyền file (viewer/editor, hạn dùng, chặn download) — bảng `share_links`. (`url-signer` trùng cơ chế ký đã có, chỉ dùng nếu chuẩn hóa lại.)
-2. File versions (giữ 10–30 bản, khôi phục).
-3. Quota + đồng hồ dung lượng (mặc định 15 GB/user như Drive, chỉnh được). (`health` check dung lượng đĩa gắn với đồng hồ dung lượng.)
-4. Starred / Recent / Shared with me + trash tự xóa 30 ngày.
-5. Thumbnail + preview (dùng `@harryy/react-file-browser` đã đánh giá 03/12, hoặc panel preview riêng). (`medialibrary` conversions sinh thumbnail + `image-optimizer` tối ưu ảnh.)
-6. Upload thư mục + chunked/resumable upload (nâng trần 100 MiB lên theo quota). (`temporary-directory` làm thư mục tạm cho các part upload.)
+## 3. Lộ trình và trạng thái
 
-### Giai đoạn 2 — làm việc nhóm
-7. Shared drives (ổ nhóm).
-8. Comments + @mention + activity feed + thông báo. (`activitylog` ghi bảng `activity_log`.)
-9. Tìm kiếm nâng cao (lọc loại/ngày/chủ + full-text nội dung). (`query-builder` cho phần lọc theo loại/ngày/chủ.)
-10. File request + dashboard admin (audit log xem được). (`health` check dung lượng + `activitylog` audit log.)
+### Giai đoạn 1 — parity lõi (đã xong)
+1. ✔ Share link + quyền (viewer/editor, hạn dùng, chặn download) — bảng `share_links`.
+2. ✔ File versions + khôi phục.
+3. ✔ Quota + đồng hồ dung lượng.
+4. ✔ Starred / Recent / Shared with me + trash purge tự động.
+5. ✔ Thumbnail (code LaraNAS) + preview trong Browser_Shell.
+6. ✔ Chunked/resumable upload + upload thư mục.
 
-### Giai đoạn 3 — hệ sinh thái
+### Giai đoạn 2 — làm việc nhóm (đã xong phần lõi)
+7. ✔ Shared drives (ổ nhóm).
+8. ✔ Comments + activity feed (`activity_log`). @mention/thông báo: chưa.
+9. ✔ Tìm kiếm có bộ lọc (loại/ngày/chủ). Full-text nội dung/OCR: chưa.
+10. ✔ File request + dashboard admin (audit log xem được).
+
+### Giai đoạn 3 — hệ sinh thái (chưa làm)
 11. App desktop đồng bộ (Tauri, delta sync qua API) + PWA offline.
 12. OnlyOffice/Collabora sửa tài liệu online.
 13. AI tìm/tóm tắt file (tận dụng VLM local đã có).
@@ -69,21 +102,20 @@ mọi khẳng định về Drive đều có nguồn 2026.
 - **eSignature, Vault, DLP enterprise:** ngoài phạm vi thay thế Drive cá nhân/nhóm nhỏ.
 - **Gemini AI:** để cuối cùng; AI local chỉ nên làm tìm/tóm tắt sau khi search lõi xong.
 
-## 5. Thay đổi kỹ thuật cụ thể (để giao dây chuyền 4 chặng)
+## 5. Thay đổi kỹ thuật (đã thực hiện)
 
 - Migration mới: `share_links`, `file_versions`, `file_stars`, `comments`, `activity_log`,
-  `user_quotas` (hoặc cột `quota_bytes`/`used_bytes` trên users + job tính lại).
-- Route mới dưới `/api/v1`: share tạo/thu hồi/list, versions list/khôi phục, star/unstar,
-  comments, activity, storage/usage, upload chunked (init/part/complete).
-- FE mới: pages `Starred`, `Recent`, `SharedWithMe`, `Activity`; components `ShareDialog`,
-  `PermissionDialog`, `VersionHistory`, `StorageMeter`, `PreviewPane`; mở rộng `MainList`.
-- Thứ tự làm: share + versions + quota trước (3 cái này chạm cùng tầng storage/permission),
-  rồi tới views + preview, cuối cùng mới comments/activity.
-- Áp dụng Spatie Rust (nghiên cứu, chưa gắn vào code — xem Phụ lục): `activity_log` →
-  `activitylog`; thumbnail → `medialibrary` conversions (+ `image-optimizer`); `storage/usage` →
-  `health` checks; lọc/sắp xếp danh sách → `query-builder`; thư mục tạm cho chunked upload →
-  `temporary-directory`. Các mục còn lại tự viết (quota, `share_links`, versions, comments,
-  permission giữ lớp tự viết).
+  quota (`quota_bytes`/`used_bytes`), upload sessions, shared drives, file requests; xem
+  `database/migrations`.
+- Route mới dưới `/api/v1`: share tạo/thu hồi/list, versions list/khôi phục, star, comments,
+  activity, storage/usage, upload chunked (init/part/complete/status), thumbnail, dashboard,
+  shared drives, file requests.
+- FE mới: Browser_Shell với các trang Starred, Recent, Shared with me và các thành phần chia
+  sẻ, lịch sử phiên bản, đồng hồ dung lượng, preview, `UploadMenu`.
+- Spatie Rust: **không crate nào được thêm vào `Cargo.toml`**. Chín package `blocked` do
+  `laravel-rust =0.1.0` so với 0.1.5 đã khóa; `activity_log`, quota, `share_links`, versions,
+  comments, lọc/sắp xếp và phân quyền do code LaraNAS tự viết. Ba package `compatible`
+  (`image-optimizer`, `url-signer`, `temporary-directory`) chưa được dùng.
 
 ## Quyết định thumbnail: do code LaraNAS tạo
 
@@ -91,91 +123,64 @@ Theo `docs/laranas-compatibility-report.md` (mục laravel-medialibrary-rust, kh
 `build in LaraNAS`), **thumbnail được tạo bởi code LaraNAS** (job trong hàng đợi `jobs` +
 `storage`), không dùng conversions của `laravel-medialibrary-rust`. Lý do chính: package đòi
 `laravel-rust =0.1.0` trong khi LaraNAS khóa 0.1.5, schema `media` không được docs mô tả, và
-package lưu thêm một bản file riêng. Các câu ở §2, §3 và §5 nói `medialibrary` conversions sinh
-thumbnail chỉ là kết quả đối chiếu ban đầu, nay được thay bằng quyết định này (Requirement 10.7,
-không áp dụng 10.6). `image-optimizer` vẫn chỉ là tùy chọn tối ưu ảnh, không sinh thumbnail.
+package lưu thêm một bản file riêng. Việc này đã được triển khai (Requirement 10.7, không áp
+dụng 10.6). `image-optimizer` vẫn chỉ là tùy chọn tối ưu ảnh, không sinh thumbnail.
 
 ## Phụ lục: các package Spatie Rust đối chiếu (nghiên cứu, chưa áp dụng)
 
 Đọc ngày 2026-12-03 từ 12 trang docs chính thức tại `spatie.be/docs/*-rust` + trang tổng quan
-`spatie.be/open-source/rust`. Cả 12 trang đều đọc được, không trang nào lỗi. Spatie tự ghi về
-loạt port này: "We used AI to make the first versions", "We've published 27 crates at version
-0.1.0. Some of the other ports are still only on GitHub. Try them in a side project first,
-expect changes, and check each package's docs before you start."
+`spatie.be/open-source/rust` (xem `docs/spatie-rust/README.md`: 12 fetched, 0 failed; TinyFish
+không dùng được nên lấy bằng PowerShell `Invoke-WebRequest`). Spatie tự ghi về loạt port này: "We
+used AI to make the first versions", "We've published 27 crates at version 0.1.0. Some of the
+other ports are still only on GitHub. Try them in a side project first, expect changes, and check
+each package's docs before you start."
 
-**Quyết định đang giữ (03/12, không đổi): đừng gắn package Spatie Rust nào vào LaraNAS lúc này.**
-Tất cả còn 0.1.x, mới soát API công khai, Spatie khuyên thử ở side project trước vì API còn đổi.
-Mục này chỉ ĐỐI CHIẾU package nào có thể lấp mục parity nào trong file này — đã áp dụng vào
-ma trận §2 (cột "Spatie Rust áp dụng được"), lộ trình §3 và thay đổi kỹ thuật §5. Không phải đề
-xuất cài đặt, không sửa code LaraNAS. Version dưới đây là version ghi trên chính trang docs của từng
-package ngày 03/12 (một số đã lên 0.1.1/0.1.2, không còn đồng loạt 0.1.0 như ghi nhận ban đầu);
-chỗ nào docs không ghi version thì ghi rõ "chưa xác minh".
+**Quyết định đang giữ: không gắn package Spatie Rust nào vào LaraNAS.** Compatibility_Report
+(`docs/laranas-compatibility-report.md`) xác nhận: chín package `blocked` vì đòi
+`laravel-rust =0.1.0` (health: 0.1.0, chưa rõ toán tử, cần kiểm manifest) còn `Cargo.lock` khóa
+0.1.5; ba package `compatible`. Tính năng parity ở §1–§5 đã được tự viết trong LaraNAS. Mục này
+chỉ ghi package nào có thể lấp mục parity nào và verdict của nó; không phải đề xuất cài đặt.
+Version dưới đây theo `docs/spatie-rust/README.md` (ngày lấy 2026-12-03); chỗ docs không ghi thì
+ghi "chưa xác minh".
 
-- **laravel-medialibrary-rust** — crate `spatie-laravel-medialibrary`, version chưa xác minh
-  (trang docs không ghi số version; truy vấn crates.io lúc đọc trả 404, README repo ghi
-  `cargo add spatie-laravel-medialibrary`). Gắn file vào model, tổ chức theo collection,
-  sinh conversions (vd crop thumbnail 160×100), `add_media` / `get_url`, conversions chạy qua
-  queue worker, có temporary uploads. **Map trực tiếp: §2 Preview (thumbnail)** — conversions
-  là cách sinh thumbnail; **gián tiếp: §2 Upload, §3 GĐ1 mục 5.** Lưu ý: chỉ là thư viện media,
-  không kèm panel preview; bản thân LaraNAS vẫn cần FE preview riêng.
-- **laravel-permission-rust** — crate `spatie-laravel-permission` **0.1.1** (docs yêu cầu
-  laravel-rust 0.1.0; ghi rõ **"Only SQLite is currently tested"**). Role/permission lưu DB,
-  gán + kiểm tra quyền, policies, console commands, bulk assignment. **Map: §1 Phân quyền,
-  §2 "Quyền trên file"** — nhưng LaraNAS đã tự viết lớp phân quyền kiểu Spatie rồi nên package
-  này không thêm tính năng mới, chỉ là phương án thay thế lớp tự viết. Rào cản: LaraNAS dùng
-  Postgres, package mới test trên SQLite.
-- **laravel-activitylog-rust** — crate `spatie-laravel-activitylog` **0.1.1**. Ghi activity vào
-  bảng `activity_log` bằng fluent builder async; observer tự động nghe create/update/delete và
-  lưu old/new values. **Map trực tiếp: §2 "Bình luận & hoạt động" (activity log), §2 Admin
-  (audit log xem được), §3 GĐ2 mục 8, §5 migration `activity_log`.** Đây là package khớp nhất
-  với một mục parity còn thiếu.
-- **laravel-responsecache-rust** — crate `spatie-laravel-responsecache` **0.1.1**. Cache toàn bộ
-  HTTP response qua middleware + named store, profiles chọn request/response, xóa cache theo
-  nhóm sau khi nội dung đổi. **Chưa liên quan trực tiếp tới mục parity nào** — chỉ là hiệu
-  năng chung (có thể dùng cho trang preview/share public sau này, không phải tính năng Drive).
-- **laravel-package-tools-rust** — crate `spatie-laravel-package-tools` **0.1.2**. Công cụ cho
-  tác giả package: `ServiceProvider`, migrations nhúng, commands, views, routes. **Chưa liên
-  quan tới tính năng Drive** — chỉ hữu ích nếu tự đóng gói code LaraNAS thành package riêng.
-- **laravel-query-builder-rust** — crate `spatie-laravel-query-builder` **0.1.0**. Filter/sort/
-  include kiểu JSON:API trên query (`filter[name]=...`, `sort=-score`, `AllowedFilter::partial`,
-  `allowed_sorts`). **Map gián tiếp: §2 "Tìm kiếm" (lọc theo loại/ngày/chủ)** — hỗ trợ xây API
-  lọc/sắp xếp cho danh sách file; không làm full-text nội dung hay OCR.
-- **laravel-suspicious-login-rust** — crate `spatie-laravel-suspicious-login` **0.1.1**
-  (features sqlite/mysql/postgres). Ghi login thành công/thất bại, chấm điểm, phát hiện đăng nhập
-  lạ theo thiết bị/IP (cookie thiết bị 365 ngày), mail cảnh báo qua queue. **Map gián tiếp:
-  §2 Admin (phát hiện bất thường)** — gần nhất với ý "phát hiện ransomware" ở cột Admin nhưng
-  chỉ là phát hiện đăng nhập lạ, không phải chống ransomware. Lưu ý: phải gọi helper trong mọi
-  login handler (framework 0.1.0 chưa có auth lifecycle hook); mặc định bật geolocation lookup
-  gửi IP ra ipinfo — cần cân nhắc privacy trước khi dùng.
+- **laravel-medialibrary-rust** — crate `spatie-laravel-medialibrary` **0.1.2**. Verdict:
+  **`build in LaraNAS`** (cũng `blocked`). Gắn file vào model, collection, conversions (vd crop
+  thumbnail), temporary uploads. Lý do không dùng: lưu bản file thứ hai, schema `media` không
+  được mô tả, không có soft delete gốc, cần Poppler/FFmpeg/ImageMagick và upload theo session
+  thay vì JWT. Thumbnail đã do code LaraNAS tạo. Map với §2 Preview.
+- **laravel-permission-rust** — crate `spatie-laravel-permission` **0.1.1**. Verdict: **keep the
+  Permission_Service** (cũng `blocked`). Docs ghi "Only SQLite is currently tested"; LaraNAS
+  dùng Postgres. Thiếu cột `team_id`, morph alias khác `App\Models\User`. Map với §2 "Quyền trên
+  file"; không thêm tính năng, chỉ là phương án thay lớp tự viết.
+- **laravel-activitylog-rust** — crate `spatie-laravel-activitylog` **0.1.1**. Verdict: `blocked`
+  (version), Postgres chưa test runtime. Map với §2 "Bình luận & hoạt động" và Admin; LaraNAS tự
+  viết bảng `activity_log` và feed.
+- **laravel-responsecache-rust** — crate `spatie-laravel-responsecache` **0.1.1**. Verdict:
+  `blocked`; không mục parity nào dùng.
+- **laravel-package-tools-rust** — crate `spatie-laravel-package-tools` **0.1.2**. Verdict:
+  `blocked`; không mục nào dùng (chỉ cho tác giả package).
+- **laravel-query-builder-rust** — crate `spatie-laravel-query-builder` **0.1.0**. Verdict:
+  `blocked`. Map với §2 "Tìm kiếm" (filter/sort); LaraNAS tự viết bộ lọc.
+- **laravel-suspicious-login-rust** — crate `spatie-laravel-suspicious-login` **0.1.1**. Verdict:
+  `blocked`. Map với §2 Admin (đăng nhập lạ); chưa dùng. Lưu ý privacy: mặc định gửi IP tới
+  ipinfo.
 - **laravel-missing-page-redirector-rust** — crate `spatie-laravel-missing-page-redirector`
-  **0.1.1**. Middleware `RedirectsMissingPages`, redirect 404 theo rule tĩnh/config/DB, chỉ
-  GET/HEAD. **Chưa liên quan trực tiếp tới mục parity nào** — hữu ích khi đổi URL (vd giữ link
-  cũ sau khi đổi prefix), không phải tính năng Drive.
-- **laravel-health-rust** — crate `spatie-laravel-health` **0.1.0** (theo bài Oh Dear 03/12;
-  docs chính không ghi version). Đăng ký các check sức khỏe (vd `UsedDiskSpaceCheck` ngưỡng
-  warning 70% / error 90%), thông báo qua mail/Slack/Teams, trang overview. **Map trực tiếp:
-  §2 Admin (dashboard admin: dung lượng, user, file), §3 GĐ2 mục 10** — check dung lượng đĩa
-  gắn thẳng với mục quota/dung lượng.
-- **image-optimizer-rust** — crate `spatie-image-optimizer`, version chưa xác minh (docs không
-  ghi). Tối ưu PNG/JPG/WEBP/AVIF/SVG/GIF bằng CLI tools của hệ thống (`OptimizerChainFactory`,
-  `optimize(path)` ghi đè file gốc). **Map gián tiếp: §2 Preview (thumbnail)** — chỉ tối ưu
-  ảnh đã có cho nhẹ, không sinh thumbnail (việc đó thuộc medialibrary conversions). Cần cài
-  CLI tools ngoài trước khi dùng.
-- **url-signer-rust** — crate `spatie-url-signer`, version chưa xác minh (docs không ghi số
-  version; README có badge crates.io nhưng không hiện số). Tạo URL có hạn dùng + chữ ký SHA-256
-  (`Sha256UrlSigner::sign(url, giây)`, `validate()`), tương thích với package PHP cùng tên.
-  **Map: §1 URL xem/tải có ký (`/view/{base64}`), §2 "Chia sẻ link"** — nhưng trùng chức năng
-  LaraNAS đã tự viết; chỉ liên quan nếu chuẩn hóa lại cơ chế ký URL hiện tại, không thêm tính
-  năng mới.
-- **temporary-directory-rust** — crate `spatie-temporary-directory`, version chưa xác minh
-  (docs không ghi). Tạo/dùng/xóa thư mục tạm (`TemporaryDirectory::new().create()`,
-  `path_for()`, `delete()`; tự xóa khi drop, mặc định tắt). **Map gián tiếp: §2 Upload
-  (chunked/resumable upload)** — chỉ là hạ tầng thư mục tạm cho các part upload, không phải
-  tính năng người dùng thấy.
+  **0.1.1**. Verdict: `blocked`; không mục nào dùng.
+- **laravel-health-rust** — crate `spatie-laravel-health` **0.1.2**. Verdict: `blocked`
+  (version, báo cáo ghi cần xác nhận trong manifest vì docs nêu 0.1.0 và không nêu toán tử).
+  Map với §2 Admin/dashboard và đồng hồ dung lượng; dashboard và quota đã tự viết.
+- **image-optimizer-rust** — crate `spatie-image-optimizer` **1.0.3**. Verdict: `compatible`
+  (không phụ thuộc `laravel-rust`); cần encoder binaries ngoài. Chỉ tối ưu ảnh, không sinh
+  thumbnail. Chưa dùng.
+- **url-signer-rust** — crate `spatie-url-signer`, version chưa xác minh (docs không ghi).
+  Verdict: `compatible`, nhưng không cần cho `/view/{base64}`; chỉ hữu ích cho một họ link mới.
+  Share link LaraNAS dùng token riêng. Chưa dùng.
+- **temporary-directory-rust** — crate `spatie-temporary-directory`, version chưa xác minh.
+  Verdict: `compatible`. Chỉ là hạ tầng thư mục tạm; upload chunked của LaraNAS tự quản lý phiên
+  và part. Chưa dùng.
 
-Tóm tắt verdict: map trực tiếp — medialibrary (thumbnail), activitylog (activity/audit log),
-health (dashboard admin/dung lượng); map gián tiếp — query-builder (lọc tìm kiếm),
-suspicious-login (phát hiện đăng nhập lạ), image-optimizer (tối ưu ảnh thumbnail),
-temporary-directory (hạ tầng upload chunked), url-signer (trùng URL có ký đã có);
-chưa liên quan tới mục parity nào — responsecache, package-tools, missing-page-redirector;
-thay thế lớp tự viết chứ không thêm tính năng — permission (lưu ý chỉ test trên SQLite).
+Tóm tắt verdict (Compatibility_Report): `blocked` — activitylog, responsecache, package-tools,
+query-builder, suspicious-login, missing-page-redirector, health, kèm permission (`keep the
+Permission_Service`) và medialibrary (`build in LaraNAS`) cũng `blocked`; `compatible` —
+image-optimizer, url-signer, temporary-directory. Chín `blocked`, ba `compatible`; không crate
+nào được thêm vào `Cargo.toml`.

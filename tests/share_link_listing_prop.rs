@@ -50,10 +50,8 @@ fn case() -> impl Strategy<Value = Case> {
             expires_in,
         },
     );
-    (any::<bool>(), proptest::collection::vec(link, 1..=4)).prop_map(|(folder_target, links)| Case {
-        folder_target,
-        links,
-    })
+    (any::<bool>(), proptest::collection::vec(link, 1..=4))
+        .prop_map(|(folder_target, links)| Case { folder_target, links })
 }
 
 fn cases() -> Vec<Case> {
@@ -140,12 +138,21 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let mut created = Vec::new();
     for spec in &c.links {
         let now: Timestamp = laravel::now().into();
-        let expires_at = spec.expires_in.map(|s| Timestamp::from_second(now.as_second() + s).unwrap());
+        let expires_at = spec
+            .expires_in
+            .map(|s| Timestamp::from_second(now.as_second() + s).unwrap());
         let role = if spec.editor { "editor" } else { "viewer" };
         let made = ShareLinkService::create(admin.id, kind, shareable_id, role, expires_at, spec.block_download)
             .await
             .map_err(|err| format!("create: {err:?}"))?;
-        created.push((made.link.id, role, spec.block_download, spec.expires_in.is_some(), made.token, made.link.token_hash.clone()));
+        created.push((
+            made.link.id,
+            role,
+            spec.block_download,
+            spec.expires_in.is_some(),
+            made.token,
+            made.link.token_hash.clone(),
+        ));
     }
 
     let response = app
@@ -166,7 +173,11 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         .ok_or_else(|| format!("no share_links array: {text}"))?;
 
     if items.len() != created.len() {
-        return Err(format!("expected {} entries, got {}: {text}", created.len(), items.len()));
+        return Err(format!(
+            "expected {} entries, got {}: {text}",
+            created.len(),
+            items.len()
+        ));
     }
     for (id, role, block, has_expiry, token, hash) in &created {
         let item = items
