@@ -28,9 +28,10 @@ describe('dnd property tests', () => {
 
         const dragged: BrowserItem[] = draggedIdx.map((i) => ({
           key: key(i),
+          id: i,
           kind: 'folder',
           name: `f${i}`,
-          permissions: {},
+          permissions: { canEdit: true, canDownload: true },
         }));
         const before = JSON.stringify({ parents, dragged });
 
