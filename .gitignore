@@ -14,6 +14,7 @@
 
 # Local environment
 .env
+.env.testing
 /.cargo/config.local.toml
 
 # Tam: ban giao noi bo day chuyen 4 chang (khong commit)
