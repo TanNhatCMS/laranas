@@ -36,6 +36,10 @@ export interface ItemViewProps extends ItemHandlers {
     /** Show the checkbox even without hover (selection mode or non-empty Selection). */
     showCheckbox: boolean;
     onToggleSelect: (item: Item) => void;
+    /** Narrow_Layout: controls get a 44 by 44 CSS pixel hit area (Requirement 19.6). */
+    touch?: boolean;
+    /** Narrow_Layout: a held press enters selection mode with this item selected (Requirement 19.2). */
+    onLongPress?: (item: Item) => void;
     onOpen: (item: Item) => void;
     /** When set, the per-row "..." button and right click call this instead of the inline menu. */
     onContextMenu?: (item: Item, position: { x: number; y: number }) => void;

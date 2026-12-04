@@ -4,6 +4,7 @@ import { isFile } from '../types/models';
 import InlineRename from './InlineRename';
 import ItemMenu from './ItemMenu';
 import { fileIcon, isReadOnly } from './mainListTypes';
+import { useLongPress } from './useLongPress';
 import type { ItemViewProps } from './mainListTypes';
 
 /** One tile of the grid view. Shows the thumbnail of an image file when one exists, else the type icon. */
@@ -11,6 +12,7 @@ export default function ItemTile(props: ItemViewProps) {
     const { item, selected, showCheckbox, dropActive } = props;
     const folder = isFile(item) ? null : item;
     const shared = props.sharedIndicator?.(item) ?? false;
+    const longPress = useLongPress(props.onLongPress ? () => props.onLongPress?.(item) : undefined);
     const [thumbFailed, setThumbFailed] = useState(false);
     const thumb = isFile(item) && item.type === 'image' ? props.thumbnailUrl?.(item) : null;
 
@@ -23,10 +25,12 @@ export default function ItemTile(props: ItemViewProps) {
             onDragOver={folder ? (e) => props.onDragOverFolder(folder, e) : undefined}
             onDragLeave={folder ? (e) => props.onDragLeaveFolder(folder, e) : undefined}
             onDrop={folder ? (e) => props.onDropOnFolder(folder, e) : undefined}
+            {...longPress.handlers}
             onContextMenu={
                 props.onContextMenu
                     ? (e) => {
                           e.preventDefault();
+                          if (longPress.consume()) return;
                           props.onContextMenu?.(item, { x: e.clientX, y: e.clientY });
                       }
                     : undefined
@@ -36,13 +40,17 @@ export default function ItemTile(props: ItemViewProps) {
             } ${dropActive ? 'ring-2 ring-blue-400' : ''}`}
         >
             <div className="flex items-center justify-between">
-                <input
-                    type="checkbox"
-                    aria-label={`Chọn ${item.name}`}
-                    checked={selected}
-                    onChange={() => props.onToggleSelect(item)}
-                    className={showCheckbox || selected ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}
-                />
+                <label className={props.touch ? 'flex h-11 w-11 items-center justify-center' : 'contents'}>
+                    <input
+                        type="checkbox"
+                        aria-label={`Chọn ${item.name}`}
+                        checked={selected}
+                        onChange={() => props.onToggleSelect(item)}
+                        className={
+                            showCheckbox || selected ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                        }
+                    />
+                </label>
                 <span className="flex items-center gap-1">
                     {isReadOnly(item, props.browserItem) && (
                         <span className="text-xs" title="Chỉ đọc" aria-label="Chỉ đọc">
@@ -62,7 +70,14 @@ export default function ItemTile(props: ItemViewProps) {
                     <ItemMenu {...props} />
                 </span>
             </div>
-            <button type="button" className="flex h-24 items-center justify-center" onClick={() => props.onOpen(item)}>
+            <button
+                type="button"
+                className="flex h-24 items-center justify-center"
+                onClick={() => {
+                    if (longPress.consume()) return;
+                    props.onOpen(item);
+                }}
+            >
                 {thumb && !thumbFailed ? (
                     <img
                         src={thumb}

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { SharedProps } from '../types/models';
 import { apiPost } from '../lib/api';
 import { ROUTE_LINKS } from './MobileNav';
+import StorageMeter from './StorageMeter';
 
 export default function TopMenu() {
     const { auth } = usePage<SharedProps>().props;
@@ -33,6 +34,7 @@ export default function TopMenu() {
                         ))}
                     </div>
                 )}
+                {user && <StorageMeter />}
                 {user ? (
                     <div className="relative">
                         <button

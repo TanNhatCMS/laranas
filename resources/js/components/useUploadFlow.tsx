@@ -23,6 +23,8 @@ export interface UploadFlowOptions {
     /** Called when any transfer started by this flow completes, so the page can reload the folder. */
     onTransferCompleted?: () => void;
     queue?: UploadQueue;
+    /** Narrow_Layout of the Browser_Shell container; the conflict dialog is a bottom sheet when true. Defaults to the window width. */
+    narrow?: boolean;
 }
 
 interface Pending {
@@ -143,7 +145,7 @@ export function useUploadFlow(options: UploadFlowOptions) {
         }
     }
 
-    const narrow = typeof window !== 'undefined' && layoutMode(window.innerWidth) === 'narrow';
+    const narrow = options.narrow ?? (typeof window !== 'undefined' && layoutMode(window.innerWidth) === 'narrow');
     const dialogs: ReactNode = (
         <>
             <UploadRejectionAlert rejected={rejected} onClose={() => setRejected([])} />

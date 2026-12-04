@@ -60,7 +60,7 @@ export default function ItemMenu(props: ItemViewProps) {
                 aria-label={`Hành động cho ${item.name}`}
                 aria-haspopup="menu"
                 aria-expanded={props.onContextMenu ? undefined : open}
-                className="rounded px-2 py-1 text-sm text-gray-600 hover:bg-gray-100"
+                className={`rounded px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 ${props.touch ? 'min-h-11 min-w-11' : ''}`}
                 onClick={(e) => {
                     if (props.onContextMenu) {
                         const r = e.currentTarget.getBoundingClientRect();

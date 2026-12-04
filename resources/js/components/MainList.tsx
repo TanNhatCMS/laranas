@@ -24,6 +24,10 @@ interface MainListProps extends ItemHandlers, Partial<ShellListProps> {
     trashed?: boolean;
     /** Selection mode on narrow layouts: checkboxes always visible. */
     selectionMode?: boolean;
+    /** Narrow_Layout: 44 by 44 CSS pixel touch targets (Requirement 19.6). */
+    touch?: boolean;
+    /** Narrow_Layout: a held press on a row or tile (Requirement 19.2). */
+    onLongPress?: (item: Item) => void;
     /** Ancestor folder keys (`folder:<id>`) of a folder, as sent with the listing. */
     getAncestry?: (folder: Folder) => string[];
     /** Feedback when a drop is rejected (target is dragged item, inside it, or not editable). */
@@ -124,15 +128,17 @@ export default function MainList(props: MainListProps) {
     return (
         <div>
             <div className="flex items-center gap-3 border-b border-gray-200 px-2 py-1 text-xs font-semibold text-gray-600">
-                <input
-                    type="checkbox"
-                    aria-label="Chọn tất cả"
-                    checked={allSelected}
-                    ref={(el) => {
-                        if (el) el.indeterminate = someSelected;
-                    }}
-                    onChange={() => setSelection(allSelected ? EMPTY_SELECTION : selectAll(sorted))}
-                />
+                <label className={props.touch ? 'flex h-11 w-11 shrink-0 items-center justify-center' : 'contents'}>
+                    <input
+                        type="checkbox"
+                        aria-label="Chọn tất cả"
+                        checked={allSelected}
+                        ref={(el) => {
+                            if (el) el.indeterminate = someSelected;
+                        }}
+                        onChange={() => setSelection(allSelected ? EMPTY_SELECTION : selectAll(sorted))}
+                    />
+                </label>
                 <span className="w-6 shrink-0" aria-hidden />
                 {HEADERS.map((h) => {
                     const active = sort.column === h.column;
@@ -140,7 +146,7 @@ export default function MainList(props: MainListProps) {
                         <button
                             key={h.column}
                             type="button"
-                            className={h.className}
+                            className={`${h.className} ${props.touch ? 'min-h-11' : ''}`}
                             aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
                             onClick={() => setSort(h.column)}
                         >
@@ -169,6 +175,8 @@ export default function MainList(props: MainListProps) {
                             trashed={trashed}
                             selected={isSelected(selection, key)}
                             showCheckbox={showCheckbox}
+                            touch={props.touch}
+                            onLongPress={props.onLongPress}
                             onToggleSelect={(i) => setSelection(toggle(selection, keyOf(i)))}
                             onOpen={open}
                             onContextMenu={props.onContextMenu}

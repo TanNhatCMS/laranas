@@ -7,6 +7,7 @@ import {
     itemKey,
     prune,
     selectAll,
+    toggle,
     type ItemKey,
     type Selection,
 } from '../lib/browser/selection';
@@ -59,6 +60,8 @@ interface BrowserShellProps {
         | 'selection'
         | 'onSelectionChange'
         | 'selectionMode'
+        | 'touch'
+        | 'onLongPress'
         | 'onContextMenu'
         | 'onDropItems'
     >;
@@ -76,6 +79,8 @@ interface BrowserShellProps {
     /** Partial bulk failure result; successes stay applied. */
     bulkResult?: { appliedCount: number; failures: readonly BulkFailure[] } | null;
     onBulkResultClose?: () => void;
+    /** Filter controls shown inside the Narrow_Layout options menu (the search input stays outside it). */
+    filterMenu?: React.ReactNode;
     /** Hide the toolbar upload/new-folder buttons by omitting the handlers. */
     children?: React.ReactNode;
     /**
@@ -114,6 +119,7 @@ export default function BrowserShell({
     previewFileId = null,
     onPreviewChange,
     resolveFileUrl,
+    filterMenu,
 }: BrowserShellProps) {
     const [view, setView] = useState<ViewMode>(() => readViewMode());
     const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
@@ -121,15 +127,28 @@ export default function BrowserShell({
     const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<readonly ItemKey[] | null>(null);
     const [detailsItem, setDetailsItem] = useState<Item | null>(null);
+    // Narrow_Layout follows the width of the shell element, not the window (Requirement 19).
+    const shellRef = useRef<HTMLDivElement>(null);
     const [narrow, setNarrow] = useState(
         () => typeof window !== 'undefined' && layoutMode(window.innerWidth) === 'narrow',
     );
+    const [selectMode, setSelectMode] = useState(false);
 
     useEffect(() => {
-        const onResize = () => setNarrow(layoutMode(window.innerWidth) === 'narrow');
-        window.addEventListener('resize', onResize);
-        return () => window.removeEventListener('resize', onResize);
+        const el = shellRef.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver((entries) => {
+            const width = entries[entries.length - 1]?.contentRect.width;
+            if (width !== undefined) setNarrow(layoutMode(width) === 'narrow');
+        });
+        observer.observe(el);
+        return () => observer.disconnect();
     }, []);
+
+    // Selection mode only exists in Narrow_Layout.
+    useEffect(() => {
+        if (!narrow) setSelectMode(false);
+    }, [narrow]);
 
     // Drop selected keys that are no longer visible (18.10).
     useEffect(() => {
@@ -191,6 +210,16 @@ export default function BrowserShell({
         },
         [items, onAction, selection.keys],
     );
+
+    const startSelecting = useCallback((item: Item) => {
+        setSelectMode(true);
+        setSelection((s) => (s.keys.includes(itemKey(item)) ? s : toggle(s, itemKey(item))));
+    }, []);
+
+    const changeSelectMode = useCallback((on: boolean) => {
+        setSelectMode(on);
+        if (!on) setSelection(EMPTY_SELECTION);
+    }, []);
 
     const handleContextMenu = useCallback((item: Item, position: { x: number; y: number }) => {
         setSelection((s) => contextMenuOn(s, item));
@@ -269,7 +298,9 @@ export default function BrowserShell({
     return (
         <div
             className={`flex flex-col gap-3 ${dropActive ? 'rounded outline-2 outline-dashed outline-blue-500' : ''}`}
+            ref={shellRef}
             data-testid="browser-shell"
+            data-layout={narrow ? 'narrow' : 'wide'}
             onDragOver={(e) => {
                 if (!externalDrag(e)) return;
                 e.preventDefault();
@@ -297,6 +328,12 @@ export default function BrowserShell({
                     onAction={runAction}
                     allStarred={allStarred}
                     extra={selection.keys.length > 0 ? toolbarExtra?.(selection.keys) : undefined}
+                    narrow={narrow}
+                    selectMode={selectMode}
+                    onSelectModeChange={changeSelectMode}
+                    sort={sort}
+                    onSortChange={(column) => setSort((s) => nextSort(s, column))}
+                    filterMenu={filterMenu}
                 />
             )}
             {!previewing && breadcrumb && onNavigate && (
@@ -331,7 +368,9 @@ export default function BrowserShell({
                     onSortChange={(column: SortColumn) => setSort((s) => nextSort(s, column))}
                     selection={selection}
                     onSelectionChange={setSelection}
-                    selectionMode={narrow}
+                    selectionMode={narrow && selectMode}
+                    touch={narrow}
+                    onLongPress={narrow ? startSelecting : undefined}
                     onContextMenu={enableContextMenu ? handleContextMenu : undefined}
                     onDropItems={(dragged, target) => onDropItems?.(dragged, target)}
                 />

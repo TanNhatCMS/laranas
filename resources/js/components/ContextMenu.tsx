@@ -53,12 +53,13 @@ export default function ContextMenu({
     }, [onClose]);
 
     if (actions.length === 0 && extra.length === 0) return null;
+    const itemCls = `block w-full px-4 text-left text-sm hover:bg-gray-100 ${sheet ? 'min-h-11 py-3' : 'py-2'}`;
     const extraButtons = extra.map((e) => (
         <button
             key={e.label}
             type="button"
             role="menuitem"
-            className="block w-full px-4 py-2 text-left text-sm hover:bg-gray-100"
+            className={itemCls}
             onClick={() => {
                 e.run();
                 onClose();
@@ -73,7 +74,7 @@ export default function ContextMenu({
             key={a}
             type="button"
             role="menuitem"
-            className={`block w-full px-4 py-2 text-left text-sm hover:bg-gray-100 ${a === 'delete' ? 'text-red-600' : ''}`}
+            className={`${itemCls} ${a === 'delete' ? 'text-red-600' : ''}`}
             onClick={() => {
                 onAction(a);
                 onClose();
