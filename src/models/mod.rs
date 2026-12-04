@@ -1,4 +1,5 @@
 mod file;
+mod file_request;
 mod file_shortcut;
 mod folder;
 mod folder_shortcut;
@@ -14,6 +15,7 @@ pub use file::{
     AUDIO_MIME, DOCUMENT_MIME, File, FileFactory, IMAGE_MIME, TYPES, VIDEO_MIME, determine_file_type,
     is_uploadable_mime,
 };
+pub use file_request::FileRequest;
 pub use file_shortcut::{FileShortcut, FileShortcutFactory};
 pub use folder::{Folder, FolderFactory, Members, PERMISSIONS, ROLES};
 pub use folder_shortcut::{FolderShortcut, FolderShortcutFactory};
