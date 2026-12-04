@@ -1,4 +1,4 @@
-FROM rust:1.99-slim-bookworm AS build
+FROM rust:1.100-slim-bookworm AS build
 WORKDIR /app
 COPY . .
 # Debug by default: a release build of 500+ crates takes several times longer,
