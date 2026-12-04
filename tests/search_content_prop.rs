@@ -196,9 +196,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     let name = format!("file-{unique}.{ext}");
     let path = format!("files/{name}");
     storage::put(&path, Bytes::from(bytes.clone())).await.map_err(e)?;
-    let file_id = insert_file(&name, &path, bytes.len(), folder, owner)
-        .await
-        .map_err(e)?;
+    let file_id = insert_file(&name, &path, bytes.len(), folder, owner).await.map_err(e)?;
 
     ContentIndexJob { file_id }.handle().await.map_err(e)?;
     // Needle: a slice of the normalized extracted text.

@@ -1,6 +1,5 @@
 //! Dashboard admin (Req 13.5, 13.6).
 use laravel::auth::Authenticated;
-use laravel::prelude::*;
 
 use crate::http::respond;
 use crate::models::User;

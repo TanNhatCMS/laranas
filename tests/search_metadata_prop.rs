@@ -27,9 +27,9 @@ const KINDS: [&str; 7] = ["link", "document", "image", "video", "audio", "file",
 
 #[derive(Debug, Clone)]
 struct FileSpec {
-    kind: usize, // index into KINDS[..6]
+    kind: usize,  // index into KINDS[..6]
     owner: usize, // 0 or 1
-    day: u32,    // 1..=10
+    day: u32,     // 1..=10
 }
 
 #[derive(Debug, Clone)]
@@ -205,7 +205,11 @@ async fn check_case(app: &Application, admin: &User, owners: &[User; 2], c: &Cas
         }
     }
 
-    let response = app.post("/api/v1/file/search").acting_as(admin).json(body.clone()).await;
+    let response = app
+        .post("/api/v1/file/search")
+        .acting_as(admin)
+        .json(body.clone())
+        .await;
     let status = response.status().as_u16();
     let json: serde_json::Value = response.json();
     if status != 200 {
@@ -216,7 +220,9 @@ async fn check_case(app: &Application, admin: &User, owners: &[User; 2], c: &Cas
         return Err(format!("files {files:?} != expected {expected_files:?}\nbody: {body}"));
     }
     if folders != expected_folders {
-        return Err(format!("folders {folders:?} != expected {expected_folders:?}\nbody: {body}"));
+        return Err(format!(
+            "folders {folders:?} != expected {expected_folders:?}\nbody: {body}"
+        ));
     }
     Ok(())
 }
@@ -234,7 +240,10 @@ fn metadata_search_returns_only_items_matching_every_filter() {
         .block_on(app.scope(async || {
             let admin = insert_user().await.expect("admin");
             permissions::assign_role(admin.id, "admin").await.expect("assign admin");
-            let owners = [insert_user().await.expect("owner a"), insert_user().await.expect("owner b")];
+            let owners = [
+                insert_user().await.expect("owner a"),
+                insert_user().await.expect("owner b"),
+            ];
             for (n, c) in cases.iter().enumerate() {
                 if let Err(message) = check_case(&handle, &admin, &owners, c).await {
                     panic!("case {n} failed: {message}\ncase: {c:#?}");

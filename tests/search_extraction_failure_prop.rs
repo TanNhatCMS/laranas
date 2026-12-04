@@ -86,9 +86,8 @@ fn application() -> laravel::Application {
 }
 
 fn docx(text: &str) -> Vec<u8> {
-    let xml = format!(
-        r#"<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"#
-    );
+    let xml =
+        format!(r#"<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"#);
     let mut buf = Cursor::new(Vec::new());
     {
         let mut zw = zip::ZipWriter::new(&mut buf);
@@ -141,10 +140,12 @@ async fn insert_file(name: &str, path: &str, folder_id: i64, user_id: i64) -> la
 }
 
 async fn index_row_count(file_id: i64) -> laravel::Result<i64> {
-    Ok(db::query!("SELECT COUNT(*) FROM file_contents WHERE file_id = {file_id}")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0))
+    Ok(
+        db::query!("SELECT COUNT(*) FROM file_contents WHERE file_id = {file_id}")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(0),
+    )
 }
 
 async fn check_case(c: &Case) -> Result<(), String> {
@@ -208,7 +209,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
         }
     }
     // The failing file is never returned, whatever is searched.
-    let found = ContentIndex::matching_file_ids(&format!("tok{unique}")).await.map_err(e)?;
+    let found = ContentIndex::matching_file_ids(&format!("tok{unique}"))
+        .await
+        .map_err(e)?;
     if found.contains(&bad_id) {
         return Err("failing file returned by content search".into());
     }

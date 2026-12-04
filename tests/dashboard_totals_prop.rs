@@ -64,13 +64,14 @@ fn size_text() -> impl Strategy<Value = SizeText> {
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    let file = (size_text(), any::<bool>(), prop::collection::vec(size_text(), 0..3)).prop_map(
-        |(size, trashed, versions)| FileSpec {
-            size,
-            trashed,
-            versions,
-        },
-    );
+    let file =
+        (size_text(), any::<bool>(), prop::collection::vec(size_text(), 0..3)).prop_map(|(size, trashed, versions)| {
+            FileSpec {
+                size,
+                trashed,
+                versions,
+            }
+        });
     (0usize..4, 0usize..4, prop::collection::vec(file, 0..6)).prop_map(|(extra_users, extra_folders, files)| Case {
         extra_users,
         extra_folders,
@@ -189,7 +190,11 @@ async fn check_case(app: &Application, admin: &User, model: &mut Model, c: &Case
         model.folders += 1;
     }
     for (n, spec) in c.files.iter().enumerate() {
-        let owner = if users.is_empty() { admin.id } else { users[n % users.len()].id };
+        let owner = if users.is_empty() {
+            admin.id
+        } else {
+            users[n % users.len()].id
+        };
         insert_file(&format!("f-{n}-{tag}"), folder, owner, spec)
             .await
             .map_err(e)?;
@@ -244,4 +249,3 @@ fn dashboard_totals_equal_the_underlying_sums() {
             }
         }));
 }
-
