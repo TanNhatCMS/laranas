@@ -31,7 +31,7 @@ use crate::models::Podcast;
 
 #[derive(Queueable)]
 pub struct ProcessPodcast {
-    pub podcast_id: i64,
+    pub podcast_id: u64,
 }
 
 #[job]

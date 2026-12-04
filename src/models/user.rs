@@ -8,7 +8,7 @@ use crate::services::permissions;
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
-    pub id: i64,
+    pub id: u64,
     pub name: String,
     #[auth(username)]
     pub username: String,

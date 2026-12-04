@@ -27,8 +27,8 @@ use crate::models::{Comment, User};
 
 #[model]
 pub struct Post {
-    pub id: i64,
-    pub user_id: i64,
+    pub id: u64,
+    pub user_id: u64,
     pub title: String,
     #[default]
     pub votes: i64,
