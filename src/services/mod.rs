@@ -1,6 +1,7 @@
 pub mod accents;
 pub mod activity_log;
 pub mod comments;
+pub mod dashboard;
 pub mod drive_views;
 pub mod file_versions;
 pub mod jwt;

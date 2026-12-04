@@ -20,10 +20,20 @@ use crate::services::storage as storage_service;
 /// Toi da bao nhieu byte van ban duoc luu cho mot file.
 const MAX_INDEXED_BYTES: usize = 1024 * 1024;
 
+/// Doc qua config `Env` cua framework (gom `.env` + process env); `.env`
+/// khong duoc export vao process nen `std::env::var` se bo sot no.
+#[derive(Debug, Clone, laravel::config::Section)]
+pub struct SearchConfig {
+    #[env("SEARCH_CONTENT_INDEX")]
+    pub content_index: Option<String>,
+}
+
 pub fn content_index_enabled() -> bool {
-    std::env::var("SEARCH_CONTENT_INDEX")
-        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(false)
+    laravel::config()
+        .section::<SearchConfig>()
+        .content_index
+        .as_deref()
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
 }
 
 // ---------------------------------------------------------------- filters
