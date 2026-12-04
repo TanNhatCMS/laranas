@@ -35,7 +35,7 @@ proptest! {
         prop_assert!((0..=TRASH_RETENTION_DAYS).contains(&dr));
 
         // Expected value: ceil of the time left, clamped at zero.
-        let left = (window - age).max(0);
+        let left = (window - age).clamp(0, window);
         prop_assert_eq!(dr, (left + DAY - 1) / DAY);
 
         // Consistency with the purger: expired items show 0, and a positive
