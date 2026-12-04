@@ -11,7 +11,14 @@ describe('ContextMenu', () => {
     it('lists the given actions, runs one and closes', () => {
         const onAction = vi.fn();
         const onClose = vi.fn();
-        render(<ContextMenu position={{ x: 5, y: 6 }} actions={['open', 'rename', 'delete']} onAction={onAction} onClose={onClose} />);
+        render(
+            <ContextMenu
+                position={{ x: 5, y: 6 }}
+                actions={['open', 'rename', 'delete']}
+                onAction={onAction}
+                onClose={onClose}
+            />,
+        );
         expect(screen.getAllByRole('menuitem').map((e) => e.textContent)).toEqual(['Open', 'Rename', 'Delete']);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
         expect(onAction).toHaveBeenCalledWith('rename');
@@ -19,16 +26,28 @@ describe('ContextMenu', () => {
     });
 
     it('is positioned at the click point, or as a bottom sheet in Narrow_Layout', () => {
-        const { rerender } = render(<ContextMenu position={{ x: 12, y: 34 }} actions={['open']} onAction={vi.fn()} onClose={vi.fn()} />);
+        const { rerender } = render(
+            <ContextMenu position={{ x: 12, y: 34 }} actions={['open']} onAction={vi.fn()} onClose={vi.fn()} />,
+        );
         const menu = screen.getByRole('menu');
         expect(menu.style.left).toBe('12px');
         expect(menu.style.top).toBe('34px');
-        rerender(<ContextMenu position={{ x: 12, y: 34 }} actions={['open']} onAction={vi.fn()} onClose={vi.fn()} sheet />);
+        rerender(
+            <ContextMenu position={{ x: 12, y: 34 }} actions={['open']} onAction={vi.fn()} onClose={vi.fn()} sheet />,
+        );
         expect(screen.getByRole('menu').className).toContain('bottom-0');
     });
 
     it('reads Unstar when every selected item is starred', () => {
-        render(<ContextMenu position={{ x: 0, y: 0 }} actions={['star']} allStarred onAction={vi.fn()} onClose={vi.fn()} />);
+        render(
+            <ContextMenu
+                position={{ x: 0, y: 0 }}
+                actions={['star']}
+                allStarred
+                onAction={vi.fn()}
+                onClose={vi.fn()}
+            />,
+        );
         expect(screen.getByRole('menuitem', { name: 'Unstar' })).toBeTruthy();
     });
 
@@ -48,7 +67,15 @@ describe('ContextMenu', () => {
 
     it('lists page-specific extra entries after the standard ones', () => {
         const run = vi.fn();
-        render(<ContextMenu position={{ x: 0, y: 0 }} actions={['open']} extra={[{ label: 'Lối tắt', run }]} onAction={vi.fn()} onClose={vi.fn()} />);
+        render(
+            <ContextMenu
+                position={{ x: 0, y: 0 }}
+                actions={['open']}
+                extra={[{ label: 'Lối tắt', run }]}
+                onAction={vi.fn()}
+                onClose={vi.fn()}
+            />,
+        );
         const labels = screen.getAllByRole('menuitem').map((e) => e.textContent);
         expect(labels).toEqual(['Open', 'Lối tắt']);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Lối tắt' }));

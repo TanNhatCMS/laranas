@@ -13,7 +13,9 @@
 //! All other sessions keep their status, part objects and part rows.
 
 use app::services::trash_purge::Clock;
-use app::services::upload_sessions::{STATUS_COMPLETED, STATUS_EXPIRED, STATUS_IN_PROGRESS, UploadSessionService, part_storage_path};
+use app::services::upload_sessions::{
+    STATUS_COMPLETED, STATUS_EXPIRED, STATUS_IN_PROGRESS, UploadSessionService, part_storage_path,
+};
 use laravel::db;
 use laravel::storage::{self, Bytes};
 use laravel::time::Timestamp;
@@ -48,12 +50,7 @@ struct Case {
 }
 
 fn idle() -> impl Strategy<Value = i64> {
-    prop_oneof![
-        0i64..DAY - 1,
-        Just(DAY - 1),
-        Just(DAY + 1),
-        DAY + 1..4 * DAY,
-    ]
+    prop_oneof![0i64..DAY - 1, Just(DAY - 1), Just(DAY + 1), DAY + 1..4 * DAY,]
 }
 
 fn case() -> impl Strategy<Value = Case> {
@@ -168,7 +165,11 @@ async fn check_case(c: &Case) -> Result<(), String> {
                 .map_err(|err| format!("put_part: {err:?}"))?;
         }
         let activity = Timestamp::from_second(now.as_second() - s.idle).map_err(|x| x.to_string())?;
-        let status = if s.completed { STATUS_COMPLETED } else { STATUS_IN_PROGRESS };
+        let status = if s.completed {
+            STATUS_COMPLETED
+        } else {
+            STATUS_IN_PROGRESS
+        };
         db::table("upload_sessions")
             .filter(db::col("id").eq(id))
             .update(db::values! { status: status.to_string(), last_activity_at: activity })
@@ -185,7 +186,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
         .map(|(_, id)| *id)
         .collect();
 
-    let mut returned = UploadSessionService::expire_inactive(&FixedClock(now)).await.map_err(e)?;
+    let mut returned = UploadSessionService::expire_inactive(&FixedClock(now))
+        .await
+        .map_err(e)?;
     returned.sort_unstable();
     if returned != expect_expired {
         return Err(format!("returned {returned:?}, expected {expect_expired:?}"));

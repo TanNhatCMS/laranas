@@ -26,7 +26,14 @@ function Harness({
     maxSingleBytes?: number;
     allowedTypes?: string[];
 }) {
-    const flow = useUploadFlow({ folderId: 1, folderName: 'Docs', existingNames: [], queue, maxSingleBytes, allowedTypes });
+    const flow = useUploadFlow({
+        folderId: 1,
+        folderName: 'Docs',
+        existingNames: [],
+        queue,
+        maxSingleBytes,
+        allowedTypes,
+    });
     return (
         <>
             <UploadMenu onFiles={(c) => void flow.start(c)} />
@@ -54,7 +61,12 @@ describe('UploadMenu rejection (Requirements 8.9, 11.11)', () => {
     it('shows one alert naming each rejected file and reason, and still enqueues the valid files', async () => {
         vi.mocked(apiPost).mockResolvedValue({ success: true, data: { used_bytes: 0, quota_bytes: 1000 } } as never);
         const queue = setup({ maxSingleBytes: 100, allowedTypes: ['text/plain'] });
-        await pick([sized('ok.txt', 10), sized('huge.txt', 500), sized('pic.png', 10, 'image/png'), sized('fine.txt', 20)]);
+        await pick([
+            sized('ok.txt', 10),
+            sized('huge.txt', 500),
+            sized('pic.png', 10, 'image/png'),
+            sized('fine.txt', 20),
+        ]);
 
         const alerts = screen.getAllByRole('alert');
         expect(alerts).toHaveLength(1);

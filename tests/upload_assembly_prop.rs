@@ -116,7 +116,13 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
         .expect("folder id"))
 }
 
-async fn insert_session(user_id: i64, folder_id: i64, name: &str, declared: i64, part_size: i64) -> laravel::Result<i64> {
+async fn insert_session(
+    user_id: i64,
+    folder_id: i64,
+    name: &str,
+    declared: i64,
+    part_size: i64,
+) -> laravel::Result<i64> {
     db::query!(
         "INSERT INTO upload_sessions (user_id, folder_id, file_name, declared_size, part_size, status, \
          last_activity_at, created_at, updated_at) \
@@ -250,7 +256,10 @@ async fn check_case(c: &Case) -> Result<(), String> {
         return Err("session is not completed".into());
     }
     for index in 0..count {
-        if storage::exists(&part_storage_path(session_id, index)).await.map_err(e)? {
+        if storage::exists(&part_storage_path(session_id, index))
+            .await
+            .map_err(e)?
+        {
             return Err(format!("temporary part {index} remains"));
         }
     }

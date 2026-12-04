@@ -70,7 +70,12 @@ fn item() -> impl Strategy<Value = Item> {
         1u32..=400,
         1u32..=400,
     )
-        .prop_map(|(placement, offset, width, height)| Item { placement, offset, width, height })
+        .prop_map(|(placement, offset, width, height)| Item {
+            placement,
+            offset,
+            width,
+            height,
+        })
 }
 
 fn cases() -> Vec<Vec<Item>> {
@@ -164,7 +169,9 @@ struct Created {
 async fn check_case(items: &[Item]) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let user_id = insert_user().await.map_err(e)?;
-    let live_folder = insert_folder(&format!("live-{}", uuid::Uuid::new_v4())).await.map_err(e)?;
+    let live_folder = insert_folder(&format!("live-{}", uuid::Uuid::new_v4()))
+        .await
+        .map_err(e)?;
 
     let mut created = Vec::new();
     for item in items {
@@ -186,7 +193,10 @@ async fn check_case(items: &[Item]) -> Result<(), String> {
             soft_delete("files", file_id, item.offset).await.map_err(e)?;
         }
 
-        created.push(Created { item: item.clone(), file_id });
+        created.push(Created {
+            item: item.clone(),
+            file_id,
+        });
     }
 
     // Generate thumbnails for every file. `generate` only handles live files,
@@ -197,12 +207,17 @@ async fn check_case(items: &[Item]) -> Result<(), String> {
         if c.item.placement == Placement::Direct {
             let bytes = storage::get(file.path.as_deref().expect("path")).await.map_err(e)?;
             let thumb = app::services::thumbnails::make_thumbnail(&bytes).map_err(|err| format!("{err:?}"))?;
-            storage::put(&thumbnail_path(c.file_id), Bytes::from(thumb)).await.map_err(e)?;
+            storage::put(&thumbnail_path(c.file_id), Bytes::from(thumb))
+                .await
+                .map_err(e)?;
         } else {
             ThumbnailService::generate(c.file_id).await.map_err(e)?;
         }
         if !storage::exists(&thumbnail_path(c.file_id)).await.map_err(e)? {
-            return Err(format!("precondition: thumbnail for file {} was not created", c.file_id));
+            return Err(format!(
+                "precondition: thumbnail for file {} was not created",
+                c.file_id
+            ));
         }
     }
 
@@ -217,11 +232,17 @@ async fn check_case(items: &[Item]) -> Result<(), String> {
         let purged = c.item.placement != Placement::Live && c.item.offset > 0;
         let row_exists = File::find_with_trashed(c.file_id).await.map_err(e)?.is_some();
         if row_exists == purged {
-            return Err(format!("file {} purged={purged} but row exists={row_exists}", c.file_id));
+            return Err(format!(
+                "file {} purged={purged} but row exists={row_exists}",
+                c.file_id
+            ));
         }
         let thumb = storage::exists(&thumbnail_path(c.file_id)).await.map_err(e)?;
         if thumb == purged {
-            return Err(format!("file {} purged={purged} but thumbnail exists={thumb}", c.file_id));
+            return Err(format!(
+                "file {} purged={purged} but thumbnail exists={thumb}",
+                c.file_id
+            ));
         }
     }
     // Folder rows must also follow the window (sanity for the tree path).

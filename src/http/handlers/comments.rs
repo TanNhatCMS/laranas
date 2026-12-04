@@ -51,7 +51,10 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         Err(response) => return Ok(response),
     };
     match CommentService::post(&user, &file, text).await {
-        Ok(comment) => Ok(respond::ok_msg("Đã đăng bình luận.", json!({ "comment": comment_json(&comment) }))),
+        Ok(comment) => Ok(respond::ok_msg(
+            "Đã đăng bình luận.",
+            json!({ "comment": comment_json(&comment) }),
+        )),
         Err(CommentError::EmptyBody) => Ok(respond::bad_request(messages::required("body"))),
         Err(CommentError::BodyTooLong) => Ok(respond::bad_request(messages::max("body", MAX_BODY_CHARS))),
         Err(CommentError::Db(err)) => Err(err),

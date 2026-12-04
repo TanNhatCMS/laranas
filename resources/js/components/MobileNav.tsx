@@ -26,12 +26,22 @@ export default function MobileNav({ view, onViewChange }: MobileNavProps) {
     return (
         <nav className="fixed bottom-0 left-0 z-50 flex w-full border-t border-gray-200 bg-white md:hidden">
             {items.map((item) => (
-                <button key={item.key} type="button" onClick={() => onViewChange(item.key)} className={cls(view === item.key)}>
+                <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => onViewChange(item.key)}
+                    className={cls(view === item.key)}
+                >
                     {item.label}
                 </button>
             ))}
             {ROUTE_LINKS.map((link) => (
-                <button key={link.key} type="button" onClick={() => router.visit(link.href)} className={cls(view === link.key)}>
+                <button
+                    key={link.key}
+                    type="button"
+                    onClick={() => router.visit(link.href)}
+                    className={cls(view === link.key)}
+                >
                     {link.label}
                 </button>
             ))}

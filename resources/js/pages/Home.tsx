@@ -72,8 +72,13 @@ export default function Home({ onShare }: HomeProps = {}) {
     const [uploadType, setUploadType] = useState('file');
     const [uploadLink, setUploadLink] = useState('');
     const [renamingKey, setRenamingKey] = useState<ItemKey | null>(null);
-    const [clipboard, setClipboard] = useState<{ mode: 'cut' | 'copy'; entries: { key: ItemKey; name: string }[] } | null>(null);
-    const [bulkResult, setBulkResult] = useState<{ appliedCount: number; failures: readonly BulkFailure[] } | null>(null);
+    const [clipboard, setClipboard] = useState<{
+        mode: 'cut' | 'copy';
+        entries: { key: ItemKey; name: string }[];
+    } | null>(null);
+    const [bulkResult, setBulkResult] = useState<{ appliedCount: number; failures: readonly BulkFailure[] } | null>(
+        null,
+    );
     const [manageFolder, setManageFolder] = useState<Folder | null>(null);
     const [members, setMembers] = useState<{
         admin: { id: number; name: string }[];
@@ -231,7 +236,11 @@ export default function Home({ onShare }: HomeProps = {}) {
     }
 
     /** Runs one request per item and keeps the successes; failures are listed with their reason. */
-    async function runBulk(entries: { key: ItemKey; name: string }[], request: (key: ItemKey) => Promise<{ success: boolean; message?: string }>, done: string) {
+    async function runBulk(
+        entries: { key: ItemKey; name: string }[],
+        request: (key: ItemKey) => Promise<{ success: boolean; message?: string }>,
+        done: string,
+    ) {
         const results = [];
         for (const entry of entries) {
             const id = Number(entry.key.split(':')[1]);
@@ -239,11 +248,17 @@ export default function Home({ onShare }: HomeProps = {}) {
                 const res = await request(entry.key);
                 results.push({ id, name: entry.name, ok: res.success, reason: res.message });
             } catch (err) {
-                results.push({ id, name: entry.name, ok: false, reason: err instanceof Error ? err.message : undefined });
+                results.push({
+                    id,
+                    name: entry.name,
+                    ok: false,
+                    reason: err instanceof Error ? err.message : undefined,
+                });
             }
         }
         const summary = summariseBulk(results);
-        if (summary.failures.length > 0) setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
+        if (summary.failures.length > 0)
+            setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
         else setMessage(done);
         await refresh();
     }
@@ -252,7 +267,10 @@ export default function Home({ onShare }: HomeProps = {}) {
         const entries = keys.map((key) => ({ key, name: byKey.get(key)?.name ?? key }));
         await runBulk(
             entries,
-            (key) => apiPost(key.startsWith('file:') ? '/api/v1/file/delete' : '/api/v1/folders/delete', { id: Number(key.split(':')[1]) }),
+            (key) =>
+                apiPost(key.startsWith('file:') ? '/api/v1/file/delete' : '/api/v1/folders/delete', {
+                    id: Number(key.split(':')[1]),
+                }),
             'Đã chuyển vào thùng rác.',
         );
     }
@@ -346,11 +364,17 @@ export default function Home({ onShare }: HomeProps = {}) {
                 const res = await setStar(entry.key, starred);
                 results.push({ id, name: entry.name, ok: res.ok, reason: res.message });
             } catch (err) {
-                results.push({ id, name: entry.name, ok: false, reason: err instanceof Error ? err.message : undefined });
+                results.push({
+                    id,
+                    name: entry.name,
+                    ok: false,
+                    reason: err instanceof Error ? err.message : undefined,
+                });
             }
         }
         const summary = summariseBulk(results);
-        if (summary.failures.length > 0) setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
+        if (summary.failures.length > 0)
+            setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
         else setMessage(starred ? 'Đã gắn sao.' : 'Đã bỏ sao.');
         await loadStarred();
     }
@@ -517,10 +541,7 @@ export default function Home({ onShare }: HomeProps = {}) {
         if (filter === 'folder' && isFile(item)) return false;
         return true;
     });
-    const thumbnailUrl = useThumbnails(
-        filtered.filter(isFile),
-        view === 'main',
-    );
+    const thumbnailUrl = useThumbnails(filtered.filter(isFile), view === 'main');
     const byKey = new Map<ItemKey, Item>(allItems.map((i) => [itemKey(i), i]));
     const browserItems = new Map<ItemKey, BrowserItem>(filtered.map((i) => [itemKey(i), toBrowserItem(i)]));
     const shareableKeys = filtered.filter((i) => toBrowserItem(i).permissions.canShare).map(itemKey);

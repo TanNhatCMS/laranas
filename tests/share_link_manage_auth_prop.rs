@@ -154,7 +154,11 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let tag = uuid::Uuid::new_v4();
     let owner = insert_user().await.map_err(e)?;
-    let actor = if c.actor == Actor::Owner { owner.clone() } else { insert_user().await.map_err(e)? };
+    let actor = if c.actor == Actor::Owner {
+        owner.clone()
+    } else {
+        insert_user().await.map_err(e)?
+    };
 
     let parent = insert_folder(&format!("parent-{tag}"), None).await.map_err(e)?;
     let sub = insert_folder(&format!("sub-{tag}"), Some(parent)).await.map_err(e)?;
@@ -210,8 +214,13 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
 
     let (create_status, create_json) = post(app, "/api/v1/share-links/create", &actor, create_body).await;
     let (list_status, list_json) = post(app, "/api/v1/share-links/list", &actor, target_body).await;
-    let (revoke_status, revoke_json) =
-        post(app, "/api/v1/share-links/revoke", &actor, serde_json::json!({ "id": existing.link.id })).await;
+    let (revoke_status, revoke_json) = post(
+        app,
+        "/api/v1/share-links/revoke",
+        &actor,
+        serde_json::json!({ "id": existing.link.id }),
+    )
+    .await;
 
     if authorized {
         for (name, status, json) in [

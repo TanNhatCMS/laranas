@@ -48,7 +48,14 @@ async function remainingQuota(): Promise<number> {
  * `dialogs` holds the rejection alert and the conflict dialog; render it once on the page.
  */
 export function useUploadFlow(options: UploadFlowOptions) {
-    const { folderId, folderName, existingNames, maxSingleBytes = Number.POSITIVE_INFINITY, allowedTypes = null, onTransferCompleted } = options;
+    const {
+        folderId,
+        folderName,
+        existingNames,
+        maxSingleBytes = Number.POSITIVE_INFINITY,
+        allowedTypes = null,
+        onTransferCompleted,
+    } = options;
     const queue = options.queue ?? transferQueue();
     const [rejected, setRejected] = useState<RejectedFile<UploadCandidate>[]>([]);
     const [pending, setPending] = useState<Pending | null>(null);

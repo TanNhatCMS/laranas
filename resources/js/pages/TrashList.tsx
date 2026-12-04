@@ -23,7 +23,9 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
-    const [bulkResult, setBulkResult] = useState<{ appliedCount: number; failures: readonly BulkFailure[] } | null>(null);
+    const [bulkResult, setBulkResult] = useState<{ appliedCount: number; failures: readonly BulkFailure[] } | null>(
+        null,
+    );
 
     async function load() {
         setIsLoading(true);
@@ -51,12 +53,18 @@ export default function TrashList({ onBack, onChanged }: TrashListProps) {
                 const res = await apiPost(trashPath(kind, operation), { id });
                 results.push({ id, name: entry.name, ok: res.success, reason: res.message });
             } catch (err) {
-                results.push({ id, name: entry.name, ok: false, reason: err instanceof Error ? err.message : undefined });
+                results.push({
+                    id,
+                    name: entry.name,
+                    ok: false,
+                    reason: err instanceof Error ? err.message : undefined,
+                });
             }
         }
         const summary = summariseBulk(results);
         setError('');
-        if (summary.failures.length > 0) setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
+        if (summary.failures.length > 0)
+            setBulkResult({ appliedCount: summary.applied.length, failures: summary.failures });
         else setMessage(done);
         await load();
         onChanged();

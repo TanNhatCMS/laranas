@@ -19,7 +19,10 @@ beforeEach(() => {
     failing = new Set();
     trash = {
         folders: [makeFolder(10, 'Old folder', { days_remaining: 3 })],
-        files: [makeFile(1, 'old.txt', 10, { days_remaining: 0 }), makeFile(2, 'other.txt', 10, { days_remaining: 12 })],
+        files: [
+            makeFile(1, 'old.txt', 10, { days_remaining: 0 }),
+            makeFile(2, 'other.txt', 10, { days_remaining: 12 }),
+        ],
     };
     vi.stubGlobal(
         'fetch',

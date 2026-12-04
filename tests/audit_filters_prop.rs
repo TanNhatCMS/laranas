@@ -142,7 +142,11 @@ async fn insert_entry(n: usize, e: &Entry) -> laravel::Result<()> {
     let at: Timestamp = Timestamp::from_second(e.at).expect("timestamp");
     let causer_type: Option<String> = e.actor.map(|_| "App\\Models\\User".to_string());
     let causer: Option<String> = e.actor.map(|id| id.to_string());
-    let subject_type = if e.folder { "App\\Models\\Folder" } else { "App\\Models\\File" };
+    let subject_type = if e.folder {
+        "App\\Models\\Folder"
+    } else {
+        "App\\Models\\File"
+    };
     db::table("activity_log")
         .insert(values! {
             log_name: "drive".to_string(),
@@ -167,7 +171,8 @@ fn expected(c: &Case) -> BTreeSet<usize> {
         .filter(|(_, e)| {
             f.actor.is_none_or(|a| e.actor == Some(a))
                 && f.action.is_none_or(|a| e.action == a)
-                && f.subject.is_none_or(|(folder, id)| e.folder == folder && id.is_none_or(|i| e.subject_id == i))
+                && f.subject
+                    .is_none_or(|(folder, id)| e.folder == folder && id.is_none_or(|i| e.subject_id == i))
                 && f.from.is_none_or(|t| e.at >= t)
                 && f.to.is_none_or(|t| e.at <= t)
         })

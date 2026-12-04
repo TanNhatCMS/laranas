@@ -13,10 +13,7 @@ const items = [
     makeFolder(11, 'Alpha'),
 ];
 
-const order = () =>
-    screen
-        .getAllByRole('listitem')
-        .map((li) => li.getAttribute('data-testid'));
+const order = () => screen.getAllByRole('listitem').map((li) => li.getAttribute('data-testid'));
 
 describe('MainList sorting (Requirements 18.3, 18.4)', () => {
     it('renders folders first, each group by name ascending by default', () => {
@@ -32,12 +29,20 @@ describe('MainList sorting (Requirements 18.3, 18.4)', () => {
         fireEvent.click(sizeHeader);
         expect(sizeHeader.getAttribute('aria-sort')).toBe('ascending');
         expect(order().slice(2)).toEqual(['row-file-1', 'row-file-2']);
-        expect(order().slice(0, 2).every((id) => id?.startsWith('row-folder'))).toBe(true);
+        expect(
+            order()
+                .slice(0, 2)
+                .every((id) => id?.startsWith('row-folder')),
+        ).toBe(true);
 
         fireEvent.click(sizeHeader);
         expect(sizeHeader.getAttribute('aria-sort')).toBe('descending');
         expect(order().slice(2)).toEqual(['row-file-2', 'row-file-1']);
-        expect(order().slice(0, 2).every((id) => id?.startsWith('row-folder'))).toBe(true);
+        expect(
+            order()
+                .slice(0, 2)
+                .every((id) => id?.startsWith('row-folder')),
+        ).toBe(true);
     });
 
     it('sorts by modified date and shows the direction indicator on the active header', () => {

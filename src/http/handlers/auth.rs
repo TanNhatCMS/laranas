@@ -601,10 +601,12 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
     if filters.owner_id.is_none() {
         if let Some(username) = validate::as_str(&body, "owner").filter(|s| !s.trim().is_empty()) {
             // Username khong ton tai -> khong co ket qua (id khong the khop).
-            filters.owner_id = Some(match User::query().filter(User::username.eq(username.trim())).first().await? {
-                Some(owner) => owner.id,
-                None => -1,
-            });
+            filters.owner_id = Some(
+                match User::query().filter(User::username.eq(username.trim())).first().await? {
+                    Some(owner) => owner.id,
+                    None => -1,
+                },
+            );
         }
     }
 

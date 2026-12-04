@@ -33,7 +33,10 @@ export default function UploadMenu({ onFiles, onAddLink }: UploadMenuProps) {
                 Upload
             </button>
             {open && (
-                <div role="menu" className="absolute left-0 z-40 mt-1 w-44 rounded border border-gray-200 bg-white py-1 shadow-lg">
+                <div
+                    role="menu"
+                    className="absolute left-0 z-40 mt-1 w-44 rounded border border-gray-200 bg-white py-1 shadow-lg"
+                >
                     <button
                         type="button"
                         role="menuitem"
@@ -71,7 +74,15 @@ export default function UploadMenu({ onFiles, onAddLink }: UploadMenuProps) {
                     )}
                 </div>
             )}
-            <input ref={filesRef} type="file" multiple hidden aria-label="Select files" data-testid="upload-files-input" onChange={(e) => picked(e.currentTarget)} />
+            <input
+                ref={filesRef}
+                type="file"
+                multiple
+                hidden
+                aria-label="Select files"
+                data-testid="upload-files-input"
+                onChange={(e) => picked(e.currentTarget)}
+            />
             <input
                 ref={folderRef}
                 type="file"

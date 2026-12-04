@@ -42,8 +42,17 @@ export default function Toolbar({
 }: ToolbarProps) {
     return (
         <div role="toolbar" aria-label="File actions" className="flex flex-wrap items-center gap-2">
-            {uploadMenu ?? (onUpload && <button type="button" className={btn} onClick={onUpload}>Upload</button>)}
-            {onNewFolder && <button type="button" className={btn} onClick={onNewFolder}>New folder</button>}
+            {uploadMenu ??
+                (onUpload && (
+                    <button type="button" className={btn} onClick={onUpload}>
+                        Upload
+                    </button>
+                ))}
+            {onNewFolder && (
+                <button type="button" className={btn} onClick={onNewFolder}>
+                    New folder
+                </button>
+            )}
             {selectionCount > 0 && (
                 <>
                     <span className="mx-1 text-sm text-gray-500">{selectionCount} selected</span>

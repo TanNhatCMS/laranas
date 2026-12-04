@@ -143,7 +143,12 @@ struct Expected {
     subject_id: i64,
 }
 
-async fn post(app: &Application, uri: &str, actor: &User, body: serde_json::Value) -> Result<serde_json::Value, String> {
+async fn post(
+    app: &Application,
+    uri: &str,
+    actor: &User,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     let response = app.post(uri).acting_as(actor).json(body).await;
     let status = response.status().as_u16();
     let json: serde_json::Value = response.json();
@@ -155,7 +160,12 @@ async fn post(app: &Application, uri: &str, actor: &User, body: serde_json::Valu
 
 /// Picks the `n`-th (modulo) index among items matching `pred`.
 fn pick(items: &[Item], n: u8, pred: impl Fn(&Item) -> bool) -> Option<usize> {
-    let candidates: Vec<usize> = items.iter().enumerate().filter(|(_, i)| pred(i)).map(|(k, _)| k).collect();
+    let candidates: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| pred(i))
+        .map(|(k, _)| k)
+        .collect();
     if candidates.is_empty() {
         None
     } else {
@@ -186,8 +196,18 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                 )
                 .await?;
                 let id = json["data"]["folder"]["id"].as_i64().ok_or("folder id missing")?;
-                folders.push(Item { id, name, parent: roots[0], alive: true, path: String::new() });
-                expected.push(Expected { action: ACTION_CREATED, subject_type: SUBJECT_TYPE_FOLDER, subject_id: id });
+                folders.push(Item {
+                    id,
+                    name,
+                    parent: roots[0],
+                    alive: true,
+                    path: String::new(),
+                });
+                expected.push(Expected {
+                    action: ACTION_CREATED,
+                    subject_type: SUBJECT_TYPE_FOLDER,
+                    subject_id: id,
+                });
             }
             Op::CreateFile => {
                 let name = fresh("file");
@@ -208,18 +228,36 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                 if part.status().as_u16() != 200 {
                     return Err(format!("part: status {}", part.status().as_u16()));
                 }
-                let done = post(app, "/api/v1/upload/complete", actor, serde_json::json!({ "session_id": session })).await?;
+                let done = post(
+                    app,
+                    "/api/v1/upload/complete",
+                    actor,
+                    serde_json::json!({ "session_id": session }),
+                )
+                .await?;
                 let id = done["data"]["file"]["id"].as_i64().ok_or("file id missing")?;
                 let path = db::query!("SELECT path FROM files WHERE id = {id}")
                     .scalar::<String>()
                     .await
                     .map_err(|e| format!("{e:?}"))?
                     .ok_or("file path missing")?;
-                files.push(Item { id, name, parent: roots[0], alive: true, path });
-                expected.push(Expected { action: ACTION_CREATED, subject_type: SUBJECT_TYPE_FILE, subject_id: id });
+                files.push(Item {
+                    id,
+                    name,
+                    parent: roots[0],
+                    alive: true,
+                    path,
+                });
+                expected.push(Expected {
+                    action: ACTION_CREATED,
+                    subject_type: SUBJECT_TYPE_FILE,
+                    subject_id: id,
+                });
             }
             Op::RenameFolder(n) => {
-                let Some(k) = pick(&folders, n, |i| i.alive) else { continue };
+                let Some(k) = pick(&folders, n, |i| i.alive) else {
+                    continue;
+                };
                 let name = fresh("dir");
                 post(
                     app,
@@ -229,10 +267,16 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                 )
                 .await?;
                 folders[k].name = name;
-                expected.push(Expected { action: ACTION_RENAMED, subject_type: SUBJECT_TYPE_FOLDER, subject_id: folders[k].id });
+                expected.push(Expected {
+                    action: ACTION_RENAMED,
+                    subject_type: SUBJECT_TYPE_FOLDER,
+                    subject_id: folders[k].id,
+                });
             }
             Op::RenameFile(n) => {
-                let Some(k) = pick(&files, n, |i| i.alive) else { continue };
+                let Some(k) = pick(&files, n, |i| i.alive) else {
+                    continue;
+                };
                 let name = fresh("file");
                 post(
                     app,
@@ -242,10 +286,16 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                 )
                 .await?;
                 files[k].name = name;
-                expected.push(Expected { action: ACTION_RENAMED, subject_type: SUBJECT_TYPE_FILE, subject_id: files[k].id });
+                expected.push(Expected {
+                    action: ACTION_RENAMED,
+                    subject_type: SUBJECT_TYPE_FILE,
+                    subject_id: files[k].id,
+                });
             }
             Op::MoveFolder(n) => {
-                let Some(k) = pick(&folders, n, |i| i.alive) else { continue };
+                let Some(k) = pick(&folders, n, |i| i.alive) else {
+                    continue;
+                };
                 let target = other(folders[k].parent);
                 post(
                     app,
@@ -255,10 +305,16 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                 )
                 .await?;
                 folders[k].parent = target;
-                expected.push(Expected { action: ACTION_MOVED, subject_type: SUBJECT_TYPE_FOLDER, subject_id: folders[k].id });
+                expected.push(Expected {
+                    action: ACTION_MOVED,
+                    subject_type: SUBJECT_TYPE_FOLDER,
+                    subject_id: folders[k].id,
+                });
             }
             Op::MoveFile(n) => {
-                let Some(k) = pick(&files, n, |i| i.alive) else { continue };
+                let Some(k) = pick(&files, n, |i| i.alive) else {
+                    continue;
+                };
                 let target = other(files[k].parent);
                 post(
                     app,
@@ -268,34 +324,88 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                 )
                 .await?;
                 files[k].parent = target;
-                expected.push(Expected { action: ACTION_MOVED, subject_type: SUBJECT_TYPE_FILE, subject_id: files[k].id });
+                expected.push(Expected {
+                    action: ACTION_MOVED,
+                    subject_type: SUBJECT_TYPE_FILE,
+                    subject_id: files[k].id,
+                });
             }
             Op::DeleteFolder(n) => {
-                let Some(k) = pick(&folders, n, |i| i.alive) else { continue };
-                post(app, "/api/v1/folders/delete", actor, serde_json::json!({ "id": folders[k].id })).await?;
+                let Some(k) = pick(&folders, n, |i| i.alive) else {
+                    continue;
+                };
+                post(
+                    app,
+                    "/api/v1/folders/delete",
+                    actor,
+                    serde_json::json!({ "id": folders[k].id }),
+                )
+                .await?;
                 folders[k].alive = false;
-                expected.push(Expected { action: ACTION_DELETED, subject_type: SUBJECT_TYPE_FOLDER, subject_id: folders[k].id });
+                expected.push(Expected {
+                    action: ACTION_DELETED,
+                    subject_type: SUBJECT_TYPE_FOLDER,
+                    subject_id: folders[k].id,
+                });
             }
             Op::DeleteFile(n) => {
-                let Some(k) = pick(&files, n, |i| i.alive) else { continue };
-                post(app, "/api/v1/file/delete", actor, serde_json::json!({ "id": files[k].id })).await?;
+                let Some(k) = pick(&files, n, |i| i.alive) else {
+                    continue;
+                };
+                post(
+                    app,
+                    "/api/v1/file/delete",
+                    actor,
+                    serde_json::json!({ "id": files[k].id }),
+                )
+                .await?;
                 files[k].alive = false;
-                expected.push(Expected { action: ACTION_DELETED, subject_type: SUBJECT_TYPE_FILE, subject_id: files[k].id });
+                expected.push(Expected {
+                    action: ACTION_DELETED,
+                    subject_type: SUBJECT_TYPE_FILE,
+                    subject_id: files[k].id,
+                });
             }
             Op::RestoreFolder(n) => {
-                let Some(k) = pick(&folders, n, |i| !i.alive) else { continue };
-                post(app, "/api/v1/folders/restore", actor, serde_json::json!({ "id": folders[k].id })).await?;
+                let Some(k) = pick(&folders, n, |i| !i.alive) else {
+                    continue;
+                };
+                post(
+                    app,
+                    "/api/v1/folders/restore",
+                    actor,
+                    serde_json::json!({ "id": folders[k].id }),
+                )
+                .await?;
                 folders[k].alive = true;
-                expected.push(Expected { action: ACTION_RESTORED, subject_type: SUBJECT_TYPE_FOLDER, subject_id: folders[k].id });
+                expected.push(Expected {
+                    action: ACTION_RESTORED,
+                    subject_type: SUBJECT_TYPE_FOLDER,
+                    subject_id: folders[k].id,
+                });
             }
             Op::RestoreFile(n) => {
-                let Some(k) = pick(&files, n, |i| !i.alive) else { continue };
-                post(app, "/api/v1/file/restore", actor, serde_json::json!({ "id": files[k].id })).await?;
+                let Some(k) = pick(&files, n, |i| !i.alive) else {
+                    continue;
+                };
+                post(
+                    app,
+                    "/api/v1/file/restore",
+                    actor,
+                    serde_json::json!({ "id": files[k].id }),
+                )
+                .await?;
                 files[k].alive = true;
-                expected.push(Expected { action: ACTION_RESTORED, subject_type: SUBJECT_TYPE_FILE, subject_id: files[k].id });
+                expected.push(Expected {
+                    action: ACTION_RESTORED,
+                    subject_type: SUBJECT_TYPE_FILE,
+                    subject_id: files[k].id,
+                });
             }
             Op::ShareFolder(n) => {
-                let Some(k) = pick(&folders, n, |i| i.alive) else { continue };
+                let Some(k) = pick(&folders, n, |i| i.alive) else {
+                    continue;
+                };
                 post(
                     app,
                     "/api/v1/share-links/create",
@@ -303,10 +413,16 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                     serde_json::json!({ "shareable_type": "folder", "shareable_id": folders[k].id, "role": "viewer" }),
                 )
                 .await?;
-                expected.push(Expected { action: ACTION_SHARED, subject_type: SUBJECT_TYPE_FOLDER, subject_id: folders[k].id });
+                expected.push(Expected {
+                    action: ACTION_SHARED,
+                    subject_type: SUBJECT_TYPE_FOLDER,
+                    subject_id: folders[k].id,
+                });
             }
             Op::ShareFile(n) => {
-                let Some(k) = pick(&files, n, |i| i.alive) else { continue };
+                let Some(k) = pick(&files, n, |i| i.alive) else {
+                    continue;
+                };
                 post(
                     app,
                     "/api/v1/share-links/create",
@@ -314,15 +430,31 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                     serde_json::json!({ "shareable_type": "file", "shareable_id": files[k].id, "role": "viewer" }),
                 )
                 .await?;
-                expected.push(Expected { action: ACTION_SHARED, subject_type: SUBJECT_TYPE_FILE, subject_id: files[k].id });
+                expected.push(Expected {
+                    action: ACTION_SHARED,
+                    subject_type: SUBJECT_TYPE_FILE,
+                    subject_id: files[k].id,
+                });
             }
             Op::DownloadFile(n) => {
-                let Some(k) = pick(&files, n, |i| i.alive) else { continue };
-                let json = post(app, "/api/v1/getfile", actor, serde_json::json!({ "path": files[k].path })).await?;
+                let Some(k) = pick(&files, n, |i| i.alive) else {
+                    continue;
+                };
+                let json = post(
+                    app,
+                    "/api/v1/getfile",
+                    actor,
+                    serde_json::json!({ "path": files[k].path }),
+                )
+                .await?;
                 if json["success"] != serde_json::json!(true) {
                     return Err(format!("getfile did not succeed: {json}"));
                 }
-                expected.push(Expected { action: ACTION_DOWNLOADED, subject_type: SUBJECT_TYPE_FILE, subject_id: files[k].id });
+                expected.push(Expected {
+                    action: ACTION_DOWNLOADED,
+                    subject_type: SUBJECT_TYPE_FILE,
+                    subject_id: files[k].id,
+                });
             }
         }
     }
@@ -333,23 +465,37 @@ async fn check_case(app: &Application, ops: &[Op]) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let actor = insert_admin().await.map_err(e)?;
     let roots = [
-        insert_root(&format!("root-a-{}", uuid::Uuid::new_v4())).await.map_err(e)?,
-        insert_root(&format!("root-b-{}", uuid::Uuid::new_v4())).await.map_err(e)?,
+        insert_root(&format!("root-a-{}", uuid::Uuid::new_v4()))
+            .await
+            .map_err(e)?,
+        insert_root(&format!("root-b-{}", uuid::Uuid::new_v4()))
+            .await
+            .map_err(e)?,
     ];
 
     let before: Timestamp = laravel::now().into();
     let expected = run_ops(app, &actor, ops, roots).await?;
     let after: Timestamp = laravel::now().into();
 
-    let filter = ActivityFilter { actor_id: Some(actor.id), ..ActivityFilter::default() };
+    let filter = ActivityFilter {
+        actor_id: Some(actor.id),
+        ..ActivityFilter::default()
+    };
     let page = ActivityLogService::query(&filter, 1, 200).await.map_err(e)?;
     // Newest first -> chronological.
     let mut entries = page.entries;
     entries.reverse();
 
     if entries.len() != expected.len() {
-        let got: Vec<_> = entries.iter().map(|x| (&x.action, &x.subject_type, &x.subject_id)).collect();
-        return Err(format!("{} log rows, expected {}\n got: {got:?}\n expected: {expected:?}", entries.len(), expected.len()));
+        let got: Vec<_> = entries
+            .iter()
+            .map(|x| (&x.action, &x.subject_type, &x.subject_id))
+            .collect();
+        return Err(format!(
+            "{} log rows, expected {}\n got: {got:?}\n expected: {expected:?}",
+            entries.len(),
+            expected.len()
+        ));
     }
     let actor_id = actor.id.to_string();
     let causer_types = db::query!("SELECT causer_type FROM activity_log WHERE causer_id = {actor_id} ORDER BY id")
@@ -361,16 +507,28 @@ async fn check_case(app: &Application, ops: &[Op]) -> Result<(), String> {
     }
     for (n, (entry, want)) in entries.iter().zip(&expected).enumerate() {
         if entry.action != want.action {
-            return Err(format!("entry {n}: action {:?}, expected {:?}", entry.action, want.action));
+            return Err(format!(
+                "entry {n}: action {:?}, expected {:?}",
+                entry.action, want.action
+            ));
         }
         if entry.subject_type.as_deref() != Some(want.subject_type) {
-            return Err(format!("entry {n}: subject_type {:?}, expected {}", entry.subject_type, want.subject_type));
+            return Err(format!(
+                "entry {n}: subject_type {:?}, expected {}",
+                entry.subject_type, want.subject_type
+            ));
         }
         if entry.subject_id.as_deref() != Some(want.subject_id.to_string().as_str()) {
-            return Err(format!("entry {n}: subject_id {:?}, expected {}", entry.subject_id, want.subject_id));
+            return Err(format!(
+                "entry {n}: subject_id {:?}, expected {}",
+                entry.subject_id, want.subject_id
+            ));
         }
         if entry.causer_id != Some(actor.id) {
-            return Err(format!("entry {n}: causer_id {:?}, expected {}", entry.causer_id, actor.id));
+            return Err(format!(
+                "entry {n}: causer_id {:?}, expected {}",
+                entry.causer_id, actor.id
+            ));
         }
         let causer_type: Option<String> = causer_types[n].try_get("causer_type").map_err(|e| format!("{e:?}"))?;
         if causer_type.as_deref() != Some(CAUSER_TYPE_USER) {

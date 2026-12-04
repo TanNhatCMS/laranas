@@ -47,7 +47,8 @@ struct Case {
 fn case() -> impl Strategy<Value = Case> {
     (1i64..=8, 2usize..=4).prop_flat_map(|(part_size, parts)| {
         let last_len = 1i64..=part_size;
-        let mask = proptest::collection::vec(any::<bool>(), parts).prop_filter("non-empty subset", |m| m.iter().any(|b| *b));
+        let mask =
+            proptest::collection::vec(any::<bool>(), parts).prop_filter("non-empty subset", |m| m.iter().any(|b| *b));
         let defect = prop_oneof![
             mask.clone().prop_map(|m| Defect::Unsent(indexes(&m))),
             mask.prop_map(|m| Defect::Lost(indexes(&m))),
@@ -119,7 +120,13 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
         .expect("folder id"))
 }
 
-async fn insert_session(user_id: i64, folder_id: i64, name: &str, declared: i64, part_size: i64) -> laravel::Result<i64> {
+async fn insert_session(
+    user_id: i64,
+    folder_id: i64,
+    name: &str,
+    declared: i64,
+    part_size: i64,
+) -> laravel::Result<i64> {
     db::query!(
         "INSERT INTO upload_sessions (user_id, folder_id, file_name, declared_size, part_size, status, \
          last_activity_at, created_at, updated_at) \
@@ -148,7 +155,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
     let folder = insert_folder(&format!("f-{unique}")).await.map_err(e)?;
     let declared = (c.parts as i64 - 1) * c.part_size + c.last_len;
     let name = format!("big-{unique}.bin");
-    let session_id = insert_session(user_id, folder, &name, declared, c.part_size).await.map_err(e)?;
+    let session_id = insert_session(user_id, folder, &name, declared, c.part_size)
+        .await
+        .map_err(e)?;
     if part_count(declared, c.part_size) != c.parts as i64 {
         return Err("generator produced inconsistent part count".into());
     }
@@ -167,7 +176,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
         Defect::Unsent(_) => {}
         Defect::Lost(lost) => {
             for i in lost {
-                storage::delete(&part_storage_path(session_id, *i as i64)).await.map_err(e)?;
+                storage::delete(&part_storage_path(session_id, *i as i64))
+                    .await
+                    .map_err(e)?;
                 expected_missing.push(*i as i64);
             }
         }
@@ -175,9 +186,12 @@ async fn check_case(c: &Case) -> Result<(), String> {
             let right = expected_len(*index);
             // Length must actually differ from the expected one.
             let len = if *len == right { right + 1 } else { *len };
-            storage::put(&part_storage_path(session_id, *index as i64), Bytes::from(vec![0xEE; len]))
-                .await
-                .map_err(e)?;
+            storage::put(
+                &part_storage_path(session_id, *index as i64),
+                Bytes::from(vec![0xEE; len]),
+            )
+            .await
+            .map_err(e)?;
             expected_actual = declared - right as i64 + len as i64;
         }
     }
@@ -197,7 +211,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
     match (&c.defect, result) {
         (Defect::WrongSize { .. }, Err(UploadError::SizeMismatch { declared: d, actual })) => {
             if d != declared || actual != expected_actual {
-                return Err(format!("size mismatch detail wrong: declared {d} actual {actual}, expected {declared}/{expected_actual}"));
+                return Err(format!(
+                    "size mismatch detail wrong: declared {d} actual {actual}, expected {declared}/{expected_actual}"
+                ));
             }
         }
         (Defect::Unsent(_) | Defect::Lost(_), Err(UploadError::MissingParts(missing))) => {

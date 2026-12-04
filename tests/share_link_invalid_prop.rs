@@ -56,15 +56,17 @@ fn case() -> impl Strategy<Value = Case> {
             "[A-Za-z0-9_-]{43}",
         ],
     )
-        .prop_map(|(reason, folder_target, role_editor, block_download, expired_ago, mode_download, junk)| Case {
-            reason,
-            folder_target,
-            role_editor,
-            block_download,
-            expired_ago,
-            mode_download,
-            junk,
-        })
+        .prop_map(
+            |(reason, folder_target, role_editor, block_download, expired_ago, mode_download, junk)| Case {
+                reason,
+                folder_target,
+                role_editor,
+                block_download,
+                expired_ago,
+                mode_download,
+                junk,
+            },
+        )
 }
 
 fn cases() -> Vec<Case> {
@@ -145,7 +147,9 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let user_id = insert_user().await.map_err(e)?;
     let secret_name = format!("secret-{}", uuid::Uuid::new_v4());
     let root = insert_folder(&format!("{secret_name}-folder"), None).await.map_err(e)?;
-    let file = insert_file(&format!("{secret_name}-file"), root, user_id).await.map_err(e)?;
+    let file = insert_file(&format!("{secret_name}-file"), root, user_id)
+        .await
+        .map_err(e)?;
     let (kind, shareable_id) = if c.folder_target {
         (ShareableKind::Folder, root)
     } else {
@@ -157,8 +161,8 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         Reason::Unknown => c.junk.clone(),
         Reason::Expired | Reason::Revoked => {
             let now: Timestamp = laravel::now().into();
-            let expires_at = (matches!(c.reason, Reason::Expired))
-                .then(|| Timestamp::from_second(now.as_second() + 3600).unwrap());
+            let expires_at =
+                (matches!(c.reason, Reason::Expired)).then(|| Timestamp::from_second(now.as_second() + 3600).unwrap());
             let created = ShareLinkService::create(user_id, kind, shareable_id, role, expires_at, c.block_download)
                 .await
                 .map_err(|err| format!("create: {err:?}"))?;
@@ -189,9 +193,15 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     // Handler level: identical 404 for every reason, with no metadata.
     let mode = if c.mode_download { "download" } else { "preview" };
     let requests = [
-        ("/api/v1/share/access", serde_json::json!({ "token": token, "folder_id": root })),
+        (
+            "/api/v1/share/access",
+            serde_json::json!({ "token": token, "folder_id": root }),
+        ),
         ("/api/v1/share/access", serde_json::json!({ "token": token })),
-        ("/api/v1/share/content", serde_json::json!({ "token": token, "file_id": file, "mode": mode })),
+        (
+            "/api/v1/share/content",
+            serde_json::json!({ "token": token, "file_id": file, "mode": mode }),
+        ),
     ];
     for (uri, body) in requests {
         let (status, json) = post(app, uri, body).await;
@@ -199,7 +209,14 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             return Err(format!("{:?} {uri}: status {status}, expected 404 ({json})", c.reason));
         }
         let text = json.to_string();
-        for leak in [secret_name.as_str(), "viewer", "editor", "expires_at", "block_download", "token_hash"] {
+        for leak in [
+            secret_name.as_str(),
+            "viewer",
+            "editor",
+            "expires_at",
+            "block_download",
+            "token_hash",
+        ] {
             if text.contains(leak) {
                 return Err(format!("{:?} {uri}: body leaks `{leak}`: {text}", c.reason));
             }

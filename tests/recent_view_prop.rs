@@ -53,7 +53,12 @@ fn folder_spec() -> impl Strategy<Value = FolderSpec> {
             1 => prop::collection::vec((0u8..30, prop::bool::weighted(0.15)), 40..90),
         ],
     )
-        .prop_map(|(readable, deleted, updated, files)| FolderSpec { readable, deleted, updated, files })
+        .prop_map(|(readable, deleted, updated, files)| FolderSpec {
+            readable,
+            deleted,
+            updated,
+            files,
+        })
 }
 
 fn case() -> impl Strategy<Value = Case> {
@@ -133,11 +138,7 @@ async fn insert_file(name: &str, folder_id: i64, user_id: i64, updated: u8, dele
         .expect("file id"))
 }
 
-async fn check_case(
-    app: &Application,
-    c: &Case,
-    world: &mut HashMap<(&'static str, i64), u8>,
-) -> Result<(), String> {
+async fn check_case(app: &Application, c: &Case, world: &mut HashMap<(&'static str, i64), u8>) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let tag = uuid::Uuid::new_v4();
     let owner = insert_user().await.map_err(e)?;
@@ -161,7 +162,9 @@ async fn check_case(
             let perm_id = permissions::ensure_permission(&format!("Folder.{folder}.read"))
                 .await
                 .map_err(e)?;
-            permissions::give_permission_to_role(role_id, perm_id).await.map_err(e)?;
+            permissions::give_permission_to_role(role_id, perm_id)
+                .await
+                .map_err(e)?;
         }
         // A global admin sees every live folder in the shared database,
         // including those created by earlier cases (kept in `world`).
@@ -192,7 +195,11 @@ async fn check_case(
     let pages = expected.len().div_ceil(PAGE_SIZE).max(1);
     let mut seen: Vec<((String, i64), u8)> = Vec::new();
     for page in 1..=pages + 1 {
-        let response = app.post(&format!("/api/v1/recent?page={page}")).acting_as(&actor).json(serde_json::json!({})).await;
+        let response = app
+            .post(&format!("/api/v1/recent?page={page}"))
+            .acting_as(&actor)
+            .json(serde_json::json!({}))
+            .await;
         let status = response.status().as_u16();
         let body: serde_json::Value = response.json();
         if status != 200 {
@@ -204,20 +211,26 @@ async fn check_case(
             .as_array()
             .ok_or_else(|| format!("page {page}: no items array in {body}"))?;
         if items.len() > PAGE_SIZE {
-            return Err(format!("page {page} holds {} items, more than {PAGE_SIZE}", items.len()));
+            return Err(format!(
+                "page {page} holds {} items, more than {PAGE_SIZE}",
+                items.len()
+            ));
         }
         // Every page before the last is full; pages past the end are empty.
         let expected_len = expected.len().saturating_sub((page - 1) * PAGE_SIZE).min(PAGE_SIZE);
         if items.len() != expected_len {
-            return Err(format!("page {page} holds {} items, expected {expected_len}: {body}", items.len()));
+            return Err(format!(
+                "page {page} holds {} items, expected {expected_len}: {body}",
+                items.len()
+            ));
         }
         for item in items {
             let kind = item["item_type"].as_str().ok_or("item without item_type")?.to_string();
             let id = item["id"].as_i64().ok_or("item without id")?;
             let key: (&'static str, i64) = (if kind == "file" { "file" } else { "folder" }, id);
-            let updated = *expected
-                .get(&key)
-                .ok_or_else(|| format!("page {page} returned inaccessible or deleted item {kind}#{id}: {item}; tag {tag}"))?;
+            let updated = *expected.get(&key).ok_or_else(|| {
+                format!("page {page} returned inaccessible or deleted item {kind}#{id}: {item}; tag {tag}")
+            })?;
             seen.push(((kind, id), updated));
         }
     }

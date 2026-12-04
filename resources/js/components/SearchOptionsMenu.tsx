@@ -38,7 +38,10 @@ export default function SearchOptionsMenu({ filters, onChange }: SearchOptionsMe
                 Tùy chọn
             </button>
             {open && (
-                <div role="menu" className="absolute right-0 z-20 mt-2 w-64 space-y-2 rounded-md border border-gray-200 bg-white p-3 shadow-lg">
+                <div
+                    role="menu"
+                    className="absolute right-0 z-20 mt-2 w-64 space-y-2 rounded-md border border-gray-200 bg-white p-3 shadow-lg"
+                >
                     <label className="block text-xs text-gray-600">
                         Loại
                         <select

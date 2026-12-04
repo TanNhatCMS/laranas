@@ -45,7 +45,11 @@ pub struct FilterError(pub &'static str);
 fn parse_bound(raw: &str, end_of_day: bool) -> Option<Timestamp> {
     let raw = raw.trim();
     if raw.len() == 10 {
-        let suffix = if end_of_day { "T23:59:59.999999999Z" } else { "T00:00:00Z" };
+        let suffix = if end_of_day {
+            "T23:59:59.999999999Z"
+        } else {
+            "T00:00:00Z"
+        };
         return format!("{raw}{suffix}").parse().ok();
     }
     raw.parse().ok()
@@ -186,7 +190,9 @@ fn extract_docx(bytes: &[u8]) -> Result<String, String> {
                 _ => {}
             },
             Event::Empty(e) if matches!(e.local_name().as_ref(), "tab" | "br") => out.push(' '),
-            Event::Text(t) if in_text => out.push_str(&Ok::<_, String>(t.xml10_content()).map_err(|e| format!("bad text: {e}"))?),
+            Event::Text(t) if in_text => {
+                out.push_str(&Ok::<_, String>(t.xml10_content()).map_err(|e| format!("bad text: {e}"))?)
+            }
             Event::GeneralRef(r) if in_text => match r.resolve_char_ref() {
                 Ok(Some(c)) => out.push(c),
                 _ => match r.as_ref() {
@@ -211,7 +217,8 @@ fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
     if pages.is_empty() {
         return Ok(String::new());
     }
-    doc.extract_text(&pages).map_err(|e| format!("cannot extract pdf text: {e}"))
+    doc.extract_text(&pages)
+        .map_err(|e| format!("cannot extract pdf text: {e}"))
 }
 
 fn truncate_utf8(mut s: String, max: usize) -> String {

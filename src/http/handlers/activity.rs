@@ -6,9 +6,7 @@ use serde_json::{Value, json};
 
 use crate::http::{respond, validate};
 use crate::models::User;
-use crate::services::activity_log::{
-    ActivityFilter, ActivityLogService, ActivityPage, DEFAULT_PER_PAGE, FeedAccess,
-};
+use crate::services::activity_log::{ActivityFilter, ActivityLogService, ActivityPage, DEFAULT_PER_PAGE, FeedAccess};
 use crate::services::messages;
 use crate::services::permissions;
 use crate::services::share_links::ShareableKind;

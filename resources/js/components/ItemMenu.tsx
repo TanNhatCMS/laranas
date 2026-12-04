@@ -37,16 +37,19 @@ export default function ItemMenu(props: ItemViewProps) {
             const actions = actionsFor(item, props.browserItem);
             const has = (a: (typeof actions)[number]) => actions.includes(a);
             entries.push({ label: 'Mở', run: () => props.onOpen(item) });
-            if (has('download') && props.onDownload) entries.push({ label: 'Tải xuống', run: () => props.onDownload?.(item) });
+            if (has('download') && props.onDownload)
+                entries.push({ label: 'Tải xuống', run: () => props.onDownload?.(item) });
             if (has('share') && props.onShare) entries.push({ label: 'Chia sẻ', run: () => props.onShare?.(item) });
-            if (has('star') && props.onToggleStar) entries.push({ label: props.starred ? 'Bỏ sao' : 'Gắn sao', run: () => props.onToggleStar?.(item) });
+            if (has('star') && props.onToggleStar)
+                entries.push({ label: props.starred ? 'Bỏ sao' : 'Gắn sao', run: () => props.onToggleStar?.(item) });
             const folder = isFile(item) ? null : item;
             if (folder && props.onManageUsers && has('rename')) {
                 entries.push({ label: 'Quyền', run: () => props.onManageUsers?.(folder) });
             }
             if (has('rename') && props.onRename) entries.push({ label: 'Đổi tên', run: () => props.onRename?.(item) });
             if (props.onToggleShortcut) entries.push({ label: 'Lối tắt', run: () => props.onToggleShortcut?.(item) });
-            if (has('delete') && props.onDelete) entries.push({ label: 'Xóa', danger: true, run: () => props.onDelete?.(item) });
+            if (has('delete') && props.onDelete)
+                entries.push({ label: 'Xóa', danger: true, run: () => props.onDelete?.(item) });
         }
     }
 
@@ -68,7 +71,10 @@ export default function ItemMenu(props: ItemViewProps) {
                 ⋯
             </button>
             {open && (
-                <ul role="menu" className="absolute right-0 z-20 mt-1 w-40 rounded border border-gray-200 bg-white py-1 shadow-lg">
+                <ul
+                    role="menu"
+                    className="absolute right-0 z-20 mt-1 w-40 rounded border border-gray-200 bg-white py-1 shadow-lg"
+                >
                     {entries.map((entry) => (
                         <li key={entry.label} role="none">
                             <button

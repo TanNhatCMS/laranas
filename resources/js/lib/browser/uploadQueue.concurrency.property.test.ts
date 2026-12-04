@@ -15,7 +15,11 @@ import {
 // enqueued transfer ends in exactly one of the states queued, uploading, completed, failed, expired or cancelled.
 // **Validates: Requirements 11.11, 11.15**
 
-type Event = { kind: 'enqueue' } | { kind: 'finish'; pick: number } | { kind: 'fail'; pick: number } | { kind: 'cancel'; pick: number };
+type Event =
+    | { kind: 'enqueue' }
+    | { kind: 'finish'; pick: number }
+    | { kind: 'fail'; pick: number }
+    | { kind: 'cancel'; pick: number };
 
 const eventArb: fc.Arbitrary<Event> = fc.oneof(
     { weight: 4, arbitrary: fc.constant<Event>({ kind: 'enqueue' }) },
@@ -66,7 +70,8 @@ describe('uploadQueue concurrency (property)', () => {
                     const now = new Set(uploading.map((t) => t.id));
                     const started = [...now].filter((id) => !prevUploading.has(id));
                     // A start never leaves more than 3 uploading (a slot was free).
-                    if (started.length > 0 && now.size > MAX_CONCURRENT_UPLOADS) violation = 'started without free slot';
+                    if (started.length > 0 && now.size > MAX_CONCURRENT_UPLOADS)
+                        violation = 'started without free slot';
                     prevUploading = now;
                 });
 

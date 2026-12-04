@@ -43,9 +43,7 @@ fn upload_error_response(err: UploadError) -> respond::ApiResult {
         UploadError::FolderNotFound => Ok(respond::not_found(messages::not_found("Thư mục"))),
         UploadError::Invalid(message) => Ok(unprocessable(message, Value::Null)),
         UploadError::NotActive(message) => Ok(respond::fail(409, message)),
-        UploadError::QuotaExceeded(exceeded) => {
-            Ok(respond::quota_exceeded(exceeded.used_bytes, exceeded.quota_bytes))
-        }
+        UploadError::QuotaExceeded(exceeded) => Ok(respond::quota_exceeded(exceeded.used_bytes, exceeded.quota_bytes)),
         UploadError::MissingParts(missing) => Ok(unprocessable(
             "Thiếu một số mảnh của tập tin.",
             json!({ "missing_parts": missing }),
@@ -54,10 +52,7 @@ fn upload_error_response(err: UploadError) -> respond::ApiResult {
             "Tổng kích thước các mảnh không khớp với kích thước khai báo.",
             json!({ "declared_size": declared, "actual_size": actual }),
         )),
-        UploadError::ReplaceTooLarge => Ok(respond::fail(
-            413,
-            "Tập tin quá lớn để ghi đè tập tin đã có.",
-        )),
+        UploadError::ReplaceTooLarge => Ok(respond::fail(413, "Tập tin quá lớn để ghi đè tập tin đã có.")),
         UploadError::Version(VersionError::NotFound) => {
             Ok(respond::not_found(messages::not_found("Tập tin hoặc phiên bản")))
         }
@@ -100,7 +95,9 @@ pub async fn init(Authenticated(user): Authenticated<User>, request: Request) ->
     let Some(folder_id) = validate::as_i64(&body, "folder_id") else {
         return Ok(respond::bad_request(messages::required("folder")));
     };
-    let given_name = validate::as_str(&body, "file_name").map(str::trim).filter(|n| !n.is_empty());
+    let given_name = validate::as_str(&body, "file_name")
+        .map(str::trim)
+        .filter(|n| !n.is_empty());
     let relative_path = validate::as_str(&body, "relative_path").filter(|p| !p.is_empty());
     let Some(size) = validate::as_i64(&body, "size") else {
         return Ok(respond::bad_request(messages::required("size")));
@@ -165,7 +162,9 @@ pub async fn part(Authenticated(user): Authenticated<User>, request: Request) ->
     };
     let size = content.len();
     match UploadSessionService::put_part(session_id, user.id, index, content.clone()).await {
-        Ok(()) => Ok(respond::ok(json!({ "session_id": session_id, "index": index, "size": size }))),
+        Ok(()) => Ok(respond::ok(
+            json!({ "session_id": session_id, "index": index, "size": size }),
+        )),
         Err(err) => upload_error_response(err),
     }
 }

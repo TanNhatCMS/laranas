@@ -32,10 +32,7 @@ export function readViewMode(storage: StorageLike | null = defaultStorage()): Vi
 }
 
 /** Returns true when the value was stored. */
-export function writeViewMode(
-    mode: ViewMode,
-    storage: StorageLike | null = defaultStorage(),
-): boolean {
+export function writeViewMode(mode: ViewMode, storage: StorageLike | null = defaultStorage()): boolean {
     if (!storage) return false;
     try {
         storage.setItem(VIEW_MODE_STORAGE_KEY, mode);

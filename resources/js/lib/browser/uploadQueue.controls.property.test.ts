@@ -28,7 +28,11 @@ async function reach(scenario: Scenario) {
         putPart: async () => {},
         complete: async () => {},
     };
-    const queue = createUploadQueue({ transport, maxConcurrent: scenario === 'queued' ? 1 : 3, beforeUnloadTarget: null });
+    const queue = createUploadQueue({
+        transport,
+        maxConcurrent: scenario === 'queued' ? 1 : 3,
+        beforeUnloadTarget: null,
+    });
     if (scenario === 'queued') queue.enqueue({ fileName: 'blocker', size: 1, folderId: null });
     const id = queue.enqueue({ fileName: 'a', size: 1, folderId: null });
     if (scenario === 'cancelled') queue.cancel(id);

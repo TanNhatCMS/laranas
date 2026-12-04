@@ -205,13 +205,19 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         }
     }
 
-    let response = app.post("/api/v1/starred").acting_as(&actor).json(serde_json::json!({})).await;
+    let response = app
+        .post("/api/v1/starred")
+        .acting_as(&actor)
+        .json(serde_json::json!({}))
+        .await;
     let status = response.status().as_u16();
     let body: serde_json::Value = response.json();
     if status != 200 {
         return Err(format!("status {status}: {body}"));
     }
-    let list = body["data"]["items"].as_array().ok_or_else(|| format!("no items array: {body}"))?;
+    let list = body["data"]["items"]
+        .as_array()
+        .ok_or_else(|| format!("no items array: {body}"))?;
     let mut actual = BTreeSet::new();
     for item in list {
         let kind = item["item_type"].as_str().ok_or("missing item_type")?.to_string();

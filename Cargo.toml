@@ -30,7 +30,6 @@ quick-xml = "0.42"
 lopdf = { version = "0.47", default-features = false }
 fs4 = { version = "1.1.1", features = ["sync"] }
 
-
 [dev-dependencies]
 # Property tests; SQLite is enabled for tests only (the app itself targets Postgres).
 proptest = "1"
@@ -38,12 +37,9 @@ laravel-rust = { version = "0.1", features = ["database-sqlite"] }
 # Same crate laravel-rust re-exports, needed for the (non re-exported) `Migrator`.
 laravel_database = { package = "laravel-rust-database", version = "=0.1.5" }
 
-
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
 debug = "line-tables-only"
 
-
 [profile.dev.package."*"]
 debug = false
-

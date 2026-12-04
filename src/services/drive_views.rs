@@ -26,7 +26,9 @@ const SECONDS_PER_DAY: i64 = 86_400;
 /// Nhat quan voi cua so purge: muc bi xoa khi `deleted_at` cu hon 30 ngay,
 /// tuc la `now - deleted_at > 30 ngay` <=> `days_remaining == 0`.
 pub fn days_remaining(deleted_at: Timestamp, now: Timestamp) -> i64 {
-    let purge_at = deleted_at.as_second().saturating_add(TRASH_RETENTION_DAYS * SECONDS_PER_DAY);
+    let purge_at = deleted_at
+        .as_second()
+        .saturating_add(TRASH_RETENTION_DAYS * SECONDS_PER_DAY);
     let left = purge_at.saturating_sub(now.as_second());
     if left <= 0 {
         0
@@ -76,11 +78,7 @@ impl Item {
 
 /// Sap xep `updated_at` giam dan, hoa thi `id` giam dan (on dinh).
 fn sort_recent(items: &mut [Item]) {
-    items.sort_by(|a, b| {
-        b.updated_at()
-            .cmp(&a.updated_at())
-            .then_with(|| b.id().cmp(&a.id()))
-    });
+    items.sort_by(|a, b| b.updated_at().cmp(&a.updated_at()).then_with(|| b.id().cmp(&a.id())));
 }
 
 /// JSON cua mot muc + `item_type` + `starred`.

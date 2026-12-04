@@ -131,7 +131,10 @@ async fn check_case(c: &Case) -> Result<(), String> {
 
         let versions = FileVersionService::list(file_id).await.map_err(e)?;
         if versions.len() != expected_versions {
-            return Err(format!("replace {n}: {} versions, expected {expected_versions}", versions.len()));
+            return Err(format!(
+                "replace {n}: {} versions, expected {expected_versions}",
+                versions.len()
+            ));
         }
         let version = &versions[0]; // newest first
         if version.file_id != file_id {
@@ -142,7 +145,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
         }
         let stored = storage::get(&version.storage_path).await.map_err(e)?;
         if stored.as_ref() != prior.as_slice() {
-            return Err(format!("replace {n}: version content differs from the pre-replace content"));
+            return Err(format!(
+                "replace {n}: version content differs from the pre-replace content"
+            ));
         }
         if version.size != prior.len().to_string() {
             return Err(format!("replace {n}: version size {} != {}", version.size, prior.len()));
@@ -189,7 +194,11 @@ fn overwriting_a_file_preserves_its_prior_content_as_a_version() {
             let _disk = storage::fake("local").expect("fake disk");
             for (n, c) in cases.iter().enumerate() {
                 if let Err(message) = check_case(c).await {
-                    panic!("case {n} failed: {message}\ninitial len {}, replacement lens {:?}", c.initial.len(), c.replacements.iter().map(Vec::len).collect::<Vec<_>>());
+                    panic!(
+                        "case {n} failed: {message}\ninitial len {}, replacement lens {:?}",
+                        c.initial.len(),
+                        c.replacements.iter().map(Vec::len).collect::<Vec<_>>()
+                    );
                 }
             }
         }));

@@ -174,7 +174,9 @@ async fn count(sql_comments: bool) -> Result<i64, String> {
     let n = if sql_comments {
         db::query!("SELECT COUNT(*) FROM comments").scalar::<i64>().await
     } else {
-        db::query!("SELECT COUNT(*) FROM comment_mentions").scalar::<i64>().await
+        db::query!("SELECT COUNT(*) FROM comment_mentions")
+            .scalar::<i64>()
+            .await
     };
     n.map_err(|e| format!("{e:?}")).map(|n| n.unwrap_or(0))
 }
@@ -268,7 +270,9 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         .ok_or_else(|| format!("no comment id in {json}"))?;
     let stored = stored_mentions(comment_id).await?;
     if stored != expected {
-        return Err(format!("stored mentions {stored:?}, expected {expected:?} (body {body:?})"));
+        return Err(format!(
+            "stored mentions {stored:?}, expected {expected:?} (body {body:?})"
+        ));
     }
     if count(false).await? != mentions_before + expected.len() as i64 {
         return Err("mention rows were created for other comments".into());

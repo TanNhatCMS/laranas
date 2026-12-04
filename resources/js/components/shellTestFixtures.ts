@@ -44,7 +44,10 @@ export function browserItemFor(item: Item, canEdit = true): BrowserItem {
     };
 }
 
-export function browserItemsFor(items: readonly Item[], readOnlyKeys: readonly ItemKey[] = []): Map<ItemKey, BrowserItem> {
+export function browserItemsFor(
+    items: readonly Item[],
+    readOnlyKeys: readonly ItemKey[] = [],
+): Map<ItemKey, BrowserItem> {
     return new Map(items.map((i) => [itemKey(i), browserItemFor(i, !readOnlyKeys.includes(itemKey(i)))]));
 }
 

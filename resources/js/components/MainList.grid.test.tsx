@@ -23,7 +23,11 @@ describe('MainList grid thumbnails and icons (Requirements 10.4, 10.8)', () => {
 
     it('shows a file-type icon for files without a thumbnail', () => {
         render(<MainList items={[doc, video, noThumbImage]} view="grid" thumbnailUrl={thumbnailUrl} />);
-        for (const [id, icon] of [[2, '📄'], [3, '🎬'], [4, '🖼️']] as const) {
+        for (const [id, icon] of [
+            [2, '📄'],
+            [3, '🎬'],
+            [4, '🖼️'],
+        ] as const) {
             const tile = screen.getByTestId(`tile-file-${id}`);
             expect(within(tile).queryByRole('img')).toBeNull();
             expect(tile.textContent).toContain(icon);

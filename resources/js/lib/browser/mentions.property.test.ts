@@ -5,14 +5,16 @@ import { segmentComment } from './mentions';
 // Feature: laranas-drive-parity, Property 74: Mention segmentation round trip
 // **Validates: Requirements 12.9**
 describe('mentions property', () => {
-    const body = fc.array(
-        fc.oneof(
-            fc.string({ maxLength: 12 }),
-            fc.stringMatching(/^@[A-Za-z0-9_]{1,8}([.-][A-Za-z0-9_]{1,4})?$/),
-            fc.constantFrom('@', ' ', '\n', 'a@b', '@@x', '@x.', '@é'),
-        ),
-        { maxLength: 10 },
-    ).map((parts) => parts.join(''));
+    const body = fc
+        .array(
+            fc.oneof(
+                fc.string({ maxLength: 12 }),
+                fc.stringMatching(/^@[A-Za-z0-9_]{1,8}([.-][A-Za-z0-9_]{1,4})?$/),
+                fc.constantFrom('@', ' ', '\n', 'a@b', '@@x', '@x.', '@é'),
+            ),
+            { maxLength: 10 },
+        )
+        .map((parts) => parts.join(''));
 
     it('Property 74: segments concatenate to the body and mentions are exactly the @username tokens', () => {
         fc.assert(

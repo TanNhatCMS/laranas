@@ -26,7 +26,9 @@ pub fn routes(route: &mut Router) {
     route.get("/", pages::home).middleware(Authenticate);
     route.get("/starred", pages::starred).middleware(Authenticate);
     route.get("/recent", pages::recent).middleware(Authenticate);
-    route.get("/shared-with-me", pages::shared_with_me).middleware(Authenticate);
+    route
+        .get("/shared-with-me", pages::shared_with_me)
+        .middleware(Authenticate);
 
     // Catch-all nhu Angular `/**` -> ve `/`, nhung rieng /api/* (ca tien to
     // cu da chet lan /api/v1/*) tra 404 JSON de client khong nhan nham redirect.

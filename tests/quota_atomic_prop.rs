@@ -165,7 +165,11 @@ async fn delete_file_rows(file_id: i64) -> laravel::Result<()> {
 async fn run_op(user_id: i64, folders: (i64, i64), op: &Op, before: &Snapshot) -> (laravel::Result<()>, i64) {
     let (root, child) = folders;
     match op {
-        Op::Upload { size, child: in_child, fail } => {
+        Op::Upload {
+            size,
+            child: in_child,
+            fail,
+        } => {
             let (size, fail) = (*size, *fail);
             let folder_id = if *in_child { child } else { root };
             let name = format!("f-{}", uuid::Uuid::new_v4());
@@ -218,7 +222,14 @@ async fn run_op(user_id: i64, folders: (i64, i64), op: &Op, before: &Snapshot) -
                 return (Ok(()), 0);
             }
             let file_id = before.files[pick % before.files.len()].0;
-            let file_size: i64 = before.files.iter().find(|(id, _)| *id == file_id).unwrap().1.parse().unwrap();
+            let file_size: i64 = before
+                .files
+                .iter()
+                .find(|(id, _)| *id == file_id)
+                .unwrap()
+                .1
+                .parse()
+                .unwrap();
             let version_sizes = db::query!("SELECT size FROM file_versions WHERE file_id = {file_id}")
                 .select()
                 .await
@@ -262,8 +273,12 @@ async fn run_op(user_id: i64, folders: (i64, i64), op: &Op, before: &Snapshot) -
 async fn check_sequence(ops: &[Op]) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let user_id = insert_user().await.map_err(e)?;
-    let root = insert_folder(&format!("root-{}", uuid::Uuid::new_v4()), None).await.map_err(e)?;
-    let child = insert_folder(&format!("child-{}", uuid::Uuid::new_v4()), Some(root)).await.map_err(e)?;
+    let root = insert_folder(&format!("root-{}", uuid::Uuid::new_v4()), None)
+        .await
+        .map_err(e)?;
+    let child = insert_folder(&format!("child-{}", uuid::Uuid::new_v4()), Some(root))
+        .await
+        .map_err(e)?;
 
     // Independent model of the committed total (the user starts empty).
     let mut model: i64 = 0;
@@ -288,7 +303,9 @@ async fn check_sequence(ops: &[Op]) -> Result<(), String> {
         if failed {
             // Rollback: quota row (or its absence), files and versions are untouched.
             if before != after {
-                return Err(format!("op {n} {op:?}: rollback changed state\n before: {before:?}\n after:  {after:?}"));
+                return Err(format!(
+                    "op {n} {op:?}: rollback changed state\n before: {before:?}\n after:  {after:?}"
+                ));
             }
             continue;
         }
@@ -345,8 +362,16 @@ fn rolled_back_first_upload_leaves_no_quota_row_and_is_not_double_counted() {
         .unwrap()
         .block_on(app.scope(async || {
             let ops = [
-                Op::Upload { size: 500, child: false, fail: true },
-                Op::Upload { size: 700, child: true, fail: false },
+                Op::Upload {
+                    size: 500,
+                    child: false,
+                    fail: true,
+                },
+                Op::Upload {
+                    size: 700,
+                    child: true,
+                    fail: false,
+                },
             ];
             check_sequence(&ops).await.expect("sequence holds");
         }));

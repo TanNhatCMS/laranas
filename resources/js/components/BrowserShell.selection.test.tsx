@@ -125,7 +125,14 @@ describe('BrowserShell keyboard shortcuts (Requirements 18.10 to 18.14, 18.16)',
 
     it('ignores shortcuts that need rights the Selection lacks', () => {
         const onAction = vi.fn();
-        render(<BrowserShell items={items} browserItems={browserItemsFor(items, ['file:1'])} listProps={{}} onAction={onAction} />);
+        render(
+            <BrowserShell
+                items={items}
+                browserItems={browserItemsFor(items, ['file:1'])}
+                listProps={{}}
+                onAction={onAction}
+            />,
+        );
         check('a.txt');
         key('Delete');
         key('F2');

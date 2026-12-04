@@ -188,7 +188,9 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let folder = insert_folder(&format!("folder-{tag}")).await.map_err(e)?;
     let unrelated = insert_folder(&format!("other-{tag}")).await.map_err(e)?;
     let file = insert_file(&format!("file-{tag}"), folder, owner.id).await.map_err(e)?;
-    let other_file = insert_file(&format!("file2-{tag}"), folder, owner.id).await.map_err(e)?;
+    let other_file = insert_file(&format!("file2-{tag}"), folder, owner.id)
+        .await
+        .map_err(e)?;
 
     match c.actor {
         Actor::Nobody => {}
@@ -226,23 +228,31 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         expected.push((*off, id));
     }
     for off in &c.noise_offsets {
-        insert_activity(model, if c.file_subject { other_file } else { unrelated }, owner.id, *off)
+        insert_activity(
+            model,
+            if c.file_subject { other_file } else { unrelated },
+            owner.id,
+            *off,
+        )
+        .await
+        .map_err(e)?;
+        insert_activity(other_model, other_kind_id, owner.id, *off)
             .await
             .map_err(e)?;
-        insert_activity(other_model, other_kind_id, owner.id, *off).await.map_err(e)?;
     }
     expected.sort_by(|a, b| b.cmp(a));
     let expected_ids: Vec<i64> = expected.iter().map(|(_, id)| *id).collect();
 
     let can_read = !matches!(c.actor, Actor::Nobody | Actor::OtherFolderAdmin);
-    let body = |page: i64, per_page: i64| {
-        serde_json::json!({ "subject_type": kind, "subject_id": subject_id, "page": page, "per_page": per_page })
-    };
+    let body = |page: i64, per_page: i64| serde_json::json!({ "subject_type": kind, "subject_id": subject_id, "page": page, "per_page": per_page });
     let (status, json) = post(app, &actor, body(1, 200)).await;
 
     if !c.item_exists && c.actor != Actor::GlobalAdmin {
         if status != 404 {
-            return Err(format!("{:?} missing item: status {status}, expected 404 ({json})", c.actor));
+            return Err(format!(
+                "{:?} missing item: status {status}, expected 404 ({json})",
+                c.actor
+            ));
         }
         return Ok(());
     }

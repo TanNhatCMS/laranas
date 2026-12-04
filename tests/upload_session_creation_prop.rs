@@ -176,7 +176,10 @@ async fn check_case(c: &Case) -> Result<(), String> {
         return Err("status returned a different or non in_progress session".into());
     }
     if !st.received_parts.is_empty() || st.part_count != init.part_count {
-        return Err(format!("fresh session: received {:?}, part_count {}", st.received_parts, st.part_count));
+        return Err(format!(
+            "fresh session: received {:?}, part_count {}",
+            st.received_parts, st.part_count
+        ));
     }
 
     // Usable: the first part is accepted when it is small enough to send cheaply.
@@ -185,7 +188,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
         UploadSessionService::put_part(init.session_id, user_id, 0, Bytes::from(vec![7u8; first as usize]))
             .await
             .map_err(|err| format!("put_part failed: {err:?}"))?;
-        let st = UploadSessionService::status(init.session_id, user_id).await.map_err(|err| format!("{err:?}"))?;
+        let st = UploadSessionService::status(init.session_id, user_id)
+            .await
+            .map_err(|err| format!("{err:?}"))?;
         if st.received_parts != vec![0] {
             return Err(format!("after put_part received {:?}", st.received_parts));
         }

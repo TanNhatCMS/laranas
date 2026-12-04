@@ -60,9 +60,7 @@ describe('upload retry parts', () => {
                     expect(queue.retry(id)).toBe(true);
                     await queue.idle();
 
-                    const expected = Array.from({ length: count }, (_, i) => i).filter(
-                        (i) => !heldAtRetry.includes(i),
-                    );
+                    const expected = Array.from({ length: count }, (_, i) => i).filter((i) => !heldAtRetry.includes(i));
                     expect(sent).toEqual(expected);
                     expect(queue.getTransfers()[0].status).toBe('completed');
                 },

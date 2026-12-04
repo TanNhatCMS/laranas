@@ -5,10 +5,7 @@ import type { ConflictDecision } from './types-admission';
 
 // Small alphabet so collisions with existing names and "base (n).ext" names are likely.
 const nameArb = fc
-    .tuple(
-        fc.constantFrom('a', 'a (1)', 'a (2)'),
-        fc.constantFrom('', '.txt'),
-    )
+    .tuple(fc.constantFrom('a', 'a (1)', 'a (2)'), fc.constantFrom('', '.txt'))
     .map(([base, ext]) => base + ext);
 
 const decisionArb: fc.Arbitrary<ConflictDecision> = fc.record({

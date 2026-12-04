@@ -62,7 +62,10 @@ pub enum UploadError {
     /// Thieu manh (handler: 422, liet ke chi so). Phien duoc giu nguyen.
     MissingParts(Vec<i64>),
     /// Tong kich thuoc cac manh khac `declared_size` (handler: 422). Phien duoc giu nguyen.
-    SizeMismatch { declared: i64, actual: i64 },
+    SizeMismatch {
+        declared: i64,
+        actual: i64,
+    },
     /// File dich da ton tai va qua lon de ghi de qua `FileVersionService`.
     ReplaceTooLarge,
     /// Loi tu dich vu phien ban khi ghi de file co san.
@@ -149,7 +152,10 @@ fn assembled_storage_path(session_id: i64) -> String {
 /// Loai file theo duoi ten (khong co MIME that khi ghep manh). Cung bang
 /// phan loai voi `determine_file_type` (image/video/audio/document/file).
 fn file_type_for_name(name: &str) -> &'static str {
-    let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .unwrap_or_default();
     match ext.as_str() {
         "jpg" | "jpeg" | "png" | "gif" | "bmp" | "svg" | "webp" => "image",
         "mp4" | "ogg" | "webm" => "video",
@@ -256,7 +262,9 @@ impl UploadSessionService {
     /// Luu mot manh (Req 11.2, 11.10). Gui lai cung chi so thay the manh cu,
     /// khong loi; luon dung mot ban luu cho moi chi so.
     pub async fn put_part(session_id: i64, user_id: i64, index: i64, content: Bytes) -> Result<(), UploadError> {
-        let session = Self::find_owned(session_id, user_id).await?.ok_or(UploadError::NotFound)?;
+        let session = Self::find_owned(session_id, user_id)
+            .await?
+            .ok_or(UploadError::NotFound)?;
         if session.status != STATUS_IN_PROGRESS {
             return Err(UploadError::NotActive(format!("Upload session is {}", session.status)));
         }
@@ -294,7 +302,9 @@ impl UploadSessionService {
     /// Truy van phien de tiep tuc (Req 11.5). Phien `expired`/`completed`
     /// van tra duoc (kem `status`) de client biet phai tao phien moi.
     pub async fn status(session_id: i64, user_id: i64) -> Result<SessionStatus, UploadError> {
-        let session = Self::find_owned(session_id, user_id).await?.ok_or(UploadError::NotFound)?;
+        let session = Self::find_owned(session_id, user_id)
+            .await?
+            .ok_or(UploadError::NotFound)?;
         let received_parts = Self::received_indexes(session_id).await?;
         let part_count = part_count(session.declared_size, session.part_size);
         Ok(SessionStatus {
@@ -317,7 +327,9 @@ impl UploadSessionService {
     /// file giu nguyen phien va cac manh. `versions_limit` la
     /// `UploadConfig::max_file_versions` (dung khi ghi de file co san).
     pub async fn complete(session_id: i64, user_id: i64, versions_limit: usize) -> Result<Completed, UploadError> {
-        let session = Self::find_owned(session_id, user_id).await?.ok_or(UploadError::NotFound)?;
+        let session = Self::find_owned(session_id, user_id)
+            .await?
+            .ok_or(UploadError::NotFound)?;
         if session.status != STATUS_IN_PROGRESS {
             return Err(UploadError::NotActive(format!("Upload session is {}", session.status)));
         }
@@ -369,7 +381,8 @@ impl UploadSessionService {
     /// doc ca file vao bo nho). Tra duong dan object.
     async fn assemble_to(session_id: i64, count: i64, destination: &str) -> laravel::Result<()> {
         let disk = storage::default_disk()?;
-        disk.write_stream(destination, parts_stream(disk.clone(), session_id, count)).await
+        disk.write_stream(destination, parts_stream(disk.clone(), session_id, count))
+            .await
     }
 
     async fn complete_create(session: &UploadSession, count: i64) -> Result<Completed, UploadError> {

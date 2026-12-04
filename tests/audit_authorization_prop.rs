@@ -46,7 +46,12 @@ fn case() -> impl Strategy<Value = Case> {
         1u32..5,
         1u32..100,
     )
-        .prop_map(|(actor, with_filters, page, per_page)| Case { actor, with_filters, page, per_page })
+        .prop_map(|(actor, with_filters, page, per_page)| Case {
+            actor,
+            with_filters,
+            page,
+            per_page,
+        })
 }
 
 fn cases() -> Vec<Case> {
@@ -106,14 +111,22 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
 async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let actor = insert_user().await.map_err(e)?;
-    let folder = insert_folder(&format!("audit-{}", uuid::Uuid::new_v4())).await.map_err(e)?;
+    let folder = insert_folder(&format!("audit-{}", uuid::Uuid::new_v4()))
+        .await
+        .map_err(e)?;
 
     match c.actor {
         Actor::Nobody => {}
         Actor::GlobalAdmin => permissions::assign_role(actor.id, "admin").await.map_err(e)?,
-        Actor::FolderAdmin => permissions::assign_role(actor.id, &format!("Folder.{folder}.admin")).await.map_err(e)?,
-        Actor::FolderEditor => permissions::assign_role(actor.id, &format!("Folder.{folder}.editor")).await.map_err(e)?,
-        Actor::FolderViewer => permissions::assign_role(actor.id, &format!("Folder.{folder}.viewer")).await.map_err(e)?,
+        Actor::FolderAdmin => permissions::assign_role(actor.id, &format!("Folder.{folder}.admin"))
+            .await
+            .map_err(e)?,
+        Actor::FolderEditor => permissions::assign_role(actor.id, &format!("Folder.{folder}.editor"))
+            .await
+            .map_err(e)?,
+        Actor::FolderViewer => permissions::assign_role(actor.id, &format!("Folder.{folder}.viewer"))
+            .await
+            .map_err(e)?,
     }
 
     let body = if c.with_filters {

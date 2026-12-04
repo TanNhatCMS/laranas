@@ -100,7 +100,9 @@ export default function PreviewPane({
                     ← Quay lại
                 </button>
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm">
-                    {breadcrumb && onNavigateFolder && <Breadcrumb segments={breadcrumb} onNavigate={onNavigateFolder} />}
+                    {breadcrumb && onNavigateFolder && (
+                        <Breadcrumb segments={breadcrumb} onNavigate={onNavigateFolder} />
+                    )}
                     <span aria-hidden="true" className="text-gray-400">
                         /
                     </span>

@@ -36,9 +36,18 @@ struct LinkSpec {
 }
 
 fn link_spec() -> impl Strategy<Value = LinkSpec> {
-    (any::<bool>(), any::<bool>(), any::<bool>(), proptest::option::of(60i64..10_000_000)).prop_map(
-        |(folder, editor, block_download, expires_in)| LinkSpec { folder, editor, block_download, expires_in },
+    (
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        proptest::option::of(60i64..10_000_000),
     )
+        .prop_map(|(folder, editor, block_download, expires_in)| LinkSpec {
+            folder,
+            editor,
+            block_download,
+            expires_in,
+        })
 }
 
 fn cases() -> Vec<Vec<LinkSpec>> {
@@ -124,7 +133,9 @@ async fn check_case(specs: &[LinkSpec]) -> Result<(), String> {
             (ShareableKind::File, file_id)
         };
         let role = if spec.editor { "editor" } else { "viewer" };
-        let expires = spec.expires_in.map(|s| Timestamp::from_second(now.as_second() + s).unwrap());
+        let expires = spec
+            .expires_in
+            .map(|s| Timestamp::from_second(now.as_second() + s).unwrap());
         let created = ShareLinkService::create(user_id, kind, target, role, expires, spec.block_download)
             .await
             .map_err(|err| format!("create {spec:?}: {err:?}"))?;
@@ -138,7 +149,10 @@ async fn check_case(specs: &[LinkSpec]) -> Result<(), String> {
             .map_err(e)?
             .ok_or_else(|| format!("{spec:?}: valid token did not resolve"))?;
         if resolved.link.id != created.link.id || resolved.kind != *kind || resolved.link.shareable_id != *target {
-            return Err(format!("{spec:?}: token resolved to a different link/target: {:?}", resolved.link));
+            return Err(format!(
+                "{spec:?}: token resolved to a different link/target: {:?}",
+                resolved.link
+            ));
         }
         let access = resolved.access;
         let want_write = spec.editor;

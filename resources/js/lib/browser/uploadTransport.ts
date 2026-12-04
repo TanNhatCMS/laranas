@@ -59,7 +59,11 @@ export function createHttpUploadTransport(options: HttpUploadTransportOptions = 
         return { Accept: 'application/json', 'X-XSRF-TOKEN': token(), ...extra };
     }
 
-    async function postJson<T>(path: string, body: Record<string, unknown>, signal: AbortSignal): Promise<ApiEnvelope<T>> {
+    async function postJson<T>(
+        path: string,
+        body: Record<string, unknown>,
+        signal: AbortSignal,
+    ): Promise<ApiEnvelope<T>> {
         const res = await doFetch(path, {
             method: 'POST',
             credentials: 'same-origin',
@@ -107,13 +111,16 @@ export function createHttpUploadTransport(options: HttpUploadTransportOptions = 
         async putPart(sessionId: string, index: number, signal: AbortSignal): Promise<void> {
             const { file, partSize } = holding(sessionId);
             const body = file.slice(index * partSize, Math.min(file.size, (index + 1) * partSize));
-            const res = await doFetch(`/api/v1/upload/part?session_id=${encodeURIComponent(sessionId)}&index=${index}`, {
-                method: 'PUT',
-                credentials: 'same-origin',
-                headers: headers({ 'Content-Type': 'application/octet-stream' }),
-                body,
-                signal,
-            });
+            const res = await doFetch(
+                `/api/v1/upload/part?session_id=${encodeURIComponent(sessionId)}&index=${index}`,
+                {
+                    method: 'PUT',
+                    credentials: 'same-origin',
+                    headers: headers({ 'Content-Type': 'application/octet-stream' }),
+                    body,
+                    signal,
+                },
+            );
             await readEnvelope(res);
         },
 

@@ -215,7 +215,6 @@ export function createUploadQueue(options: UploadQueueOptions): UploadQueue {
             let partCount = start.partCount;
             if (sessionId === null) {
                 const { folderName: _ignored, ...request } = start.request;
-                void _ignored;
                 const init = await transport.init(request, signal);
                 if (!ownsRun(id, controller)) return;
                 sessionId = init.sessionId;

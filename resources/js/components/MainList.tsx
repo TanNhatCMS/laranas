@@ -57,7 +57,8 @@ export default function MainList(props: MainListProps) {
     const selection = props.selection ?? localSelection;
     const setSort = (column: SortColumn) =>
         props.onSortChange ? props.onSortChange(column) : setLocalSort(nextSort(localSort, column));
-    const setSelection = (s: Selection) => (props.onSelectionChange ? props.onSelectionChange(s) : setLocalSelection(s));
+    const setSelection = (s: Selection) =>
+        props.onSelectionChange ? props.onSelectionChange(s) : setLocalSelection(s);
 
     const sorted = useMemo(() => sortItems(items, sort.column, sort.direction), [items, sort]);
 
@@ -109,7 +110,10 @@ export default function MainList(props: MainListProps) {
         );
         if (result.ok) {
             const dropTarget: DropTarget = { folderId: folder.id };
-            props.onDropItems?.(keys.filter((k) => dragged.some((d) => keyOf(d) === k)), dropTarget);
+            props.onDropItems?.(
+                keys.filter((k) => dragged.some((d) => keyOf(d) === k)),
+                dropTarget,
+            );
         } else props.onDropRejected?.(result.reason, folder);
     };
 
@@ -180,7 +184,9 @@ export default function MainList(props: MainListProps) {
                             renaming={props.renamingKey === key}
                             siblingNames={
                                 props.renamingKey === key
-                                    ? items.filter((i) => keyOf(i) !== key && isFile(i) === isFile(item)).map((i) => i.name)
+                                    ? items
+                                          .filter((i) => keyOf(i) !== key && isFile(i) === isFile(item))
+                                          .map((i) => i.name)
                                     : undefined
                             }
                             onRenameCommit={props.onRenameCommit}

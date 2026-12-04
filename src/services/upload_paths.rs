@@ -38,7 +38,9 @@ pub fn parse_relative_path(path: &str) -> Result<RelativePath, String> {
         return Err("relative_path must use '/' as separator".into());
     }
     let mut segments: Vec<&str> = path.split('/').collect();
-    if segments.first().is_some_and(|first| first.len() >= 2 && first.as_bytes()[1] == b':' && first.as_bytes()[0].is_ascii_alphabetic()) {
+    if segments.first().is_some_and(|first| {
+        first.len() >= 2 && first.as_bytes()[1] == b':' && first.as_bytes()[0].is_ascii_alphabetic()
+    }) {
         return Err("relative_path must not be absolute".into());
     }
     for segment in &segments {
@@ -70,13 +72,13 @@ pub fn parse_relative_path(path: &str) -> Result<RelativePath, String> {
 /// cuc), role cua member cha duoc ke thua — giong `folders/create`.
 /// Thu muc da co (chua xoa mem, cung ten, cung cha) duoc dung lai.
 pub async fn ensure_subfolders(user: &User, parent_id: i64, folders: &[String]) -> Result<i64, UploadError> {
-    let mut current = Folder::find_alive(parent_id).await?.ok_or(UploadError::FolderNotFound)?;
+    let mut current = Folder::find_alive(parent_id)
+        .await?
+        .ok_or(UploadError::FolderNotFound)?;
     let is_admin = user.has_role("admin").await?;
     for name in folders {
         let existing = Folder::query()
-            .filter(
-                Folder::deleted_at.is_null() & Folder::name.eq(name.as_str()) & Folder::folder_id.eq(current.id),
-            )
+            .filter(Folder::deleted_at.is_null() & Folder::name.eq(name.as_str()) & Folder::folder_id.eq(current.id))
             .first()
             .await?;
         current = match existing {

@@ -110,10 +110,12 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
 }
 
 async fn session_count(user_id: i64) -> laravel::Result<i64> {
-    Ok(db::query!("SELECT COUNT(*) FROM upload_sessions WHERE user_id = {user_id}")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0))
+    Ok(
+        db::query!("SELECT COUNT(*) FROM upload_sessions WHERE user_id = {user_id}")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(0),
+    )
 }
 
 async fn check_case(c: &Case) -> Result<(), String> {
@@ -133,7 +135,10 @@ async fn check_case(c: &Case) -> Result<(), String> {
     if c.size <= remaining {
         let init = result.map_err(|err| format!("init rejected a size within remaining quota: {err:?}"))?;
         if init.session_id <= 0 || sessions != 1 {
-            return Err(format!("accepted but session id {} / row count {sessions}", init.session_id));
+            return Err(format!(
+                "accepted but session id {} / row count {sessions}",
+                init.session_id
+            ));
         }
     } else {
         match result {

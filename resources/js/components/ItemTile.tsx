@@ -62,11 +62,7 @@ export default function ItemTile(props: ItemViewProps) {
                     <ItemMenu {...props} />
                 </span>
             </div>
-            <button
-                type="button"
-                className="flex h-24 items-center justify-center"
-                onClick={() => props.onOpen(item)}
-            >
+            <button type="button" className="flex h-24 items-center justify-center" onClick={() => props.onOpen(item)}>
                 {thumb && !thumbFailed ? (
                     <img
                         src={thumb}

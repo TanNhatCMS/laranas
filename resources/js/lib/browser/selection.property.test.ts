@@ -1,14 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
-import {
-    contextMenuOn,
-    itemKey,
-    prune,
-    replace,
-    selectAll,
-    type ItemKey,
-    type KeyedItem,
-} from './selection';
+import { contextMenuOn, itemKey, prune, replace, selectAll, type ItemKey, type KeyedItem } from './selection';
 
 const itemArb: fc.Arbitrary<KeyedItem> = fc.oneof(
     fc.record({ id: fc.integer({ min: 1, max: 50 }), size: fc.nat() }),

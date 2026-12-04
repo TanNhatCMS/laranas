@@ -129,13 +129,10 @@ impl FileVersionService {
     /// moi, roi noi dung cua `version_number` tro thanh noi dung file.
     /// Phien ban duoc chon van con. Hash noi dung sau khoi phuc bang
     /// `content_hash` cua phien ban.
-    pub async fn restore(
-        file: &File,
-        version_number: i64,
-        actor_id: i64,
-        limit: usize,
-    ) -> Result<File, VersionError> {
-        let version = Self::find(file.id, version_number).await?.ok_or(VersionError::NotFound)?;
+    pub async fn restore(file: &File, version_number: i64, actor_id: i64, limit: usize) -> Result<File, VersionError> {
+        let version = Self::find(file.id, version_number)
+            .await?
+            .ok_or(VersionError::NotFound)?;
         let (current, path) = Self::load_current(file).await?;
         let target = storage_service::read_object(&version.storage_path).await?;
         if hash_content(&target) != version.content_hash {
@@ -152,7 +149,11 @@ impl FileVersionService {
         if fresh.file_type == "link" {
             return Err(VersionError::NoContent);
         }
-        let path = fresh.path.clone().filter(|p| !p.is_empty()).ok_or(VersionError::NoContent)?;
+        let path = fresh
+            .path
+            .clone()
+            .filter(|p| !p.is_empty())
+            .ok_or(VersionError::NoContent)?;
         let bytes = storage_service::read_object(&path).await?;
         Ok((bytes, path))
     }
@@ -241,7 +242,9 @@ impl FileVersionService {
     /// `delete_objects` sau commit.
     pub async fn detach_all(file_id: i64) -> laravel::Result<Vec<String>> {
         let paths = Self::list(file_id).await?.into_iter().map(|v| v.storage_path).collect();
-        db::query!("DELETE FROM file_versions WHERE file_id = {file_id}").update().await?;
+        db::query!("DELETE FROM file_versions WHERE file_id = {file_id}")
+            .update()
+            .await?;
         Ok(paths)
     }
 

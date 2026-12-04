@@ -35,7 +35,15 @@ const LABELS: Record<BrowserAction, string> = {
     details: 'Details',
 };
 
-export default function ContextMenu({ position, actions, extra = [], onAction, onClose, sheet = false, allStarred = false }: ContextMenuProps) {
+export default function ContextMenu({
+    position,
+    actions,
+    extra = [],
+    onAction,
+    onClose,
+    sheet = false,
+    allStarred = false,
+}: ContextMenuProps) {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') onClose();
@@ -51,7 +59,10 @@ export default function ContextMenu({ position, actions, extra = [], onAction, o
             type="button"
             role="menuitem"
             className="block w-full px-4 py-2 text-left text-sm hover:bg-gray-100"
-            onClick={() => { e.run(); onClose(); }}
+            onClick={() => {
+                e.run();
+                onClose();
+            }}
         >
             {e.label}
         </button>
@@ -63,7 +74,10 @@ export default function ContextMenu({ position, actions, extra = [], onAction, o
             type="button"
             role="menuitem"
             className={`block w-full px-4 py-2 text-left text-sm hover:bg-gray-100 ${a === 'delete' ? 'text-red-600' : ''}`}
-            onClick={() => { onAction(a); onClose(); }}
+            onClick={() => {
+                onAction(a);
+                onClose();
+            }}
         >
             {a === 'star' && allStarred ? 'Unstar' : LABELS[a]}
         </button>
@@ -71,9 +85,23 @@ export default function ContextMenu({ position, actions, extra = [], onAction, o
 
     return (
         <>
-            <div className="fixed inset-0 z-40" data-testid="context-menu-backdrop" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
+            <div
+                className="fixed inset-0 z-40"
+                data-testid="context-menu-backdrop"
+                onClick={onClose}
+                onContextMenu={(e) => {
+                    e.preventDefault();
+                    onClose();
+                }}
+            />
             {sheet ? (
-                <div role="menu" className="fixed inset-x-0 bottom-0 z-50 rounded-t-lg border border-gray-200 bg-white py-2 shadow-lg">{items}{extraButtons}</div>
+                <div
+                    role="menu"
+                    className="fixed inset-x-0 bottom-0 z-50 rounded-t-lg border border-gray-200 bg-white py-2 shadow-lg"
+                >
+                    {items}
+                    {extraButtons}
+                </div>
             ) : (
                 <div
                     role="menu"

@@ -26,7 +26,15 @@ describe('EmptyState (Requirement 18.20)', () => {
     });
 
     it('is what BrowserShell renders for an empty list on the given page', () => {
-        render(<BrowserShell items={[]} browserItems={new Map()} emptyPage="starred" listProps={{}} onAction={() => undefined} />);
+        render(
+            <BrowserShell
+                items={[]}
+                browserItems={new Map()}
+                emptyPage="starred"
+                listProps={{}}
+                onAction={() => undefined}
+            />,
+        );
         expect(screen.getByText(EMPTY_STATES.starred.title)).toBeTruthy();
     });
 

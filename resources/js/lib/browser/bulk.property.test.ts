@@ -7,20 +7,18 @@ import type { BulkItemResult } from './types-admission';
 // Feature: laranas-drive-parity, Property 68: Bulk results split into applied items and listed failures
 // **Validates: Requirements 18.17**
 describe('bulk results property', () => {
-    const resultsArb = fc
-        .uniqueArray(fc.integer({ min: 1, max: 10_000 }), { maxLength: 40 })
-        .chain((ids) =>
-            fc.tuple(
-                ...ids.map((id) =>
-                    fc.record({
-                        id: fc.constant(id),
-                        name: fc.string({ minLength: 1, maxLength: 12 }),
-                        ok: fc.boolean(),
-                        reason: fc.option(fc.string({ minLength: 1, maxLength: 20 }), { nil: undefined }),
-                    }),
-                ),
+    const resultsArb = fc.uniqueArray(fc.integer({ min: 1, max: 10_000 }), { maxLength: 40 }).chain((ids) =>
+        fc.tuple(
+            ...ids.map((id) =>
+                fc.record({
+                    id: fc.constant(id),
+                    name: fc.string({ minLength: 1, maxLength: 12 }),
+                    ok: fc.boolean(),
+                    reason: fc.option(fc.string({ minLength: 1, maxLength: 20 }), { nil: undefined }),
+                }),
             ),
-        ) as fc.Arbitrary<BulkItemResult[]>;
+        ),
+    ) as fc.Arbitrary<BulkItemResult[]>;
 
     it('splits into disjoint applied and failures covering the selection', () => {
         fc.assert(

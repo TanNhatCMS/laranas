@@ -112,14 +112,19 @@ async fn insert_session(user_id: i64, folder_id: i64, file_name: &str, declared_
     )
     .insert()
     .await?;
-    Ok(db::query!("SELECT id FROM upload_sessions WHERE file_name = {file_name}")
-        .scalar::<i64>()
-        .await?
-        .expect("session id"))
+    Ok(
+        db::query!("SELECT id FROM upload_sessions WHERE file_name = {file_name}")
+            .scalar::<i64>()
+            .await?
+            .expect("session id"),
+    )
 }
 
 fn part_bytes(declared: i64, index: i64) -> Bytes {
-    Bytes::from(vec![index as u8; expected_part_size(declared, PART_SIZE, index) as usize])
+    Bytes::from(vec![
+        index as u8;
+        expected_part_size(declared, PART_SIZE, index) as usize
+    ])
 }
 
 async fn check_case(c: &Case) -> Result<(), String> {
@@ -156,9 +161,14 @@ async fn check_case(c: &Case) -> Result<(), String> {
         if step % 2 == 0 {
             if let Some(raw_other) = other_iter.next() {
                 let other_index = (*raw_other as i64) % other_count;
-                UploadSessionService::put_part(other, user_id, other_index, part_bytes(c.other_declared_size, other_index))
-                    .await
-                    .map_err(up)?;
+                UploadSessionService::put_part(
+                    other,
+                    user_id,
+                    other_index,
+                    part_bytes(c.other_declared_size, other_index),
+                )
+                .await
+                .map_err(up)?;
             }
         }
 
@@ -178,9 +188,14 @@ async fn check_case(c: &Case) -> Result<(), String> {
     // Other sessions of the same user never leak into this session's report.
     for raw_other in other_iter {
         let other_index = (*raw_other as i64) % other_count;
-        UploadSessionService::put_part(other, user_id, other_index, part_bytes(c.other_declared_size, other_index))
-            .await
-            .map_err(up)?;
+        UploadSessionService::put_part(
+            other,
+            user_id,
+            other_index,
+            part_bytes(c.other_declared_size, other_index),
+        )
+        .await
+        .map_err(up)?;
     }
     let status = UploadSessionService::status(session, user_id).await.map_err(up)?;
     let want: Vec<i64> = expected.iter().copied().collect();

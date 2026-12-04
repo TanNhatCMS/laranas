@@ -18,7 +18,8 @@ function setup() {
     );
     const add = async (n: number) => {
         await act(async () => {
-            for (let i = 0; i < n; i += 1) queue.enqueue({ fileName: `f${i}.txt`, size: 10, folderId: 1, folderName: 'Docs' });
+            for (let i = 0; i < n; i += 1)
+                queue.enqueue({ fileName: `f${i}.txt`, size: 10, folderId: 1, folderName: 'Docs' });
             await flush();
         });
     };

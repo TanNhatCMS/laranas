@@ -11,10 +11,18 @@ export default function BulkFailureDialog({ appliedCount, failures, onClose }: B
     if (failures.length === 0) return null;
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-            <div role="alertdialog" aria-modal="true" aria-labelledby="bulk-failure-title" className="w-full max-w-md rounded bg-white p-4 shadow-lg">
-                <h2 id="bulk-failure-title" className="text-lg font-semibold">Some items could not be processed</h2>
+            <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="bulk-failure-title"
+                className="w-full max-w-md rounded bg-white p-4 shadow-lg"
+            >
+                <h2 id="bulk-failure-title" className="text-lg font-semibold">
+                    Some items could not be processed
+                </h2>
                 <p className="mt-1 text-sm text-gray-600">
-                    {appliedCount} item{appliedCount === 1 ? '' : 's'} succeeded and stay applied. {failures.length} failed:
+                    {appliedCount} item{appliedCount === 1 ? '' : 's'} succeeded and stay applied. {failures.length}{' '}
+                    failed:
                 </p>
                 <ul className="mt-2 max-h-60 space-y-1 overflow-auto text-sm">
                     {failures.map((f) => (
@@ -24,7 +32,11 @@ export default function BulkFailureDialog({ appliedCount, failures, onClose }: B
                     ))}
                 </ul>
                 <div className="mt-4 text-right">
-                    <button type="button" className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white" onClick={onClose}>
+                    <button
+                        type="button"
+                        className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white"
+                        onClick={onClose}
+                    >
                         Close
                     </button>
                 </div>

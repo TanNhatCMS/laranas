@@ -56,21 +56,51 @@ const MODEL_TYPE: &str = "App\\Models\\User";
 const TABLES: &[(&str, &[&str])] = &[
     (
         "users",
-        &["id", "name", "username", "password", "remember_token", "created_at", "updated_at"],
+        &[
+            "id",
+            "name",
+            "username",
+            "password",
+            "remember_token",
+            "created_at",
+            "updated_at",
+        ],
     ),
     (
         "folders",
-        &["id", "name", "permission", "folder_id", "deleted_at", "created_at", "updated_at"],
+        &[
+            "id",
+            "name",
+            "permission",
+            "folder_id",
+            "deleted_at",
+            "created_at",
+            "updated_at",
+        ],
     ),
     (
         "files",
         &[
-            "id", "name", "path", "type", "size", "folder_id", "user_id", "deleted_at", "created_at",
+            "id",
+            "name",
+            "path",
+            "type",
+            "size",
+            "folder_id",
+            "user_id",
+            "deleted_at",
+            "created_at",
             "updated_at",
         ],
     ),
-    ("folder_shortcuts", &["id", "user_id", "folder_id", "created_at", "updated_at"]),
-    ("file_shortcuts", &["id", "user_id", "file_id", "created_at", "updated_at"]),
+    (
+        "folder_shortcuts",
+        &["id", "user_id", "folder_id", "created_at", "updated_at"],
+    ),
+    (
+        "file_shortcuts",
+        &["id", "user_id", "file_id", "created_at", "updated_at"],
+    ),
     ("roles", &["id", "name", "guard_name", "created_at", "updated_at"]),
     ("permissions", &["id", "name", "guard_name", "created_at", "updated_at"]),
     ("model_has_roles", &["role_id", "model_type", "model_id", "created_at"]),
@@ -134,7 +164,11 @@ fn statements(p: &Params) -> Vec<String> {
     let mut out = Vec::new();
 
     for i in 1..=p.users {
-        let remember = if next() % 2 == 0 { "NULL".to_owned() } else { lit(&stem(i + 1)) };
+        let remember = if next() % 2 == 0 {
+            "NULL".to_owned()
+        } else {
+            lit(&stem(i + 1))
+        };
         out.push(format!(
             "INSERT INTO users (id, name, username, password, remember_token, created_at, updated_at) \
              VALUES ({i}, {}, {}, {}, {remember}, '{TS}', '{TS}')",
@@ -147,7 +181,11 @@ fn statements(p: &Params) -> Vec<String> {
     let perms = ["read", "create,read", "create,read,update,delete"];
     for i in 1..=p.folders {
         let parent = (i > 1 && next() % 3 != 0).then(|| 1 + (next() % (i - 1)) as i64);
-        let deleted = if next() % 4 == 0 { format!("'{TS}'") } else { "NULL".to_owned() };
+        let deleted = if next() % 4 == 0 {
+            format!("'{TS}'")
+        } else {
+            "NULL".to_owned()
+        };
         out.push(format!(
             "INSERT INTO folders (id, name, permission, folder_id, deleted_at, created_at, updated_at) \
              VALUES ({i}, {}, {}, {}, {deleted}, '{TS}', '{TS}')",
@@ -160,8 +198,16 @@ fn statements(p: &Params) -> Vec<String> {
     let kinds = ["link", "document", "image", "video", "audio", "file"];
     let files = if p.users > 0 && p.folders > 0 { p.files } else { 0 };
     for i in 1..=files {
-        let name = if next() % 5 == 0 { "NULL".to_owned() } else { lit(&format!("{}-{i}", stem(i))) };
-        let deleted = if next() % 4 == 0 { format!("'{TS}'") } else { "NULL".to_owned() };
+        let name = if next() % 5 == 0 {
+            "NULL".to_owned()
+        } else {
+            lit(&format!("{}-{i}", stem(i)))
+        };
+        let deleted = if next() % 4 == 0 {
+            format!("'{TS}'")
+        } else {
+            "NULL".to_owned()
+        };
         out.push(format!(
             "INSERT INTO files (id, name, path, \"type\", size, folder_id, user_id, deleted_at, created_at, updated_at) \
              VALUES ({i}, {name}, {}, {}, {}, {}, {}, {deleted}, '{TS}', '{TS}')",
@@ -400,22 +446,40 @@ fn split(all: &Migrations) -> (Migrations, Migrations) {
             old.push(*migration);
         }
     }
-    assert!(new.len() >= NEW_TABLES.len(), "expected the new migration files to be registered");
+    assert!(
+        new.len() >= NEW_TABLES.len(),
+        "expected the new migration files to be registered"
+    );
     (Migrations::__new(1, false, old), Migrations::__new(2, false, new))
 }
 
 async fn check_case(db: &AnyConnection, all: &Migrations, statements: &[String]) -> Result<(), String> {
     let (old, _) = split(all);
-    let before_migrator = Migrator { connection: db.clone(), migrations: &old };
-    before_migrator.migrate(|_| {}).await.map_err(|e| format!("old migrations failed: {e:?}"))?;
+    let before_migrator = Migrator {
+        connection: db.clone(),
+        migrations: &old,
+    };
+    before_migrator
+        .migrate(|_| {})
+        .await
+        .map_err(|e| format!("old migrations failed: {e:?}"))?;
 
     for sql in statements {
-        db.query(AssertSqlSafe(sql.clone())).statement().await.map_err(|e| format!("seed failed: {sql}: {e:?}"))?;
+        db.query(AssertSqlSafe(sql.clone()))
+            .statement()
+            .await
+            .map_err(|e| format!("seed failed: {sql}: {e:?}"))?;
     }
     let before = snapshot(db).await;
 
-    let migrator = Migrator { connection: db.clone(), migrations: all };
-    let ran = migrator.migrate(|_| {}).await.map_err(|e| format!("new migrations failed: {e:?}"))?;
+    let migrator = Migrator {
+        connection: db.clone(),
+        migrations: all,
+    };
+    let ran = migrator
+        .migrate(|_| {})
+        .await
+        .map_err(|e| format!("new migrations failed: {e:?}"))?;
     if ran < NEW_TABLES.len() {
         return Err(format!("only {ran} new migrations ran"));
     }
@@ -469,7 +533,10 @@ async fn run_sqlite(cases: Vec<Vec<String>>) {
     for (n, statements) in cases.iter().enumerate() {
         let file = format!("{}.sqlite", uuid::Uuid::new_v4());
         let path = dir.join(&file);
-        let url = format!("sqlite://{}?mode=rwc&journal_mode=memory&synchronous=off", path.to_string_lossy().replace('\\', "/"));
+        let url = format!(
+            "sqlite://{}?mode=rwc&journal_mode=memory&synchronous=off",
+            path.to_string_lossy().replace('\\', "/")
+        );
         let db = manager()
             .connect(ConnectionConfig::new(url))
             .expect("sqlite connection");
@@ -513,8 +580,14 @@ async fn run_postgres(cases: Vec<Vec<String>>) {
         return;
     }
     for (n, statements) in cases.iter().enumerate() {
-        db.query("DROP SCHEMA public CASCADE").statement().await.expect("drop schema");
-        db.query("CREATE SCHEMA public").statement().await.expect("create schema");
+        db.query("DROP SCHEMA public CASCADE")
+            .statement()
+            .await
+            .expect("drop schema");
+        db.query("CREATE SCHEMA public")
+            .statement()
+            .await
+            .expect("create schema");
         if let Err(message) = check_case(&db, &all, statements).await {
             panic!("Postgres case {n} failed: {message}\nstatements: {statements:#?}");
         }

@@ -1,12 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-    DEFAULT_VIEW_MODE,
-    readViewMode,
-    VIEW_MODE_STORAGE_KEY,
-    writeViewMode,
-    type ViewMode,
-} from './viewPrefs';
+import { DEFAULT_VIEW_MODE, readViewMode, VIEW_MODE_STORAGE_KEY, writeViewMode, type ViewMode } from './viewPrefs';
 
 function memoryStorage(initial: Record<string, string> = {}) {
     const data = new Map(Object.entries(initial));
@@ -44,9 +38,7 @@ describe('viewPrefs properties', () => {
                 fc.string().filter((s) => s !== 'list' && s !== 'grid'),
                 (junk) => {
                     expect(readViewMode(memoryStorage())).toBe(DEFAULT_VIEW_MODE);
-                    expect(
-                        readViewMode(memoryStorage({ [VIEW_MODE_STORAGE_KEY]: junk })),
-                    ).toBe(DEFAULT_VIEW_MODE);
+                    expect(readViewMode(memoryStorage({ [VIEW_MODE_STORAGE_KEY]: junk }))).toBe(DEFAULT_VIEW_MODE);
                     expect(readViewMode(null)).toBe(DEFAULT_VIEW_MODE);
                 },
             ),

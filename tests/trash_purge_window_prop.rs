@@ -63,13 +63,20 @@ fn offset() -> impl Strategy<Value = Option<i64>> {
 }
 
 fn item() -> impl Strategy<Value = Item> {
-    (prop_oneof![3 => Just(Kind::File), 1 => Just(Kind::Folder)], offset(), 0usize..=3).prop_map(
-        |(kind, offset, versions)| Item {
-            kind,
-            offset: if kind == Kind::Folder && offset.is_none() { Some(-DAY) } else { offset },
-            versions: if kind == Kind::File { versions } else { 0 },
-        },
+    (
+        prop_oneof![3 => Just(Kind::File), 1 => Just(Kind::Folder)],
+        offset(),
+        0usize..=3,
     )
+        .prop_map(|(kind, offset, versions)| Item {
+            kind,
+            offset: if kind == Kind::Folder && offset.is_none() {
+                Some(-DAY)
+            } else {
+                offset
+            },
+            versions: if kind == Kind::File { versions } else { 0 },
+        })
 }
 
 fn cases() -> Vec<Vec<Item>> {
@@ -165,13 +172,19 @@ impl Created {
 async fn check_case(items: &[Item]) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let user_id = insert_user().await.map_err(e)?;
-    let parent = insert_folder(&format!("parent-{}", uuid::Uuid::new_v4())).await.map_err(e)?;
+    let parent = insert_folder(&format!("parent-{}", uuid::Uuid::new_v4()))
+        .await
+        .map_err(e)?;
 
     let mut created = Vec::new();
     for item in items {
         let unique = uuid::Uuid::new_v4();
         let (id, path, version_numbers) = match item.kind {
-            Kind::Folder => (insert_folder(&format!("trashed-{unique}")).await.map_err(e)?, String::new(), vec![]),
+            Kind::Folder => (
+                insert_folder(&format!("trashed-{unique}")).await.map_err(e)?,
+                String::new(),
+                vec![],
+            ),
             Kind::File => {
                 let path = format!("files/{unique}.bin");
                 let body = format!("content-{unique}").into_bytes();
@@ -182,7 +195,9 @@ async fn check_case(items: &[Item]) -> Result<(), String> {
                 let mut numbers = Vec::new();
                 for n in 1..=item.versions as i64 {
                     let vpath = version_storage_path(id, n);
-                    storage::put(&vpath, Bytes::from(format!("v{n}").into_bytes())).await.map_err(e)?;
+                    storage::put(&vpath, Bytes::from(format!("v{n}").into_bytes()))
+                        .await
+                        .map_err(e)?;
                     db::query!(
                         "INSERT INTO file_versions (file_id, version_number, size, content_hash, storage_path, created_by) \
                          VALUES ({id}, {n}, '2', 'hash', {vpath}, {user_id})"
@@ -199,7 +214,12 @@ async fn check_case(items: &[Item]) -> Result<(), String> {
             let table = if item.kind == Kind::File { "files" } else { "folders" };
             soft_delete(table, id, d).await.map_err(e)?;
         }
-        created.push(Created { item: item.clone(), id, path, version_numbers });
+        created.push(Created {
+            item: item.clone(),
+            id,
+            path,
+            version_numbers,
+        });
     }
 
     let report = TrashPurger::run(&FixedClock(Timestamp::from_second(NOW).expect("now")))
@@ -241,7 +261,10 @@ async fn check_case(items: &[Item]) -> Result<(), String> {
                 for n in &c.version_numbers {
                     let present = storage::exists(&version_storage_path(c.id, *n)).await.map_err(e)?;
                     if present == expired {
-                        return Err(format!("file {} version {n} object exists={present}, expired={expired}", c.id));
+                        return Err(format!(
+                            "file {} version {n} object exists={present}, expired={expired}",
+                            c.id
+                        ));
                     }
                 }
             }

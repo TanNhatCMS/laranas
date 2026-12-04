@@ -108,8 +108,12 @@ pub fn routes(route: &mut Router) {
 
         route.post("/upload/init", uploads::init);
         // Manh la byte tho, toi da `part_size` (5 MiB) > `LimitBody` mac dinh 2 MiB.
-        route.post("/upload/part", uploads::part).middleware(LimitBody::megabytes(8));
-        route.put("/upload/part", uploads::part).middleware(LimitBody::megabytes(8));
+        route
+            .post("/upload/part", uploads::part)
+            .middleware(LimitBody::megabytes(8));
+        route
+            .put("/upload/part", uploads::part)
+            .middleware(LimitBody::megabytes(8));
         route.post("/upload/complete", uploads::complete);
         route.post("/upload/status", uploads::status);
 

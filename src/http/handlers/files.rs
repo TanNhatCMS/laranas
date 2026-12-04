@@ -15,8 +15,8 @@ use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, FileShortcut, Folder, User};
 use crate::services::activity_log::{
-    ACTION_CREATED, ACTION_DELETED, ACTION_DOWNLOADED, ACTION_MOVED, ACTION_RENAMED, ACTION_RESTORED,
-    ACTION_UPDATED, ActivityLogService,
+    ACTION_CREATED, ACTION_DELETED, ACTION_DOWNLOADED, ACTION_MOVED, ACTION_RENAMED, ACTION_RESTORED, ACTION_UPDATED,
+    ActivityLogService,
 };
 use crate::services::file_versions::{FileVersion, FileVersionService, VersionError};
 use crate::services::quota::{self, QuotaService};
@@ -156,10 +156,9 @@ pub async fn store(
 
     // Quota (Req 8.3): kiem tra TRUOC khi ghi bat ky noi dung nao.
     let incoming: i64 = if has_files {
-        input
-            .files
-            .iter()
-            .fold(0i64, |acc, f| acc.saturating_add(i64::try_from(f.size()).unwrap_or(i64::MAX)))
+        input.files.iter().fold(0i64, |acc, f| {
+            acc.saturating_add(i64::try_from(f.size()).unwrap_or(i64::MAX))
+        })
     } else {
         quota::parse_size(0, input.size.as_deref().unwrap_or("0"))
     };
@@ -186,9 +185,7 @@ pub async fn store(
             // thanh File_Version (Req 7.1, 11.9). Can quyen sua tren folder.
             let target_name = input.name.as_deref().unwrap_or(original);
             if let Some(existing) = File::query()
-                .filter(
-                    File::deleted_at.is_null() & File::name.eq(target_name) & File::folder_id.eq(folder_id),
-                )
+                .filter(File::deleted_at.is_null() & File::name.eq(target_name) & File::folder_id.eq(folder_id))
                 .first()
                 .await?
             {

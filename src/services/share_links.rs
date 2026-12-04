@@ -201,7 +201,10 @@ impl ShareLinkService {
             .order_by(ShareLink::id)
             .get()
             .await?;
-        let mut active: Vec<ShareLink> = rows.into_iter().filter(|link| is_active(link.expires_at, link.revoked_at, now)).collect();
+        let mut active: Vec<ShareLink> = rows
+            .into_iter()
+            .filter(|link| is_active(link.expires_at, link.revoked_at, now))
+            .collect();
         active.reverse();
         Ok(active)
     }
@@ -294,7 +297,10 @@ mod tests {
         let hash = hash_token(&token);
         assert_eq!(hash.len(), 64);
         assert_ne!(hash, token);
-        assert_eq!(hash_token("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            hash_token("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     #[test]

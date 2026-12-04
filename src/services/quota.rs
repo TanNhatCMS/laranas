@@ -39,7 +39,11 @@ pub fn parse_size(file_id: i64, raw: &str) -> i64 {
     {
         return value;
     }
-    tracing::warn!(file_id, size = raw, "files.size is not a non-negative integer; counted as 0 (file id {file_id})");
+    tracing::warn!(
+        file_id,
+        size = raw,
+        "files.size is not a non-negative integer; counted as 0 (file id {file_id})"
+    );
     0
 }
 
@@ -122,10 +126,12 @@ impl QuotaService {
     /// Kiem tra truoc khi ghi noi dung (Req 8.3). `Some` -> handler tra 413.
     pub async fn check_upload(user_id: i64, incoming_bytes: i64) -> laravel::Result<Option<QuotaExceeded>> {
         let usage = Self::usage(user_id).await?;
-        Ok(would_exceed(usage.used_bytes, usage.quota_bytes, incoming_bytes).then_some(QuotaExceeded {
-            used_bytes: usage.used_bytes,
-            quota_bytes: usage.quota_bytes,
-        }))
+        Ok(
+            would_exceed(usage.used_bytes, usage.quota_bytes, incoming_bytes).then_some(QuotaExceeded {
+                used_bytes: usage.used_bytes,
+                quota_bytes: usage.quota_bytes,
+            }),
+        )
     }
 
     /// Cong/tru `used_bytes` (khong xuong duoi 0) trong transaction (long

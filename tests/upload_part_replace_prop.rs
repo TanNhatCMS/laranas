@@ -101,7 +101,13 @@ async fn insert_folder(name: &str) -> laravel::Result<i64> {
         .expect("folder id"))
 }
 
-async fn insert_session(user_id: i64, folder_id: i64, name: &str, declared: i64, part_size: i64) -> laravel::Result<i64> {
+async fn insert_session(
+    user_id: i64,
+    folder_id: i64,
+    name: &str,
+    declared: i64,
+    part_size: i64,
+) -> laravel::Result<i64> {
     db::query!(
         "INSERT INTO upload_sessions (user_id, folder_id, file_name, declared_size, part_size, status, \
          last_activity_at, created_at, updated_at) \
@@ -137,7 +143,9 @@ async fn row_count(session_id: i64, index: Option<i64>) -> laravel::Result<i64> 
 
 fn content(seed: u8, send: usize, len: i64) -> Vec<u8> {
     // Differs between sends even with the same seed.
-    (0..len as usize).map(|i| seed.wrapping_add((send * 31 + i) as u8)).collect()
+    (0..len as usize)
+        .map(|i| seed.wrapping_add((send * 31 + i) as u8))
+        .collect()
 }
 
 async fn check_case(c: &Case) -> Result<(), String> {

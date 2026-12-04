@@ -98,7 +98,11 @@ async fn insert_root(name: &str) -> laravel::Result<i64> {
         .scalar::<i64>()
         .await?
         .expect("folder id");
-    Folder::find_alive(id).await?.expect("folder").init_authored_folder().await?;
+    Folder::find_alive(id)
+        .await?
+        .expect("folder")
+        .init_authored_folder()
+        .await?;
     Ok(id)
 }
 
@@ -145,13 +149,20 @@ async fn alive_files_in(folder: i64) -> Result<i64, String> {
 async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let admin = insert_admin().await.map_err(e)?;
-    let root = insert_root(&format!("root-{}", uuid::Uuid::new_v4())).await.map_err(e)?;
+    let root = insert_root(&format!("root-{}", uuid::Uuid::new_v4()))
+        .await
+        .map_err(e)?;
     let before = folder_total().await?;
 
     let mut prefixes: BTreeSet<Vec<String>> = BTreeSet::new();
     let mut distinct: BTreeSet<(Vec<String>, String)> = BTreeSet::new();
     for (folders, file) in &c.paths {
-        let relative = folders.iter().cloned().chain([file.clone()]).collect::<Vec<_>>().join("/");
+        let relative = folders
+            .iter()
+            .cloned()
+            .chain([file.clone()])
+            .collect::<Vec<_>>()
+            .join("/");
         let parsed = parse_relative_path(&relative).map_err(|m| format!("parse {relative:?}: {m}"))?;
         if &parsed.folders != folders || &parsed.file_name != file {
             return Err(format!("parse_relative_path({relative:?}) = {parsed:?}"));
@@ -179,10 +190,19 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             .body("x")
             .await;
         if part.status().as_u16() != 200 {
-            return Err(format!("part {relative:?}: status {} ({})", part.status().as_u16(), part.json()));
+            return Err(format!(
+                "part {relative:?}: status {} ({})",
+                part.status().as_u16(),
+                part.json()
+            ));
         }
-        let (status, json) =
-            post(app, "/api/v1/upload/complete", &admin, serde_json::json!({ "session_id": session })).await;
+        let (status, json) = post(
+            app,
+            "/api/v1/upload/complete",
+            &admin,
+            serde_json::json!({ "session_id": session }),
+        )
+        .await;
         if status != 200 {
             return Err(format!("complete {relative:?}: status {status} ({json})"));
         }

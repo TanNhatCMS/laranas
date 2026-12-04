@@ -31,14 +31,18 @@ struct Case {
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    (any::<bool>(), any::<bool>(), any::<bool>(), proptest::option::of(60i64..100_000_000)).prop_map(
-        |(folder_target, role_editor, block_download, expires_in)| Case {
+    (
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        proptest::option::of(60i64..100_000_000),
+    )
+        .prop_map(|(folder_target, role_editor, block_download, expires_in)| Case {
             folder_target,
             role_editor,
             block_download,
             expires_in,
-        },
-    )
+        })
 }
 
 fn cases() -> Vec<Case> {
@@ -122,7 +126,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
     };
     let role = if c.role_editor { "editor" } else { "viewer" };
     let now: Timestamp = laravel::now().into();
-    let expires_at = c.expires_in.map(|secs| Timestamp::from_second(now.as_second() + secs).unwrap());
+    let expires_at = c
+        .expires_in
+        .map(|secs| Timestamp::from_second(now.as_second() + secs).unwrap());
 
     let created = ShareLinkService::create(user_id, kind, target, role, expires_at, c.block_download)
         .await
@@ -148,7 +154,10 @@ async fn check_case(c: &Case) -> Result<(), String> {
         return Err("block_download not passed through".into());
     }
     if link.expires_at.map(|t| t.as_second()) != expires_at.map(|t| t.as_second()) {
-        return Err(format!("expires_at {:?} != requested {:?}", link.expires_at, expires_at));
+        return Err(format!(
+            "expires_at {:?} != requested {:?}",
+            link.expires_at, expires_at
+        ));
     }
     if link.shareable_type != kind.as_str() || link.shareable_id != target || link.created_by != user_id {
         return Err("target or creator not stored unchanged".into());

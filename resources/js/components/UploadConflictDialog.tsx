@@ -14,7 +14,12 @@ interface UploadConflictDialogProps {
 const btn = 'rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 min-h-11 min-w-11';
 
 /** Replace, keep both or skip for one conflicting upload; optionally for every remaining conflict (Requirements 11.17 to 11.20). */
-export default function UploadConflictDialog({ fileName, remaining, sheet = false, onDecide }: UploadConflictDialogProps) {
+export default function UploadConflictDialog({
+    fileName,
+    remaining,
+    sheet = false,
+    onDecide,
+}: UploadConflictDialogProps) {
     const [all, setAll] = useState(false);
 
     // A new conflict starts with the box cleared.
@@ -35,7 +40,9 @@ export default function UploadConflictDialog({ fileName, remaining, sheet = fals
                 <h2 id="upload-conflict-title" className="text-lg font-semibold">
                     “{fileName}” already exists
                 </h2>
-                <p className="mt-1 text-sm text-gray-600">Replace it with a new version, keep both files, or skip this upload.</p>
+                <p className="mt-1 text-sm text-gray-600">
+                    Replace it with a new version, keep both files, or skip this upload.
+                </p>
                 {remaining > 0 && (
                     <label className="mt-3 flex items-center gap-2 text-sm">
                         <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
@@ -49,7 +56,11 @@ export default function UploadConflictDialog({ fileName, remaining, sheet = fals
                     <button type="button" className={btn} onClick={() => decide('keep_both')}>
                         Keep both
                     </button>
-                    <button type="button" className={`${btn} bg-blue-600 text-white hover:bg-blue-700`} onClick={() => decide('replace')}>
+                    <button
+                        type="button"
+                        className={`${btn} bg-blue-600 text-white hover:bg-blue-700`}
+                        onClick={() => decide('replace')}
+                    >
                         Replace
                     </button>
                 </div>

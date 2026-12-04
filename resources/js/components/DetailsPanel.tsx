@@ -103,7 +103,11 @@ export default function DetailsPanel({ item, onClose }: DetailsPanelProps) {
     };
 
     return (
-        <aside role="complementary" aria-label="Details" className="fixed inset-y-0 right-0 z-40 flex w-full max-w-sm flex-col gap-3 overflow-y-auto border-l border-gray-200 bg-white p-4 shadow-lg">
+        <aside
+            role="complementary"
+            aria-label="Details"
+            className="fixed inset-y-0 right-0 z-40 flex w-full max-w-sm flex-col gap-3 overflow-y-auto border-l border-gray-200 bg-white p-4 shadow-lg"
+        >
             <div className="flex items-center justify-between">
                 <h2 className="truncate text-lg font-semibold">{item.name}</h2>
                 <button type="button" className="rounded border border-gray-300 px-2 py-1 text-sm" onClick={onClose}>
@@ -140,7 +144,11 @@ export default function DetailsPanel({ item, onClose }: DetailsPanelProps) {
                             value={draft}
                             onChange={(e) => setDraft(e.target.value)}
                         />
-                        <button type="submit" disabled={sending || draft.trim() === ''} className="self-end rounded bg-blue-600 px-3 py-1.5 text-sm text-white disabled:opacity-50">
+                        <button
+                            type="submit"
+                            disabled={sending || draft.trim() === ''}
+                            className="self-end rounded bg-blue-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+                        >
                             Comment
                         </button>
                     </form>

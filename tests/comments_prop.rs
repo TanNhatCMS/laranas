@@ -49,7 +49,12 @@ fn case() -> impl Strategy<Value = Case> {
         "[ \\t\\n]{0,3}",
         "[ \\t\\n]{0,3}",
     )
-        .prop_map(|(actor, core, lead, trail)| Case { actor, core, lead, trail })
+        .prop_map(|(actor, core, lead, trail)| Case {
+            actor,
+            core,
+            lead,
+            trail,
+        })
 }
 
 fn cases() -> Vec<Case> {
@@ -176,12 +181,10 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let id = created["id"].as_i64().ok_or_else(|| format!("missing id: {created}"))?;
 
     // Stored row: author, file, body and creation time are persisted.
-    let row = db::query!(
-        "SELECT user_id, file_id, body, created_at FROM comments WHERE id = {id}"
-    )
-    .select()
-    .await
-    .map_err(e)?;
+    let row = db::query!("SELECT user_id, file_id, body, created_at FROM comments WHERE id = {id}")
+        .select()
+        .await
+        .map_err(e)?;
     let [row] = row.as_slice() else {
         return Err(format!("expected exactly one stored comment {id}, got {}", row.len()));
     };
@@ -190,7 +193,9 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let stored_body: String = row.try_get("body").map_err(e)?;
     let stored_at: Option<String> = row.try_get("created_at").ok();
     if stored_user != author.id || stored_file != file || stored_body != c.core {
-        return Err(format!("stored row mismatch: {stored_user} {stored_file} {stored_body:?}"));
+        return Err(format!(
+            "stored row mismatch: {stored_user} {stored_file} {stored_body:?}"
+        ));
     }
     if stored_at.as_deref().is_some_and(str::is_empty) {
         return Err("stored created_at is empty".into());

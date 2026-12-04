@@ -49,7 +49,19 @@ interface BrowserShellProps {
     onNewFolder?: () => void;
     onNavigate?: (folderId: number | null) => void;
     /** Row-level handlers for MainList (open, rename, delete, etc.); sort, selection, view and drop wiring are supplied by the shell. */
-    listProps: Omit<ComponentProps<typeof MainList>, 'items' | 'view' | 'browserItems' | 'sort' | 'onSortChange' | 'selection' | 'onSelectionChange' | 'selectionMode' | 'onContextMenu' | 'onDropItems'>;
+    listProps: Omit<
+        ComponentProps<typeof MainList>,
+        | 'items'
+        | 'view'
+        | 'browserItems'
+        | 'sort'
+        | 'onSortChange'
+        | 'selection'
+        | 'onSelectionChange'
+        | 'selectionMode'
+        | 'onContextMenu'
+        | 'onDropItems'
+    >;
     /** False hides the shell context menu (e.g. the trash page uses its own row menu). */
     enableContextMenu?: boolean;
     /** Page-specific context menu entries for the keys the menu was opened on. */
@@ -109,14 +121,15 @@ export default function BrowserShell({
     const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<readonly ItemKey[] | null>(null);
     const [detailsItem, setDetailsItem] = useState<Item | null>(null);
-    const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && layoutMode(window.innerWidth) === 'narrow');
+    const [narrow, setNarrow] = useState(
+        () => typeof window !== 'undefined' && layoutMode(window.innerWidth) === 'narrow',
+    );
 
     useEffect(() => {
         const onResize = () => setNarrow(layoutMode(window.innerWidth) === 'narrow');
         window.addEventListener('resize', onResize);
         return () => window.removeEventListener('resize', onResize);
     }, []);
-
 
     // Drop selected keys that are no longer visible (18.10).
     useEffect(() => {
@@ -133,10 +146,7 @@ export default function BrowserShell({
     );
 
     // Preview: Previous and Next walk the files of the current folder in the current sort order.
-    const sortedFiles = useMemo(
-        () => sortItems(items.filter(isFile), sort.column, sort.direction),
-        [items, sort],
-    );
+    const sortedFiles = useMemo(() => sortItems(items.filter(isFile), sort.column, sort.direction), [items, sort]);
     const previewFile = previewFileId === null ? null : (sortedFiles.find((f) => f.id === previewFileId) ?? null);
     const previewing = previewFile !== null && resolveFileUrl !== undefined;
 
@@ -165,7 +175,8 @@ export default function BrowserShell({
         ? canDownload((browserItems.get(itemKey(previewFile)) ?? toBrowserItem(previewFile)).permissions)
         : false;
 
-    const allStarred = selection.keys.length > 0 && starredKeys !== undefined && selection.keys.every((k) => starredKeys.has(k));
+    const allStarred =
+        selection.keys.length > 0 && starredKeys !== undefined && selection.keys.every((k) => starredKeys.has(k));
 
     const changeView = useCallback((v: ViewMode) => {
         setView(v);
@@ -214,7 +225,8 @@ export default function BrowserShell({
                     break;
                 case 'open':
                     // A focused button already opens on Enter through its own click.
-                    if (isTextFieldTarget(document.activeElement) || document.activeElement?.tagName === 'BUTTON') return;
+                    if (isTextFieldTarget(document.activeElement) || document.activeElement?.tagName === 'BUTTON')
+                        return;
                     onAction('open', selection.keys);
                     break;
                 case 'rename':
@@ -237,7 +249,18 @@ export default function BrowserShell({
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
-    }, [actions, bulkResult, clipboardHasItems, confirmDelete, items, menu, onAction, openFolderEditable, previewing, selection.keys]);
+    }, [
+        actions,
+        bulkResult,
+        clipboardHasItems,
+        confirmDelete,
+        items,
+        menu,
+        onAction,
+        openFolderEditable,
+        previewing,
+        selection.keys,
+    ]);
 
     // External file drops go to upload; dnd.ts only sees in-app drags (DRAG_MIME).
     const [dropActive, setDropActive] = useState(false);
@@ -327,12 +350,21 @@ export default function BrowserShell({
             {detailsItem && <DetailsPanel item={detailsItem} onClose={() => setDetailsItem(null)} />}
             {confirmDelete && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-                    <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-delete-title" className="w-full max-w-sm rounded bg-white p-4 shadow-lg">
+                    <div
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="confirm-delete-title"
+                        className="w-full max-w-sm rounded bg-white p-4 shadow-lg"
+                    >
                         <h2 id="confirm-delete-title" className="text-lg font-semibold">
                             Delete {confirmDelete.length} item{confirmDelete.length === 1 ? '' : 's'}?
                         </h2>
                         <div className="mt-4 flex justify-end gap-2">
-                            <button type="button" className="rounded border border-gray-300 px-3 py-1.5 text-sm" onClick={() => setConfirmDelete(null)}>
+                            <button
+                                type="button"
+                                className="rounded border border-gray-300 px-3 py-1.5 text-sm"
+                                onClick={() => setConfirmDelete(null)}
+                            >
                                 Cancel
                             </button>
                             <button

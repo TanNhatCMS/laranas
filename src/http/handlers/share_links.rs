@@ -13,8 +13,8 @@ use crate::http::handlers::files;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, ShareLink, User};
 use crate::services::activity_log::{ACTION_DOWNLOADED, ACTION_SHARE_REVOKED, ACTION_SHARED, ActivityLogService};
-use crate::services::thumbnails::ThumbnailService;
 use crate::services::share_links::{CreateError, ResolvedShareLink, ShareLinkService, ShareableKind};
+use crate::services::thumbnails::ThumbnailService;
 use crate::services::{messages, permissions::FolderPermissions};
 
 /// Thong diep chung cho moi token khong dung duoc (khong ton tai, het han,

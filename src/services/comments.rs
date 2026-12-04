@@ -208,7 +208,10 @@ mod tests {
 
     #[test]
     fn parses_mentions_in_order_without_duplicates() {
-        assert_eq!(parse_mentions("hi @alice and @bob_1, @alice again"), vec!["alice", "bob_1"]);
+        assert_eq!(
+            parse_mentions("hi @alice and @bob_1, @alice again"),
+            vec!["alice", "bob_1"]
+        );
     }
 
     #[test]
