@@ -35,7 +35,13 @@ export function canManageMembers(members: MembersData | null, userId: number | u
     return !!members && userId !== undefined && members.admin.some((m) => m.id === userId);
 }
 
-export default function PermissionDialog({ folder, currentUserId, isSystemAdmin = false, onBack, onChanged }: PermissionDialogProps) {
+export default function PermissionDialog({
+    folder,
+    currentUserId,
+    isSystemAdmin = false,
+    onBack,
+    onChanged,
+}: PermissionDialogProps) {
     const [members, setMembers] = useState<MembersData | null>(null);
     const [users, setUsers] = useState<UserOption[]>([]);
     const [addUserId, setAddUserId] = useState('');
@@ -132,7 +138,9 @@ export default function PermissionDialog({ folder, currentUserId, isSystemAdmin 
                                                 <select
                                                     aria-label={`Đổi quyền ${u.name}`}
                                                     value={role}
-                                                    onChange={(e) => void changeRole(u.id, role, e.target.value as Role)}
+                                                    onChange={(e) =>
+                                                        void changeRole(u.id, role, e.target.value as Role)
+                                                    }
                                                     className="rounded border border-gray-300 px-1 py-0.5 text-xs"
                                                 >
                                                     {ROLES.map((r) => (
@@ -184,7 +192,10 @@ export default function PermissionDialog({ folder, currentUserId, isSystemAdmin 
                                 </option>
                             ))}
                         </select>
-                        <button type="submit" className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white">
+                        <button
+                            type="submit"
+                            className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
+                        >
                             Thêm vào thư mục
                         </button>
                     </form>

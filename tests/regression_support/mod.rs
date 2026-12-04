@@ -122,7 +122,7 @@ pub async fn upload_png(app: &Application, actor: &User, folder_id: i64, name: &
     assert_eq!(status, 200, "upload init: {init}");
     let session = init["data"]["session_id"].as_i64().expect("session id");
     let part = app
-        .post(&format!("/api/v1/upload/part?session_id={session}&index=0"))
+        .post(format!("/api/v1/upload/part?session_id={session}&index=0"))
         .acting_as(actor)
         .header("content-type", "application/octet-stream")
         .body(bytes)

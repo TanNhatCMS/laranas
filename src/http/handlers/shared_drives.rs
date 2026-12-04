@@ -113,7 +113,9 @@ async fn member_change(request: Request, op: MemberOp) -> respond::ApiResult {
         }
     };
     match result {
-        Ok(()) => Ok(respond::ok(json!({ "drive_id": drive_id, "user_id": user_id, "role": role }))),
+        Ok(()) => Ok(respond::ok(
+            json!({ "drive_id": drive_id, "user_id": user_id, "role": role }),
+        )),
         Err(err) => error_response(err),
     }
 }

@@ -22,7 +22,8 @@ export default function MobileNav({ view, onViewChange }: MobileNavProps) {
         { key: 'trash', label: 'Thùng rác' },
         { key: 'permissions', label: 'Quyền' },
     ] as const;
-    const cls = (active: boolean) => `min-h-11 min-w-11 flex-1 py-3 text-xs font-medium ${active ? 'text-blue-600' : 'text-gray-500'}`;
+    const cls = (active: boolean) =>
+        `min-h-11 min-w-11 flex-1 py-3 text-xs font-medium ${active ? 'text-blue-600' : 'text-gray-500'}`;
     return (
         <nav className="fixed bottom-0 left-0 z-50 flex w-full border-t border-gray-200 bg-white md:hidden">
             {items.map((item) => (

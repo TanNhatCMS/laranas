@@ -184,7 +184,7 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         }
         let session = json["data"]["session_id"].as_i64().ok_or("missing session_id")?;
         let part = app
-            .post(&format!("/api/v1/upload/part?session_id={session}&index=0"))
+            .post(format!("/api/v1/upload/part?session_id={session}&index=0"))
             .acting_as(&admin)
             .header("content-type", "application/octet-stream")
             .body("x")

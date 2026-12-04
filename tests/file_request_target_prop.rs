@@ -37,7 +37,12 @@ struct Case {
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    (2usize..5, 0usize..5, prop::collection::vec(prop_oneof![Just("a"), Just("b"), Just("c")], 1..5), any::<bool>())
+    (
+        2usize..5,
+        0usize..5,
+        prop::collection::vec(prop_oneof![Just("a"), Just("b"), Just("c")], 1..5),
+        any::<bool>(),
+    )
         .prop_map(|(folder_count, target, names, expires)| Case {
             folder_count,
             target: target % folder_count,
@@ -145,9 +150,14 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         .await
         .map_err(|err| format!("create: {err:?}"))?;
 
-    let mut request = app.post("/api/v1/file-requests/upload").form([("token", created.token.as_str())]);
+    let mut request = app
+        .post("/api/v1/file-requests/upload")
+        .form([("token", created.token.as_str())]);
     for name in &c.names {
-        request = request.attach("files[]", Attachment::from_data(format!("%PDF-1.4 {name}").into_bytes(), name.as_str()));
+        request = request.attach(
+            "files[]",
+            Attachment::from_data(format!("%PDF-1.4 {name}").into_bytes(), name.as_str()),
+        );
     }
     let response = request.await;
     let status = response.status().as_u16();
@@ -172,7 +182,10 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         .map_err(|err| format!("{err:?}"))?
         .unwrap_or(0);
     if owned != c.names.len() as i64 {
-        return Err(format!("{owned} target files owned by link creator, expected {}", c.names.len()));
+        return Err(format!(
+            "{owned} target files owned by link creator, expected {}",
+            c.names.len()
+        ));
     }
     let _ = c.expires;
     Ok(())

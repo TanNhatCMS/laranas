@@ -5,7 +5,8 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, auth, authorize, comments, dashboard, drive, file_requests, files, folders, quota, share_links, shared_drives, uploads,
+    activity, auth, authorize, comments, dashboard, drive, file_requests, files, folders, quota, share_links,
+    shared_drives, uploads,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;

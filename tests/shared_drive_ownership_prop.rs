@@ -131,7 +131,10 @@ async fn check_case(app: &Application, admins: &[User], c: &Case) -> Result<(), 
         .into_iter()
         .find(|d| d.name == name)
         .ok_or("created drive not listed")?;
-    if !body.to_string().contains(&format!("\"root_folder_id\":{}", drive.root_folder_id)) {
+    if !body
+        .to_string()
+        .contains(&format!("\"root_folder_id\":{}", drive.root_folder_id))
+    {
         return Err(format!("response does not report the root folder: {body}"));
     }
     if drive.root_folder_id == 1 {
@@ -160,19 +163,28 @@ async fn check_case(app: &Application, admins: &[User], c: &Case) -> Result<(), 
     let mut tree = vec![drive.root_folder_id];
     for level in 0..c.depth {
         let parent = *tree.last().unwrap();
-        tree.push(insert_folder(&format!("sub-{level}-{tag}"), Some(parent)).await.map_err(e)?);
+        tree.push(
+            insert_folder(&format!("sub-{level}-{tag}"), Some(parent))
+                .await
+                .map_err(e)?,
+        );
     }
 
     let others = [admins[0].id, admins[1].id];
     for folder in &tree {
         let resolved = QuotaService::drive_for_folder(*folder).await.map_err(e)?;
         if resolved != Some(drive.id) {
-            return Err(format!("folder {folder} resolves to drive {resolved:?}, expected {}", drive.id));
+            return Err(format!(
+                "folder {folder} resolves to drive {resolved:?}, expected {}",
+                drive.id
+            ));
         }
         for user in others {
             let account = QuotaService::account_for(user, *folder).await.map_err(e)?;
             if account != QuotaAccount::Drive(drive.id) {
-                return Err(format!("folder {folder} for user {user} charged to {account:?}, expected the drive"));
+                return Err(format!(
+                    "folder {folder} for user {user} charged to {account:?}, expected the drive"
+                ));
             }
         }
     }

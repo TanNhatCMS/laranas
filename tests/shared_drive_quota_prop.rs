@@ -35,12 +35,11 @@ struct Upload {
 }
 
 fn upload() -> impl Strategy<Value = Upload> {
-    (
-        0usize..2,
-        0usize..3,
-        prop_oneof![Just(0i64), 1i64..2_000_000],
-    )
-        .prop_map(|(user, place, size)| Upload { user, place, size })
+    (0usize..2, 0usize..3, prop_oneof![Just(0i64), 1i64..2_000_000]).prop_map(|(user, place, size)| Upload {
+        user,
+        place,
+        size,
+    })
 }
 
 fn sequences() -> Vec<Vec<Upload>> {
@@ -122,8 +121,12 @@ async fn check_sequence(ops: &[Upload]) -> Result<(), String> {
         .await
         .map_err(e)?;
     let personal = [
-        insert_folder(&format!("p0-{}", uuid::Uuid::new_v4()), None).await.map_err(e)?,
-        insert_folder(&format!("p1-{}", uuid::Uuid::new_v4()), None).await.map_err(e)?,
+        insert_folder(&format!("p0-{}", uuid::Uuid::new_v4()), None)
+            .await
+            .map_err(e)?,
+        insert_folder(&format!("p1-{}", uuid::Uuid::new_v4()), None)
+            .await
+            .map_err(e)?,
     ];
     let drive_id = insert_drive(drive_root, users[0]).await.map_err(e)?;
 
@@ -162,7 +165,9 @@ async fn check_sequence(ops: &[Upload]) -> Result<(), String> {
             .await
             .map_err(e)?;
         if check.is_some() != would_exceed(used, quota, op.size) {
-            return Err(format!("op {n} {op:?}: check_upload_in {check:?} used {used} quota {quota}"));
+            return Err(format!(
+                "op {n} {op:?}: check_upload_in {check:?} used {used} quota {quota}"
+            ));
         }
 
         // Upload: quota first, then data, as in the documented convention.
@@ -211,7 +216,10 @@ async fn check_sequence(ops: &[Upload]) -> Result<(), String> {
             }
             let computed = QuotaService::compute_used(*user).await.map_err(e)?;
             if computed != user_total[i] {
-                return Err(format!("op {n} {op:?}: compute_used user {i} {computed} != {}", user_total[i]));
+                return Err(format!(
+                    "op {n} {op:?}: compute_used user {i} {computed} != {}",
+                    user_total[i]
+                ));
             }
         }
     }

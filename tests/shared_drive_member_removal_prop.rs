@@ -181,7 +181,11 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
             let id = insert_file(&format!("f-{tag}-{mi}-{fi}"), folder, user.id)
                 .await
                 .map_err(e)?;
-            files.push((id, user.id, matches!(m.removal, Removal::DeleteOnly | Removal::RouteThenDelete)));
+            files.push((
+                id,
+                user.id,
+                matches!(m.removal, Removal::DeleteOnly | Removal::RouteThenDelete),
+            ));
         }
         users.push((user, m.removal));
     }
@@ -221,14 +225,21 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         let Some(row) = row else {
             return Err(format!("file {id} (owner {owner}) vanished"));
         };
-        let alive: bool = row.try_get::<i64>("alive").map(|v| v != 0).or_else(|_| row.try_get("alive")).map_err(e)?;
+        let alive: bool = row
+            .try_get::<i64>("alive")
+            .map(|v| v != 0)
+            .or_else(|_| row.try_get("alive"))
+            .map_err(e)?;
         if !alive {
             return Err(format!("file {id} was trashed"));
         }
         let current: i64 = row.try_get("user_id").map_err(e)?;
         if *owner_deleted {
             if current != admin.id {
-                return Err(format!("file {id} of deleted user {owner} owned by {current}, expected custodian {}", admin.id));
+                return Err(format!(
+                    "file {id} of deleted user {owner} owned by {current}, expected custodian {}",
+                    admin.id
+                ));
             }
         } else if current != *owner {
             return Err(format!("file {id} owner changed {owner} -> {current}"));

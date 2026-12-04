@@ -217,9 +217,10 @@ impl QuotaService {
     /// Usage cua shared drive (file_count = so file trong cay, ke ca thung rac).
     pub async fn drive_usage(drive_id: i64) -> laravel::Result<Usage> {
         Self::ensure_drive_row(drive_id).await?;
-        let row = db::query!("SELECT quota_bytes, used_bytes FROM shared_drive_quotas WHERE shared_drive_id = {drive_id}")
-            .select_one()
-            .await?;
+        let row =
+            db::query!("SELECT quota_bytes, used_bytes FROM shared_drive_quotas WHERE shared_drive_id = {drive_id}")
+                .select_one()
+                .await?;
         let (quota_bytes, used_bytes) = match row {
             Some(row) => (row.try_get::<i64>("quota_bytes")?, row.try_get::<i64>("used_bytes")?),
             None => (DEFAULT_QUOTA_BYTES, 0),

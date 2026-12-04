@@ -225,9 +225,11 @@ impl SharedDriveService {
             let folder_ids = QuotaService::tree_folder_ids(drive.root_folder_id).await?;
             db::transaction(async |_tx| {
                 for folder_id in &folder_ids {
-                    db::query!("UPDATE files SET user_id = {custodian} WHERE folder_id = {folder_id} AND user_id = {user_id}")
-                        .update()
-                        .await?;
+                    db::query!(
+                        "UPDATE files SET user_id = {custodian} WHERE folder_id = {folder_id} AND user_id = {user_id}"
+                    )
+                    .update()
+                    .await?;
                     db::query!(
                         "UPDATE file_versions SET created_by = {custodian} WHERE created_by = {user_id} \
                          AND file_id IN (SELECT id FROM files WHERE folder_id = {folder_id})"

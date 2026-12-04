@@ -110,7 +110,11 @@ export default function ShareDialog({ item, onClose, onChanged }: ShareDialogPro
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid="share-backdrop">
-            <div role="dialog" aria-label={`Chia sẻ ${item.name}`} className="w-full max-w-lg rounded-lg bg-white p-4 shadow-xl">
+            <div
+                role="dialog"
+                aria-label={`Chia sẻ ${item.name}`}
+                className="w-full max-w-lg rounded-lg bg-white p-4 shadow-xl"
+            >
                 <h2 className="mb-3 text-lg font-semibold">Chia sẻ “{item.name}”</h2>
                 {error && <p className="mb-2 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
                 <form onSubmit={create} className="mb-3 flex flex-wrap items-end gap-2 text-sm">
@@ -156,7 +160,9 @@ export default function ShareDialog({ item, onClose, onChanged }: ShareDialogPro
                         Sao chép liên kết
                     </button>
                     {createdToken ? (
-                        <span className="text-xs text-gray-600">{copied ? 'Đã sao chép.' : 'Chỉ hiển thị một lần.'}</span>
+                        <span className="text-xs text-gray-600">
+                            {copied ? 'Đã sao chép.' : 'Chỉ hiển thị một lần.'}
+                        </span>
                     ) : (
                         <span className="text-xs text-gray-400">Chỉ sao chép được ngay sau khi tạo.</span>
                     )}

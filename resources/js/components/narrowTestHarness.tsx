@@ -35,8 +35,10 @@ export function resetResizeObserver() {
 
 /** Reports a shell width to every observer, as the browser would after layout. */
 export function setShellWidth(width: number) {
+    // Snapshot first: re-renders inside a callback can add or remove observers mid-loop.
+    const snapshot = [...observers];
     act(() => {
-        for (const cb of [...observers]) cb([{ contentRect: { width } }]);
+        for (const cb of snapshot) cb([{ contentRect: { width } }]);
     });
 }
 

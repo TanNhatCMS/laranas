@@ -39,7 +39,10 @@ export default function StorageMeter() {
                 aria-valuenow={percent}
                 className="h-1.5 w-full overflow-hidden rounded bg-gray-200"
             >
-                <div className={`h-full ${percent >= 90 ? 'bg-red-500' : 'bg-blue-600'}`} style={{ width: `${percent}%` }} />
+                <div
+                    className={`h-full ${percent >= 90 ? 'bg-red-500' : 'bg-blue-600'}`}
+                    style={{ width: `${percent}%` }}
+                />
             </div>
             <span>
                 {convertBytes(usage.used_bytes)} / {usage.quota_bytes > 0 ? convertBytes(usage.quota_bytes) : '∞'}

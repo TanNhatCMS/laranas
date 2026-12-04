@@ -158,18 +158,18 @@ async fn check_case(c: &Case) -> Result<(), String> {
             .map_err(up)?;
         expected.insert(index);
 
-        if step % 2 == 0 {
-            if let Some(raw_other) = other_iter.next() {
-                let other_index = (*raw_other as i64) % other_count;
-                UploadSessionService::put_part(
-                    other,
-                    user_id,
-                    other_index,
-                    part_bytes(c.other_declared_size, other_index),
-                )
-                .await
-                .map_err(up)?;
-            }
+        if step % 2 == 0
+            && let Some(raw_other) = other_iter.next()
+        {
+            let other_index = (*raw_other as i64) % other_count;
+            UploadSessionService::put_part(
+                other,
+                user_id,
+                other_index,
+                part_bytes(c.other_declared_size, other_index),
+            )
+            .await
+            .map_err(up)?;
         }
 
         let status = UploadSessionService::status(session, user_id).await.map_err(up)?;

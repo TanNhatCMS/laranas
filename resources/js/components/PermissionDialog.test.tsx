@@ -10,7 +10,11 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-const members = { admin: [{ id: 7, name: 'Ann' }], editors: [{ id: 9, name: 'Ed' }], viewers: [{ id: 8, name: 'Vic' }] };
+const members = {
+    admin: [{ id: 7, name: 'Ann' }],
+    editors: [{ id: 9, name: 'Ed' }],
+    viewers: [{ id: 8, name: 'Vic' }],
+};
 
 function mockApi() {
     const calls: { path: string; body: Record<string, unknown> }[] = [];

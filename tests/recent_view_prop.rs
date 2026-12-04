@@ -196,7 +196,7 @@ async fn check_case(app: &Application, c: &Case, world: &mut HashMap<(&'static s
     let mut seen: Vec<((String, i64), u8)> = Vec::new();
     for page in 1..=pages + 1 {
         let response = app
-            .post(&format!("/api/v1/recent?page={page}"))
+            .post(format!("/api/v1/recent?page={page}"))
             .acting_as(&actor)
             .json(serde_json::json!({}))
             .await;

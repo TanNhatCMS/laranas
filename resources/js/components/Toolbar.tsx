@@ -157,7 +157,12 @@ export default function Toolbar({
                     >
                         <span className="shrink-0 px-1 text-sm text-gray-500">{selectionCount} selected</span>
                         {SELECTION_BUTTONS.filter((b) => selectionActions.includes(b.action)).map((b) => (
-                            <button key={b.action} type="button" className={`${touchBtn} shrink-0`} onClick={() => onAction(b.action)}>
+                            <button
+                                key={b.action}
+                                type="button"
+                                className={`${touchBtn} shrink-0`}
+                                onClick={() => onAction(b.action)}
+                            >
                                 {b.action === 'star' && allStarred ? 'Unstar' : b.label}
                             </button>
                         ))}
@@ -166,7 +171,11 @@ export default function Toolbar({
                                 {e.label}
                             </button>
                         ))}
-                        <button type="button" className={`${touchBtn} ml-auto shrink-0`} onClick={() => onSelectModeChange?.(false)}>
+                        <button
+                            type="button"
+                            className={`${touchBtn} ml-auto shrink-0`}
+                            onClick={() => onSelectModeChange?.(false)}
+                        >
                             Done
                         </button>
                     </div>

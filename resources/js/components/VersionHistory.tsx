@@ -58,7 +58,11 @@ export default function VersionHistory({ file, canEdit, onClose, onRestored, onD
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-            <div role="dialog" aria-label={`Phiên bản ${file.name}`} className="w-full max-w-xl rounded-lg bg-white p-4 shadow-xl">
+            <div
+                role="dialog"
+                aria-label={`Phiên bản ${file.name}`}
+                className="w-full max-w-xl rounded-lg bg-white p-4 shadow-xl"
+            >
                 <h2 className="mb-3 text-lg font-semibold">Lịch sử phiên bản: {file.name}</h2>
                 {error && <p className="mb-2 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
                 {versions.length === 0 ? (
@@ -107,7 +111,11 @@ export default function VersionHistory({ file, canEdit, onClose, onRestored, onD
                     </table>
                 )}
                 {confirming && (
-                    <div role="alertdialog" aria-label="Xác nhận khôi phục" className="mt-3 rounded border border-yellow-300 bg-yellow-50 p-3 text-sm">
+                    <div
+                        role="alertdialog"
+                        aria-label="Xác nhận khôi phục"
+                        className="mt-3 rounded border border-yellow-300 bg-yellow-50 p-3 text-sm"
+                    >
                         <p>Khôi phục phiên bản v{confirming.version_number}? Nội dung hiện tại sẽ được thay thế.</p>
                         <div className="mt-2 flex gap-2">
                             <button

@@ -220,7 +220,7 @@ async fn run_ops(app: &Application, actor: &User, ops: &[Op], roots: [i64; 2]) -
                 .await?;
                 let session = init["data"]["session_id"].as_i64().ok_or("session id missing")?;
                 let part = app
-                    .post(&format!("/api/v1/upload/part?session_id={session}&index=0"))
+                    .post(format!("/api/v1/upload/part?session_id={session}&index=0"))
                     .acting_as(actor)
                     .header("content-type", "application/octet-stream")
                     .body("x")

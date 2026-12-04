@@ -385,7 +385,8 @@ impl UploadSessionService {
     async fn complete_create(session: &UploadSession, count: i64) -> Result<Completed, UploadError> {
         let user_id = session.user_id;
         // Quota co the da doi tu luc init (upload khac cung luc).
-        if let Some(exceeded) = QuotaService::check_upload_in(user_id, session.folder_id, session.declared_size).await? {
+        if let Some(exceeded) = QuotaService::check_upload_in(user_id, session.folder_id, session.declared_size).await?
+        {
             return Err(UploadError::QuotaExceeded(exceeded));
         }
         let stored_name = storage_service::unique_name(&session.file_name).await?;

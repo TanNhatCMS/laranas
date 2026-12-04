@@ -82,13 +82,23 @@ fn jwt_login_register_and_refresh_shapes_are_unchanged() {
         let (access, refresh, body) = login(&app, "alice").await;
         assert_keys(
             &body,
-            &["success", "access_token", "refresh_token", "token_type", "expires_in", "data"],
+            &[
+                "success",
+                "access_token",
+                "refresh_token",
+                "token_type",
+                "expires_in",
+                "data",
+            ],
         );
         assert_eq!(body["success"], json!(true));
         assert_eq!(body["token_type"], json!("bearer"));
         assert_eq!(body["expires_in"].as_u64(), Some(ACCESS_TTL_SECS));
         assert_keys(&body["data"], &["user"]);
-        assert_keys(&body["data"]["user"], &["id", "name", "username", "created_at", "updated_at"]);
+        assert_keys(
+            &body["data"]["user"],
+            &["id", "name", "username", "created_at", "updated_at"],
+        );
         assert_eq!(body["data"]["user"]["username"], json!("alice"));
 
         // Claims: typ, shared sid, distinct jti, TTLs.
@@ -101,7 +111,10 @@ fn jwt_login_register_and_refresh_shapes_are_unchanged() {
         assert_eq!(a["sid"], r["sid"]);
         assert_ne!(a["jti"], r["jti"]);
         assert_eq!(a["exp"].as_u64().unwrap() - a["iat"].as_u64().unwrap(), ACCESS_TTL_SECS);
-        assert_eq!(r["exp"].as_u64().unwrap() - r["iat"].as_u64().unwrap(), REFRESH_TTL_SECS);
+        assert_eq!(
+            r["exp"].as_u64().unwrap() - r["iat"].as_u64().unwrap(),
+            REFRESH_TTL_SECS
+        );
 
         // Wrong credentials keep the 401 envelope.
         let res = app
@@ -117,7 +130,14 @@ fn jwt_login_register_and_refresh_shapes_are_unchanged() {
         let rotated = res.json();
         assert_keys(
             &rotated,
-            &["success", "access_token", "refresh_token", "token_type", "expires_in", "data"],
+            &[
+                "success",
+                "access_token",
+                "refresh_token",
+                "token_type",
+                "expires_in",
+                "data",
+            ],
         );
         let new_access = rotated["access_token"].as_str().unwrap().to_string();
         let new_refresh = rotated["refresh_token"].as_str().unwrap().to_string();
@@ -132,7 +152,11 @@ fn jwt_login_register_and_refresh_shapes_are_unchanged() {
         let res = app.post("/api/v1/auth/refresh").token(&refresh).json(json!({})).await;
         assert_eq!(res.status().as_u16(), 401);
         assert_eq!(res.json(), json!({ "success": false, "message": CREDENTIALS }));
-        let res = app.post("/api/v1/auth/refresh").token(&new_refresh).json(json!({})).await;
+        let res = app
+            .post("/api/v1/auth/refresh")
+            .token(&new_refresh)
+            .json(json!({}))
+            .await;
         assert_eq!(res.status().as_u16(), 401, "reuse detection revokes the family");
 
         // Register (admin only) returns 201 with the same envelope.
@@ -152,9 +176,19 @@ fn jwt_login_register_and_refresh_shapes_are_unchanged() {
         assert_eq!(status, 201, "{reg}");
         assert_keys(
             &reg,
-            &["success", "access_token", "refresh_token", "token_type", "expires_in", "data"],
+            &[
+                "success",
+                "access_token",
+                "refresh_token",
+                "token_type",
+                "expires_in",
+                "data",
+            ],
         );
-        assert_eq!(decode_payload(reg["refresh_token"].as_str().unwrap())["typ"], json!("refresh"));
+        assert_eq!(
+            decode_payload(reg["refresh_token"].as_str().unwrap())["typ"],
+            json!("refresh")
+        );
         // Non-admin cannot register.
         let (status, _) = post(
             &app,
@@ -177,7 +211,11 @@ fn jwt_guard_refresh_rules_and_logout_are_unchanged() {
         let res = app.post("/api/v1/auth/profile").json(json!({})).await;
         assert_eq!(res.status().as_u16(), 401);
         assert_eq!(res.json(), json!({ "success": false, "message": CREDENTIALS }));
-        let res = app.post("/api/v1/auth/profile").token("not-a-token").json(json!({})).await;
+        let res = app
+            .post("/api/v1/auth/profile")
+            .token("not-a-token")
+            .json(json!({}))
+            .await;
         assert_eq!(res.status().as_u16(), 401);
         assert_eq!(res.json(), json!({ "success": false, "message": CREDENTIALS }));
 
@@ -261,14 +299,30 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         assert_keys(
             &body["data"]["folder"],
             &[
-                "id", "name", "permission", "folder_id", "deleted_at", "created_at", "updated_at", "_display",
+                "id",
+                "name",
+                "permission",
+                "folder_id",
+                "deleted_at",
+                "created_at",
+                "updated_at",
+                "_display",
                 "permissions",
             ],
         );
-        assert_keys(&body["data"]["folder"]["permission"], &["create", "read", "update", "delete"]);
+        assert_keys(
+            &body["data"]["folder"]["permission"],
+            &["create", "read", "update", "delete"],
+        );
         assert_keys(&body["data"]["m"], &["admin", "editors", "viewers"]);
         let docs = body["data"]["folder"]["id"].as_i64().unwrap();
-        let (_, other) = post(&app, "/api/v1/folders/create", &admin, json!({ "id": root, "name": "Other" })).await;
+        let (_, other) = post(
+            &app,
+            "/api/v1/folders/create",
+            &admin,
+            json!({ "id": root, "name": "Other" }),
+        )
+        .await;
         let other = other["data"]["folder"]["id"].as_i64().unwrap();
 
         // folders (detail): `{success, data:{folders, members}}`.
@@ -278,12 +332,24 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         assert_keys(&body["data"], &["folders", "members"]);
 
         // folder name uniqueness stays a 400 envelope.
-        let (status, body) = post(&app, "/api/v1/folders/create", &admin, json!({ "id": root, "name": "Docs" })).await;
+        let (status, body) = post(
+            &app,
+            "/api/v1/folders/create",
+            &admin,
+            json!({ "id": root, "name": "Docs" }),
+        )
+        .await;
         assert_eq!(status, 400);
         assert_eq!(body["success"], json!(false));
 
         // folders/update: `{message, data:{folder}}`.
-        let (status, body) = post(&app, "/api/v1/folders/update", &admin, json!({ "id": docs, "name": "Docs2" })).await;
+        let (status, body) = post(
+            &app,
+            "/api/v1/folders/update",
+            &admin,
+            json!({ "id": docs, "name": "Docs2" }),
+        )
+        .await;
         assert_eq!(status, 200);
         assert_eq!(body["message"], json!("Đã chỉnh sửa thư mục!"));
         assert_keys(&body["data"], &["folder"]);
@@ -307,8 +373,19 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         assert_keys(
             file,
             &[
-                "id", "name", "path", "type", "size", "folder_id", "user_id", "deleted_at", "created_at",
-                "updated_at", "_display", "permissions", "upload_by",
+                "id",
+                "name",
+                "path",
+                "type",
+                "size",
+                "folder_id",
+                "user_id",
+                "deleted_at",
+                "created_at",
+                "updated_at",
+                "_display",
+                "permissions",
+                "upload_by",
             ],
         );
         assert_eq!(file["name"], json!("dot.png"));
@@ -423,7 +500,17 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         assert_keys(&body["data"]["trash"], &["files", "folders"]);
         let trashed = &body["data"]["trash"]["files"][0];
         assert_eq!(trashed["id"].as_i64(), Some(file_id));
-        for key in ["id", "name", "path", "type", "size", "folder_id", "upload_by", "deleted_at", "permissions"] {
+        for key in [
+            "id",
+            "name",
+            "path",
+            "type",
+            "size",
+            "folder_id",
+            "upload_by",
+            "deleted_at",
+            "permissions",
+        ] {
             assert!(trashed.get(key).is_some(), "trash file keeps `{key}`: {trashed}");
         }
         let (status, body) = post(&app, "/api/v1/file/restore", &admin, json!({ "id": file_id })).await;
@@ -431,7 +518,13 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         assert_eq!(body["message"], json!("Đã khôi phục tập tin!"));
         let (status, _) = post(&app, "/api/v1/file/delete", &admin, json!({ "id": file_id })).await;
         assert_eq!(status, 200);
-        let (status, body) = post(&app, "/api/v1/file/delete-permanently", &admin, json!({ "id": file_id })).await;
+        let (status, body) = post(
+            &app,
+            "/api/v1/file/delete-permanently",
+            &admin,
+            json!({ "id": file_id }),
+        )
+        .await;
         assert_eq!(status, 200);
         assert_eq!(body["message"], json!("File deleted!"));
         let (status, _) = post(&app, "/api/v1/file", &admin, json!({ "id": file_id })).await;
@@ -444,7 +537,13 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
         let (status, body) = post(&app, "/api/v1/folders/restore", &admin, json!({ "id": docs })).await;
         assert_eq!(status, 200);
         assert_eq!(body["message"], json!("Thư mục đã được khôi phục!"));
-        let (status, body) = post(&app, "/api/v1/folders/delete-permanently", &admin, json!({ "id": docs })).await;
+        let (status, body) = post(
+            &app,
+            "/api/v1/folders/delete-permanently",
+            &admin,
+            json!({ "id": docs }),
+        )
+        .await;
         assert_eq!(status, 200);
         assert_keys(&body["data"]["folder"], &["id", "name"]);
 
@@ -473,7 +572,11 @@ fn admin_user_routes_and_permissions_are_unchanged() {
         assert!(body["data"]["users"].get("data").is_some() || body["data"]["users"].get("items").is_some());
 
         // Non-admin: 403 on every /admin route group member that is guarded.
-        for uri in ["/api/v1/admin/list-user", "/api/v1/admin/folder/home", "/api/v1/admin/edit-user"] {
+        for uri in [
+            "/api/v1/admin/list-user",
+            "/api/v1/admin/folder/home",
+            "/api/v1/admin/edit-user",
+        ] {
             let (status, _) = post(&app, uri, &user, json!({})).await;
             assert_eq!(status, 403, "{uri}");
         }

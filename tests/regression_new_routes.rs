@@ -65,7 +65,10 @@ fn share_link_routes_create_list_access_content_thumbnail_revoke() {
         assert_eq!(res.status().as_u16(), 200, "{}", res.text());
         let body = res.json();
         assert_eq!(body["data"]["type"], json!("file"));
-        assert_keys(&body["data"]["link"], &["role", "expires_at", "block_download", "can_download"]);
+        assert_keys(
+            &body["data"]["link"],
+            &["role", "expires_at", "block_download", "can_download"],
+        );
         assert_eq!(body["data"]["file"]["id"].as_i64(), Some(file_id));
 
         let res = app
@@ -73,11 +76,18 @@ fn share_link_routes_create_list_access_content_thumbnail_revoke() {
             .json(json!({ "token": token, "mode": "download" }))
             .await;
         assert_eq!(res.status().as_u16(), 200);
-        assert!(res.header("content-disposition").unwrap_or("").starts_with("attachment"));
+        assert!(
+            res.header("content-disposition")
+                .unwrap_or("")
+                .starts_with("attachment")
+        );
         let res = app.post("/api/v1/share/content").json(json!({ "token": token })).await;
         assert_eq!(res.status().as_u16(), 200);
         assert!(res.header("content-disposition").unwrap_or("").starts_with("inline"));
-        let res = app.post("/api/v1/share/thumbnail").json(json!({ "token": token })).await;
+        let res = app
+            .post("/api/v1/share/thumbnail")
+            .json(json!({ "token": token }))
+            .await;
         assert_eq!(res.status().as_u16(), 200);
         assert!(res.header("content-type").is_some());
 
@@ -95,7 +105,10 @@ fn share_link_routes_create_list_access_content_thumbnail_revoke() {
             .json(json!({ "token": blocked_token, "mode": "download" }))
             .await;
         assert_eq!(res.status().as_u16(), 403);
-        let res = app.post("/api/v1/share/content").json(json!({ "token": blocked_token })).await;
+        let res = app
+            .post("/api/v1/share/content")
+            .json(json!({ "token": blocked_token }))
+            .await;
         assert_eq!(res.status().as_u16(), 200);
 
         // Non-owner cannot manage; unknown token is a uniform 404.
@@ -145,7 +158,13 @@ fn file_request_routes_create_and_public_upload() {
         let token = created["data"]["token"].as_str().unwrap().to_string();
 
         let stranger = make_user("stranger").await;
-        let (status, _) = post(&app, "/api/v1/file-requests/create", &stranger, json!({ "folder_id": root })).await;
+        let (status, _) = post(
+            &app,
+            "/api/v1/file-requests/create",
+            &stranger,
+            json!({ "folder_id": root }),
+        )
+        .await;
         assert_eq!(status, 403);
 
         // Public upload, no auth: the file lands in the linked folder.
@@ -194,7 +213,13 @@ fn version_and_thumbnail_routes() {
         assert_keys(
             &versions[0],
             &[
-                "id", "file_id", "version_number", "size", "content_hash", "created_by", "created_by_name",
+                "id",
+                "file_id",
+                "version_number",
+                "size",
+                "content_hash",
+                "created_by",
+                "created_by_name",
                 "created_at",
             ],
         );
@@ -275,7 +300,9 @@ fn star_starred_recent_and_shared_with_me_routes() {
 
         // A viewer of the folder sees the item in shared-with-me; a stranger does not.
         let viewer = make_user("viewer").await;
-        permissions::assign_role(viewer.id, &format!("Folder.{root}.viewer")).await.unwrap();
+        permissions::assign_role(viewer.id, &format!("Folder.{root}.viewer"))
+            .await
+            .unwrap();
         let (status, body) = post(&app, "/api/v1/shared-with-me", &viewer, json!({})).await;
         assert_eq!(status, 200, "{body}");
         assert!(body["data"]["items"].is_array());
@@ -328,13 +355,19 @@ fn chunked_upload_init_part_status_complete_routes() {
         let session = init["data"]["session_id"].as_i64().unwrap();
 
         // Complete before any part: 422 with missing_parts, session kept.
-        let (status, body) = post(&app, "/api/v1/upload/complete", &admin, json!({ "session_id": session })).await;
+        let (status, body) = post(
+            &app,
+            "/api/v1/upload/complete",
+            &admin,
+            json!({ "session_id": session }),
+        )
+        .await;
         assert_eq!(status, 422, "{body}");
         assert_eq!(body["success"], json!(false));
         assert_eq!(body["data"]["missing_parts"], json!([0]));
 
         let res = app
-            .post(&format!("/api/v1/upload/part?session_id={session}&index=0"))
+            .post(format!("/api/v1/upload/part?session_id={session}&index=0"))
             .acting_as(&admin)
             .header("content-type", "application/octet-stream")
             .body(bytes.clone())
@@ -350,14 +383,27 @@ fn chunked_upload_init_part_status_complete_routes() {
         assert_keys(
             &body["data"],
             &[
-                "session_id", "status", "file_name", "folder_id", "declared_size", "part_size", "part_count",
-                "received_parts", "missing_parts",
+                "session_id",
+                "status",
+                "file_name",
+                "folder_id",
+                "declared_size",
+                "part_size",
+                "part_count",
+                "received_parts",
+                "missing_parts",
             ],
         );
         assert_eq!(body["data"]["status"], json!("in_progress"));
         assert_eq!(body["data"]["received_parts"], json!([0]));
 
-        let (status, done) = post(&app, "/api/v1/upload/complete", &admin, json!({ "session_id": session })).await;
+        let (status, done) = post(
+            &app,
+            "/api/v1/upload/complete",
+            &admin,
+            json!({ "session_id": session }),
+        )
+        .await;
         assert_eq!(status, 200, "{done}");
         assert_eq!(done["message"], json!("Tải lên thành công!"));
         assert_eq!(done["data"]["replaced"], json!(false));
@@ -365,7 +411,13 @@ fn chunked_upload_init_part_status_complete_routes() {
 
         // Sessions belong to their creator.
         let stranger = make_user("stranger").await;
-        let (status, _) = post(&app, "/api/v1/upload/status", &stranger, json!({ "session_id": session })).await;
+        let (status, _) = post(
+            &app,
+            "/api/v1/upload/status",
+            &stranger,
+            json!({ "session_id": session }),
+        )
+        .await;
         assert_eq!(status, 404);
 
         // Folder upload with a relative path creates the sub folders.
@@ -396,7 +448,9 @@ fn comment_activity_audit_and_dashboard_routes() {
         let (admin, root) = setup(&app).await;
         let file_id = upload_png(&app, &admin, root, "n.png", 6).await;
         let bob = make_user("bob").await;
-        permissions::assign_role(bob.id, &format!("Folder.{root}.viewer")).await.unwrap();
+        permissions::assign_role(bob.id, &format!("Folder.{root}.viewer"))
+            .await
+            .unwrap();
 
         let (status, body) = post(
             &app,
@@ -413,7 +467,13 @@ fn comment_activity_audit_and_dashboard_routes() {
         );
         assert_keys(&body["data"]["comment"]["user"], &["id", "name", "username"]);
         assert_eq!(body["data"]["comment"]["mentions"][0]["username"], json!("bob"));
-        let (status, _) = post(&app, "/api/v1/comments/create", &admin, json!({ "file_id": file_id, "body": "  " })).await;
+        let (status, _) = post(
+            &app,
+            "/api/v1/comments/create",
+            &admin,
+            json!({ "file_id": file_id, "body": "  " }),
+        )
+        .await;
         assert_eq!(status, 400);
         let (status, body) = post(&app, "/api/v1/comments", &admin, json!({ "file_id": file_id })).await;
         assert_eq!(status, 200);
@@ -436,7 +496,16 @@ fn comment_activity_audit_and_dashboard_routes() {
         assert!(entries.iter().any(|e| e["action"] == json!(ACTION_CREATED)), "{body}");
         assert_keys(
             &entries[0],
-            &["id", "action", "subject_type", "subject_model", "subject_id", "causer", "properties", "created_at"],
+            &[
+                "id",
+                "action",
+                "subject_type",
+                "subject_model",
+                "subject_id",
+                "causer",
+                "properties",
+                "created_at",
+            ],
         );
         let (status, _) = post(
             &app,
@@ -457,7 +526,13 @@ fn comment_activity_audit_and_dashboard_routes() {
         assert_eq!(status, 404);
 
         // Admin audit log (admin only).
-        let (status, body) = post(&app, "/api/v1/admin/audit-log", &admin, json!({ "action": ACTION_CREATED })).await;
+        let (status, body) = post(
+            &app,
+            "/api/v1/admin/audit-log",
+            &admin,
+            json!({ "action": ACTION_CREATED }),
+        )
+        .await;
         assert_eq!(status, 200, "{body}");
         assert_keys(&body["data"], &["activities", "page", "per_page", "has_more"]);
         let (status, _) = post(&app, "/api/v1/admin/audit-log", &bob, json!({})).await;
@@ -469,8 +544,14 @@ fn comment_activity_audit_and_dashboard_routes() {
         assert_keys(
             &body["data"],
             &[
-                "total_users", "total_files", "total_folders", "total_used_bytes", "disk_total_bytes",
-                "disk_free_bytes", "disk_used_percent", "status",
+                "total_users",
+                "total_files",
+                "total_folders",
+                "total_used_bytes",
+                "disk_total_bytes",
+                "disk_free_bytes",
+                "disk_used_percent",
+                "status",
             ],
         );
         assert_eq!(body["data"]["total_files"].as_i64(), Some(1));
@@ -503,7 +584,13 @@ fn quota_and_shared_drive_routes() {
         .await;
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["data"]["quota_bytes"].as_i64(), Some(12_345));
-        let (status, _) = post(&app, "/api/v1/admin/quota/set", &member, json!({ "user_id": 1, "quota_bytes": 1 })).await;
+        let (status, _) = post(
+            &app,
+            "/api/v1/admin/quota/set",
+            &member,
+            json!({ "user_id": 1, "quota_bytes": 1 }),
+        )
+        .await;
         assert_eq!(status, 403);
         let (status, body) = post(&app, "/api/v1/admin/quota/recalculate", &admin, json!({})).await;
         assert_eq!(status, 200);
@@ -527,17 +614,35 @@ fn quota_and_shared_drive_routes() {
         .await;
         assert_eq!(status, 413, "{body}");
         assert_keys(&body["data"], &["used_bytes", "quota_bytes"]);
-        post(&app, "/api/v1/admin/quota/set", &admin, json!({ "user_id": admin.id, "quota_bytes": 0 })).await;
+        post(
+            &app,
+            "/api/v1/admin/quota/set",
+            &admin,
+            json!({ "user_id": admin.id, "quota_bytes": 0 }),
+        )
+        .await;
 
         // Shared drives.
-        let (status, body) = post(&app, "/api/v1/admin/shared-drives/create", &admin, json!({ "name": "Team" })).await;
+        let (status, body) = post(
+            &app,
+            "/api/v1/admin/shared-drives/create",
+            &admin,
+            json!({ "name": "Team" }),
+        )
+        .await;
         assert_eq!(status, 200, "{body}");
         let drive = &body["data"]["shared_drive"];
         for key in ["id", "name", "used_bytes", "quota_bytes", "file_count"] {
             assert!(drive.get(key).is_some(), "shared_drive keeps `{key}`: {drive}");
         }
         let drive_id = drive["id"].as_i64().unwrap();
-        let (status, _) = post(&app, "/api/v1/admin/shared-drives/create", &admin, json!({ "name": "Team" })).await;
+        let (status, _) = post(
+            &app,
+            "/api/v1/admin/shared-drives/create",
+            &admin,
+            json!({ "name": "Team" }),
+        )
+        .await;
         assert_eq!(status, 400, "duplicate drive name");
 
         let (status, body) = post(&app, "/api/v1/admin/shared-drives/list", &admin, json!({})).await;
@@ -549,7 +654,13 @@ fn quota_and_shared_drive_routes() {
         assert_eq!(status, 200, "{body}");
         let (status, _) = post(&app, "/api/v1/admin/shared-drives/add-member", &admin, add).await;
         assert_eq!(status, 409);
-        let (status, body) = post(&app, "/api/v1/admin/shared-drives/members", &admin, json!({ "drive_id": drive_id })).await;
+        let (status, body) = post(
+            &app,
+            "/api/v1/admin/shared-drives/members",
+            &admin,
+            json!({ "drive_id": drive_id }),
+        )
+        .await;
         assert_eq!(status, 200);
         assert_keys(&body["data"], &["admin", "editors", "viewers"]);
         assert_eq!(body["data"]["viewers"].as_array().map(Vec::len), Some(1));
@@ -561,7 +672,13 @@ fn quota_and_shared_drive_routes() {
         )
         .await;
         assert_eq!(status, 200);
-        let (_, body) = post(&app, "/api/v1/admin/shared-drives/members", &admin, json!({ "drive_id": drive_id })).await;
+        let (_, body) = post(
+            &app,
+            "/api/v1/admin/shared-drives/members",
+            &admin,
+            json!({ "drive_id": drive_id }),
+        )
+        .await;
         assert_eq!(body["data"]["editors"].as_array().map(Vec::len), Some(1));
         let (status, body) = post(
             &app,
@@ -626,9 +743,15 @@ fn trash_purge_job_removes_expired_trash_and_keeps_recent() {
 
         TrashPurgeJob.handle().await.expect("purge job");
 
-        assert!(File::find_with_trashed(old).await.unwrap().is_none(), "expired file is purged");
+        assert!(
+            File::find_with_trashed(old).await.unwrap().is_none(),
+            "expired file is purged"
+        );
         assert!(!storage::exists(&old_path).await.unwrap(), "its object is removed");
-        assert!(File::find_with_trashed(recent).await.unwrap().is_some(), "recent trash stays");
+        assert!(
+            File::find_with_trashed(recent).await.unwrap().is_some(),
+            "recent trash stays"
+        );
     });
 }
 
@@ -653,7 +776,7 @@ fn upload_session_expiry_job_expires_idle_sessions() {
         )
         .await;
         let fresh = init["data"]["session_id"].as_i64().unwrap();
-        app.post(&format!("/api/v1/upload/part?session_id={idle}&index=0"))
+        app.post(format!("/api/v1/upload/part?session_id={idle}&index=0"))
             .acting_as(&admin)
             .header("content-type", "application/octet-stream")
             .body(bytes)
@@ -693,7 +816,10 @@ fn thumbnail_job_writes_thumbnail_object() {
         ThumbnailJob { file_id }.handle().await.expect("thumbnail job");
         assert!(storage::exists(&thumbnail_path(file_id)).await.unwrap());
         // A missing file is skipped without error.
-        ThumbnailJob { file_id: 99_999 }.handle().await.expect("missing file is ok");
+        ThumbnailJob { file_id: 99_999 }
+            .handle()
+            .await
+            .expect("missing file is ok");
     });
 }
 
@@ -701,9 +827,12 @@ fn thumbnail_job_writes_thumbnail_object() {
 fn content_index_job_indexes_text_files_for_content_search() {
     run("job-content", async |app| {
         let (admin, root) = setup(&app).await;
-        storage::put("files/notes.txt", Bytes::from("quarterly budget zebra".as_bytes().to_vec()))
-            .await
-            .unwrap();
+        storage::put(
+            "files/notes.txt",
+            Bytes::from("quarterly budget zebra".as_bytes().to_vec()),
+        )
+        .await
+        .unwrap();
         let file_id = insert_file_row("notes.txt", "files/notes.txt", root, admin.id).await;
 
         ContentIndexJob { file_id }.handle().await.expect("content index job");
