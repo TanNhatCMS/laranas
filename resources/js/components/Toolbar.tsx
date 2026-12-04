@@ -5,6 +5,8 @@ interface ToolbarProps {
     view: ViewMode;
     onViewChange: (view: ViewMode) => void;
     onUpload?: () => void;
+    /** Replaces the plain Upload button (UploadMenu). */
+    uploadMenu?: React.ReactNode;
     onNewFolder?: () => void;
     /** Actions permitted for every selected item (from `availableActions`). Empty when nothing is selected. */
     selectionActions: readonly BrowserAction[];
@@ -30,6 +32,7 @@ export default function Toolbar({
     view,
     onViewChange,
     onUpload,
+    uploadMenu,
     onNewFolder,
     selectionActions,
     selectionCount,
@@ -39,7 +42,7 @@ export default function Toolbar({
 }: ToolbarProps) {
     return (
         <div role="toolbar" aria-label="File actions" className="flex flex-wrap items-center gap-2">
-            {onUpload && <button type="button" className={btn} onClick={onUpload}>Upload</button>}
+            {uploadMenu ?? (onUpload && <button type="button" className={btn} onClick={onUpload}>Upload</button>)}
             {onNewFolder && <button type="button" className={btn} onClick={onNewFolder}>New folder</button>}
             {selectionCount > 0 && (
                 <>

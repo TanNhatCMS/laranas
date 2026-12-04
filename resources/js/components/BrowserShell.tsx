@@ -10,6 +10,7 @@ import {
     type ItemKey,
     type Selection,
 } from '../lib/browser/selection';
+import { isExternalFileDrag } from '../lib/browser/uploadFlow';
 import { isTextFieldTarget, resolveShortcut } from '../lib/browser/shortcuts';
 import { DEFAULT_SORT, nextSort, type SortColumn, type SortState } from '../lib/browser/sort';
 import { readViewMode, writeViewMode, type ViewMode } from '../lib/browser/viewPrefs';
@@ -41,6 +42,10 @@ interface BrowserShellProps {
     clipboardHasItems?: boolean;
     openFolderEditable?: boolean;
     onUpload?: () => void;
+    /** UploadMenu node shown in the toolbar instead of the plain Upload button. */
+    uploadMenu?: React.ReactNode;
+    /** Files or folders dropped from the operating system; in-app item drags never reach it (they go to onDropItems). */
+    onExternalDrop?: (dataTransfer: DataTransfer) => void;
     onNewFolder?: () => void;
     onNavigate?: (folderId: number | null) => void;
     /** Row-level handlers for MainList (open, rename, delete, etc.); sort, selection, view and drop wiring are supplied by the shell. */
@@ -80,6 +85,8 @@ export default function BrowserShell({
     clipboardHasItems,
     openFolderEditable,
     onUpload,
+    uploadMenu,
+    onExternalDrop,
     onNewFolder,
     onNavigate,
     listProps,
@@ -232,13 +239,35 @@ export default function BrowserShell({
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [actions, bulkResult, clipboardHasItems, confirmDelete, items, menu, onAction, openFolderEditable, previewing, selection.keys]);
 
+    // External file drops go to upload; dnd.ts only sees in-app drags (DRAG_MIME).
+    const [dropActive, setDropActive] = useState(false);
+    const externalDrag = (e: React.DragEvent) => onExternalDrop !== undefined && isExternalFileDrag(e.dataTransfer);
+
     return (
-        <div className="flex flex-col gap-3">
+        <div
+            className={`flex flex-col gap-3 ${dropActive ? 'rounded outline-2 outline-dashed outline-blue-500' : ''}`}
+            data-testid="browser-shell"
+            onDragOver={(e) => {
+                if (!externalDrag(e)) return;
+                e.preventDefault();
+                setDropActive(true);
+            }}
+            onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(false);
+            }}
+            onDrop={(e) => {
+                if (!externalDrag(e)) return;
+                e.preventDefault();
+                setDropActive(false);
+                onExternalDrop?.(e.dataTransfer);
+            }}
+        >
             {!previewing && (
                 <Toolbar
                     view={view}
                     onViewChange={changeView}
                     onUpload={onUpload}
+                    uploadMenu={uploadMenu}
                     onNewFolder={onNewFolder}
                     selectionActions={actions}
                     selectionCount={selection.keys.length}
