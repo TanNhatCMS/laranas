@@ -1,9 +1,10 @@
 use laravel::db::{self, col, values};
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{Faker, IntoCreate, Model, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::models::User;
 use crate::services::permissions::FolderPermissions;
+use spatie_medialibrary::{Collection, HasMedia, ModelRef};
 
 pub const TYPES: [&str; 6] = ["link", "document", "image", "video", "audio", "file"];
 pub const IMAGE_MIME: [&str; 6] = [
@@ -62,6 +63,7 @@ pub struct File {
     pub size: String,
     pub folder_id: u64,
     pub user_id: u64,
+    pub disk_id: Option<u64>,
     pub deleted_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -156,6 +158,32 @@ impl File {
             Some(user) => Ok(user.name),
             None => Ok(String::new()),
         }
+    }
+}
+
+/// Media collection holding the file's generated thumbnail (one PNG).
+pub const THUMBNAIL_COLLECTION: &str = "thumbnail";
+
+pub fn thumbnail_collection() -> Collection {
+    Collection::new(THUMBNAIL_COLLECTION).single_file()
+}
+
+impl File {
+    /// Media owner of file `id`; the media key is `i64`, so ids above `i64::MAX` are rejected.
+    pub fn media_owner_for(id: u64) -> spatie_medialibrary::Result<ModelRef> {
+        let key = i64::try_from(id)
+            .map_err(|_| spatie_medialibrary::Error::Invalid(format!("file id {id} does not fit a media owner key")))?;
+        Ok(ModelRef::new(Self::META.morph, key))
+    }
+}
+
+impl HasMedia for File {
+    fn media_owner(&self) -> spatie_medialibrary::Result<ModelRef> {
+        Self::media_owner_for(self.id)
+    }
+
+    fn media_collections(&self) -> Vec<Collection> {
+        vec![thumbnail_collection()]
     }
 }
 
