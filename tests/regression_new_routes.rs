@@ -7,7 +7,7 @@
 mod regression_support;
 
 use app::jobs::{ContentIndexJob, ThumbnailJob, TrashPurgeJob, UploadSessionExpiryJob};
-use app::models::File;
+use app::models::{File, THUMBNAIL_COLLECTION};
 use app::services::activity_log::ACTION_CREATED;
 use app::services::permissions;
 use app::services::thumbnails::thumbnail_path;
@@ -811,10 +811,15 @@ fn thumbnail_job_writes_thumbnail_object() {
     run("job-thumbnail", async |app| {
         let (admin, root) = setup(&app).await;
         let file_id = upload_png(&app, &admin, root, "t.png", 8).await;
-        let _ = storage::delete(&thumbnail_path(file_id)).await;
-        assert!(!storage::exists(&thumbnail_path(file_id)).await.unwrap());
+        let library = laravel::resolve::<spatie_medialibrary::MediaLibrary>().await.unwrap();
+        let owner = File::media_owner_for(file_id).unwrap();
+        library.delete_owner(&owner, false).await.unwrap();
+        assert!(!library.has_media(&owner, THUMBNAIL_COLLECTION).await.unwrap());
         ThumbnailJob { file_id }.handle().await.expect("thumbnail job");
-        assert!(storage::exists(&thumbnail_path(file_id)).await.unwrap());
+        let media = library.get_media(&owner, THUMBNAIL_COLLECTION).await.unwrap();
+        assert_eq!(media.len(), 1);
+        assert!(storage::exists(&media[0].original_path).await.unwrap());
+        assert!(!storage::exists(&thumbnail_path(file_id)).await.unwrap());
         // A missing file is skipped without error.
         ThumbnailJob { file_id: 99_999 }
             .handle()
