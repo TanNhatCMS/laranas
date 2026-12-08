@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod admin_disks;
 pub mod auth;
 pub mod authorize;
 pub mod comments;
@@ -13,3 +14,4 @@ pub mod quota;
 pub mod share_links;
 pub mod shared_drives;
 pub mod uploads;
+pub mod user_roles;

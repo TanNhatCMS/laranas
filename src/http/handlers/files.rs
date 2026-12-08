@@ -18,6 +18,7 @@ use crate::services::activity_log::{
     ACTION_CREATED, ACTION_DELETED, ACTION_DOWNLOADED, ACTION_MOVED, ACTION_RENAMED, ACTION_RESTORED, ACTION_UPDATED,
     ActivityLogService,
 };
+use crate::services::file_disk;
 use crate::services::file_versions::{FileVersion, FileVersionService, VersionError};
 use crate::services::quota::{self, QuotaService};
 use crate::services::thumbnails::{ThumbnailImage, ThumbnailService};
@@ -214,8 +215,13 @@ pub async fn store(
                 continue;
             }
 
-            let stored_name = storage_service::unique_name(original).await?;
-            let path = storage_service::store_upload(upload, &stored_name).await?;
+            let placed = match file_disk::store_new_upload(folder_id, upload, original).await {
+                Ok(placed) => placed,
+                Err(err) => return file_disk::reject(err),
+            };
+            let disk_id = placed.disk_id;
+            let stored_name = placed.stored_name;
+            let path = placed.path;
             let file_type = crate::models::determine_file_type(&mime);
             let name = input.name.clone().unwrap_or(stored_name);
             let size = upload.size().to_string();
@@ -230,6 +236,7 @@ pub async fn store(
                     size: size,
                     folder_id: folder_id,
                     user_id: user_id,
+                    disk_id: disk_id,
                 })
                 .await
             })
@@ -412,22 +419,25 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     }
 
     if file.is_trashed() {
-        let path = file.path.clone();
+        if file.file_type != "link"
+            && let Err(err) = file_disk::ensure_online(&file).await
+        {
+            return file_disk::reject(err);
+        }
         let file_type = file.file_type.clone();
         let version_paths = db::transaction(async |_tx| {
             QuotaService::release_file(&file).await?;
-            let paths = FileVersionService::detach_all(file.id).await?;
+            let paths = FileVersionService::detach_all_on(&file).await?;
+            ThumbnailService::forget_media(&[file.id]).await?;
             file.force_delete().await?;
             Ok(paths)
         })
         .await?;
-        FileVersionService::delete_objects(&version_paths).await;
+        FileVersionService::delete_objects_of(&version_paths).await;
         ThumbnailService::delete(file.id).await;
         ActivityLogService::record_file(&user, ACTION_DELETED, file.id, Some(json!({ "permanent": true }))).await;
-        if file_type != "link"
-            && let Some(path) = path
-        {
-            storage_service::delete_object(&path).await?;
+        if file_type != "link" && file.path.is_some() {
+            storage_service::delete_object_for_file(&file).await?;
         }
     } else {
         file.soft_delete().await?;
@@ -483,25 +493,28 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     if let Some(err) = check_folder_permission(&user, file.folder_id, "delete", false).await? {
         return Ok(err);
     }
-    let path = file.path.clone();
+    if file.file_type != "link"
+        && let Err(err) = file_disk::ensure_online(&file).await
+    {
+        return file_disk::reject(err);
+    }
     let file_type = file.file_type.clone();
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     let value = serialize::file_json(&file, &perms, &upload_by);
     let version_paths = db::transaction(async |_tx| {
         QuotaService::release_file(&file).await?;
-        let paths = FileVersionService::detach_all(file.id).await?;
+        let paths = FileVersionService::detach_all_on(&file).await?;
+        ThumbnailService::forget_media(&[file.id]).await?;
         file.force_delete().await?;
         Ok(paths)
     })
     .await?;
-    FileVersionService::delete_objects(&version_paths).await;
+    FileVersionService::delete_objects_of(&version_paths).await;
     ThumbnailService::delete(file.id).await;
     ActivityLogService::record_file(&user, ACTION_DELETED, file.id, Some(json!({ "permanent": true }))).await;
-    if file_type != "link"
-        && let Some(path) = path
-    {
-        storage_service::delete_object(&path).await?;
+    if file_type != "link" && file.path.is_some() {
+        storage_service::delete_object_for_file(&file).await?;
     }
     Ok(respond::message_with_data("File deleted!", json!({ "file": value })))
 }
@@ -562,16 +575,27 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
     let decoded = String::from_utf8(decoded).map_err(|_| laravel::abort(404))?;
     let storage_path = format!("files/{decoded}");
 
-    if !storage::exists(&storage_path).await? {
+    // Duong dan la duy nhat tren moi disk; file chua co hang (hoac file cu) doc o Default_Disk.
+    let disk_id = File::query()
+        .filter(File::path.eq(storage_path.clone()))
+        .first()
+        .await?
+        .and_then(|file| file.disk_id);
+    let disk = match file_disk::disk_for(disk_id).await {
+        Ok(disk) => disk,
+        Err(err) => return file_disk::reject(err),
+    };
+    if !disk.exists(&storage_path).await? {
         return Ok(respond::not_found("Không tìm thấy tập tin").into_response());
     }
-    let mime = storage::mime_type(&storage_path)
+    let mime = disk
+        .mime_type(&storage_path)
         .await
         .ok()
         .flatten()
         .unwrap_or_else(|| "application/octet-stream".to_string());
     let filename = decoded.rsplit('/').next().unwrap_or(&decoded).to_string();
-    let mut file = storage::read_stream(&storage_path).await?;
+    let mut file = disk.read_stream(&storage_path).await?;
     let streamed = Streamed::channel(async move |sender| {
         while let Some(chunk) = file.stream.try_next().await? {
             sender.send(chunk).await?;
@@ -643,6 +667,7 @@ fn version_error_response(err: VersionError) -> laravel::Result<Response> {
             409,
             "Nội dung phiên bản không còn khớp với mã băm đã lưu.",
         )),
+        VersionError::Storage(err) => file_disk::reject(err),
         VersionError::Db(err) => Err(err),
     }
 }

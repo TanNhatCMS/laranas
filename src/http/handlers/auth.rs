@@ -4,13 +4,15 @@ use laravel::model::create;
 use laravel::pagination::{self, Paginator};
 use laravel::prelude::*;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 use crate::config::JwtConfig;
 use crate::http::handlers::common::required_id;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, User};
+use crate::services::role_policy::{GlobalRole, RolePolicy};
 use crate::services::search::{ContentIndex, SearchFilters};
-use crate::services::{accents, drive_views, jwt, messages};
+use crate::services::{accents, drive_views, jwt, messages, permissions};
 
 /// POST /api/v1/auth/register — chi admin. Tra 201 envelope
 /// `respondWithToken` (co `access_token`/`token_type`/`expires_in`).
@@ -69,7 +71,14 @@ pub async fn register(
     if store_issued_refresh(&jwt_config, &user, &refresh, &sid).await.is_err() {
         return Ok(respond::fail(500, "Không tạo được mã token."));
     }
-    Ok(jwt::respond_with_token_pair(&user, access, refresh, &jwt_config, 201))
+    Ok(jwt::respond_with_token_pair(
+        &user,
+        access,
+        refresh,
+        &jwt_config,
+        GlobalRole::Member,
+        201,
+    ))
 }
 
 /// POST /api/v1/auth/login — public. Sai credentials -> 401. Dung -> tao
@@ -95,7 +104,15 @@ pub async fn login(auth: Auth<User>, jwt_config: Section<JwtConfig>, request: Re
     if store_issued_refresh(&jwt_config, &user, &refresh, &sid).await.is_err() {
         return Ok(respond::fail(500, "Không tạo được mã token."));
     }
-    Ok(jwt::respond_with_token_pair(&user, access, refresh, &jwt_config, 200))
+    let role = RolePolicy::role_of(user.id).await?;
+    Ok(jwt::respond_with_token_pair(
+        &user,
+        access,
+        refresh,
+        &jwt_config,
+        role,
+        200,
+    ))
 }
 
 /// Luu row refresh token vua cap. Decode lai refresh token vua ky de lay
@@ -231,7 +248,15 @@ pub async fn refresh(jwt_config: Section<JwtConfig>, request: Request) -> respon
     {
         return Ok(respond::fail(500, "Không tạo được mã token."));
     }
-    Ok(jwt::respond_with_token_pair(&user, access, refresh, &jwt_config, 200))
+    let role = RolePolicy::role_of(user.id).await?;
+    Ok(jwt::respond_with_token_pair(
+        &user,
+        access,
+        refresh,
+        &jwt_config,
+        role,
+        200,
+    ))
 }
 
 /// POST /api/v1/auth/profile — tra TRUC TIEP object user (khong envelope),
@@ -450,6 +475,26 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
     })))
 }
 
+async fn role_sets() -> laravel::Result<(HashSet<u64>, HashSet<u64>)> {
+    Ok((
+        permissions::user_ids_with_role("admin").await?,
+        permissions::user_ids_with_role("manager").await?,
+    ))
+}
+
+fn user_with_role(user: &User, admins: &HashSet<u64>, managers: &HashSet<u64>) -> Value {
+    let role = if admins.contains(&user.id) {
+        "admin"
+    } else if managers.contains(&user.id) {
+        "manager"
+    } else {
+        "member"
+    };
+    let mut value = serialize::user_json(user);
+    value["role"] = json!(role);
+    value
+}
+
 /// POST /api/v1/admin/list-user — chi admin. `get_all=1` -> tat ca, khong thi
 /// paginate 10.
 pub async fn list_users(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
@@ -462,7 +507,8 @@ pub async fn list_users(Authenticated(admin): Authenticated<User>, request: Requ
 
     if get_all {
         let users = User::query().order_by(User::id).get().await?;
-        let items: Vec<Value> = users.iter().map(serialize::user_json).collect();
+        let (admins, managers) = role_sets().await?;
+        let items: Vec<Value> = users.iter().map(|u| user_with_role(u, &admins, &managers)).collect();
         return Ok(respond::ok_msg(
             "Lấy danh sách người dùng thành công",
             json!({ "users": items }),
@@ -470,7 +516,12 @@ pub async fn list_users(Authenticated(admin): Authenticated<User>, request: Requ
     }
 
     let paginator = User::query().order_by(User::id).paginate(10).await?;
-    let items: Vec<Value> = paginator.items().iter().map(serialize::user_json).collect();
+    let (admins, managers) = role_sets().await?;
+    let items: Vec<Value> = paginator
+        .items()
+        .iter()
+        .map(|u| user_with_role(u, &admins, &managers))
+        .collect();
     let paginator = Paginator::new(items, paginator.total(), 10, page);
     Ok(respond::ok_msg(
         "Lấy danh sách người dùng thành công",
@@ -575,7 +626,20 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
         Err(_) => return Ok(respond::bad_request(messages::cannot_delete("Người dùng"))),
     }
     let value = serialize::user_json(&target);
-    target.delete().await?;
+    // File cua user bi xoa theo (FK cascade): xoa media thumbnail cung transaction.
+    laravel::db::transaction(async |_tx| {
+        let file_ids: Vec<u64> = File::query()
+            .filter(File::user_id.eq(target.id))
+            .get()
+            .await?
+            .into_iter()
+            .map(|file| file.id)
+            .collect();
+        crate::services::thumbnails::ThumbnailService::forget_media(&file_ids).await?;
+        target.clone().delete().await?;
+        Ok(())
+    })
+    .await?;
     Ok(respond::ok_msg(
         messages::deleted("Người dùng"),
         json!({ "user": value }),

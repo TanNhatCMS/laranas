@@ -20,6 +20,7 @@ use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, User};
 use crate::services::activity_log::{ACTION_CREATED, ACTION_UPDATED, ActivityLogService};
+use crate::services::file_disk;
 use crate::services::file_versions::VersionError;
 use crate::services::messages;
 use crate::services::upload_paths::{ensure_subfolders, parse_relative_path};
@@ -64,6 +65,7 @@ fn upload_error_response(err: UploadError) -> respond::ApiResult {
             409,
             "Nội dung phiên bản không còn khớp với mã băm đã lưu.",
         )),
+        UploadError::Version(VersionError::Storage(err)) | UploadError::Storage(err) => file_disk::reject(err),
         UploadError::Version(VersionError::Db(err)) | UploadError::Db(err) => Err(err),
     }
 }
