@@ -27,9 +27,10 @@ use laravel::stream::{TryStreamExt, try_stream};
 use laravel::time::{Timestamp, ToSpan};
 
 use crate::models::{File, Folder, UploadSession};
+use crate::services::file_disk;
 use crate::services::file_versions::{FileVersionService, VersionError};
 use crate::services::quota::{QuotaExceeded, QuotaService};
-use crate::services::storage as storage_service;
+use crate::services::storage::{self as storage_service, StorageError};
 use crate::services::trash_purge::Clock;
 
 /// Kich thuoc moi manh server de nghi cho client (5 MiB).
@@ -70,7 +71,18 @@ pub enum UploadError {
     ReplaceTooLarge,
     /// Loi tu dich vu phien ban khi ghi de file co san.
     Version(VersionError),
+    /// Disk dich khong ghi duoc (503/507).
+    Storage(StorageError),
     Db(laravel::Error),
+}
+
+impl From<StorageError> for UploadError {
+    fn from(err: StorageError) -> Self {
+        match err {
+            StorageError::Other(inner) => Self::Db(inner),
+            other => Self::Storage(other),
+        }
+    }
 }
 
 impl From<laravel::Error> for UploadError {
@@ -378,7 +390,19 @@ impl UploadSessionService {
     /// doc ca file vao bo nho). Tra duong dan object.
     async fn assemble_to(session_id: u64, count: i64, destination: &str) -> laravel::Result<()> {
         let disk = storage::default_disk()?;
-        disk.write_stream(destination, parts_stream(disk.clone(), session_id, count))
+        Self::assemble_on(&disk, session_id, count, destination).await
+    }
+
+    /// Nhu `assemble_to` nhung ghi vao `target`; manh tam luon nam o Default_Disk.
+    async fn assemble_on(
+        target: &storage::Disk,
+        session_id: u64,
+        count: i64,
+        destination: &str,
+    ) -> laravel::Result<()> {
+        let parts = storage::default_disk()?;
+        target
+            .write_stream(destination, parts_stream(parts, session_id, count))
             .await
     }
 
@@ -389,9 +413,12 @@ impl UploadSessionService {
         {
             return Err(UploadError::QuotaExceeded(exceeded));
         }
-        let stored_name = storage_service::unique_name(&session.file_name).await?;
-        let path = format!("files/{stored_name}");
-        Self::assemble_to(session.id, count, &path).await?;
+        // Chon disk theo Placement_Rule; kiem tra ghi duoc TRUOC khi ghep (Req 4.6, 4.7).
+        let size_u64 = u64::try_from(session.declared_size).unwrap_or(0);
+        let target = file_disk::choose_target(session.folder_id, size_u64, &session.file_name).await?;
+        let disk_id = target.disk_id;
+        let path = format!("files/{}", target.stored_name);
+        Self::assemble_on(&target.disk, session.id, count, &path).await?;
 
         let session_id = session.id;
         let size = session.declared_size;
@@ -409,6 +436,7 @@ impl UploadSessionService {
                 size: size_text,
                 folder_id: folder_id,
                 user_id: user_id,
+                disk_id: disk_id,
             })
             .await?;
             Self::set_status(session_id, STATUS_COMPLETED).await?;
@@ -419,7 +447,7 @@ impl UploadSessionService {
             Ok(file) => Ok(Completed::Created(file)),
             Err(err) => {
                 // Khong de object mo coi khi them hang that bai.
-                if let Err(cleanup) = storage_service::delete_object(&path).await {
+                if let Err(cleanup) = file_disk::delete(disk_id, &path).await {
                     tracing::warn!(path = path.as_str(), error = %cleanup, "could not delete assembled upload after failure");
                 }
                 Err(err.into())
@@ -512,46 +540,5 @@ impl UploadSessionService {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn part_count_rounds_up() {
-        assert_eq!(part_count(0, 10), 0);
-        assert_eq!(part_count(1, 10), 1);
-        assert_eq!(part_count(10, 10), 1);
-        assert_eq!(part_count(11, 10), 2);
-        assert_eq!(part_count(30, 10), 3);
-    }
-
-    #[test]
-    fn expected_sizes_sum_to_declared() {
-        for (declared, part) in [(1, 10), (10, 10), (11, 10), (95, 10), (100, 7)] {
-            let count = part_count(declared, part);
-            let total: i64 = (0..count).map(|i| expected_part_size(declared, part, i)).sum();
-            assert_eq!(total, declared, "declared={declared} part={part}");
-        }
-        assert_eq!(expected_part_size(25, 10, 2), 5);
-        assert_eq!(expected_part_size(25, 10, 1), 10);
-    }
-
-    #[test]
-    fn missing_indexes_lists_gaps_in_order() {
-        assert_eq!(missing_indexes(&[0, 2], 4), vec![1, 3]);
-        assert!(missing_indexes(&[0, 1, 2], 3).is_empty());
-        assert_eq!(missing_indexes(&[], 2), vec![0, 1]);
-    }
-
-    #[test]
-    fn part_path_is_deterministic_per_index() {
-        assert_eq!(part_storage_path(4, 2), "uploads/4/2");
-        assert_eq!(part_storage_path(4, 2), part_storage_path(4, 2));
-    }
-
-    #[test]
-    fn type_is_derived_from_extension() {
-        assert_eq!(file_type_for_name("a.PNG"), "image");
-        assert_eq!(file_type_for_name("b.pdf"), "document");
-        assert_eq!(file_type_for_name("noext"), "file");
-    }
-}
+#[path = "../../tests/unit/services/upload_sessions.rs"]
+mod tests;

@@ -1,5 +1,7 @@
+use crate::models::{File, StorageDisk};
+use crate::services::{disk_registry, disk_usage, messages};
 use laravel::http::UploadedFile;
-use laravel::storage::{self, Bytes};
+use laravel::storage::{self, Bytes, Disk};
 use laravel::time::ToSpan;
 
 /// Dat ten chong trung trong thu muc `files/` (giong goc: `basename(n).ext`).
@@ -62,4 +64,113 @@ pub fn temporary_file_url(encoded_path: &str, minutes: i64) -> laravel::Result<S
         minutes.minutes(),
         encoded_path.to_string(),
     )
+}
+/// Loi ghi/doc theo disk; handler anh xa sang ma HTTP qua `status()`.
+#[derive(Debug, thiserror::Error)]
+pub enum StorageError {
+    /// Disk bi tat, chi doc hoac ngoai tuyen (503).
+    #[error("{}", messages::disk_unavailable())]
+    Unavailable,
+    /// Disk cua file dang ngoai tuyen khi doc/xoa (503).
+    #[error("{}", messages::disk_offline())]
+    Offline,
+    /// Disk `local` khong du cho trong (507); `free` la so byte con trong.
+    #[error("{}", messages::disk_insufficient_space(*free))]
+    InsufficientSpace { free: u64 },
+    #[error("{0}")]
+    Other(laravel::Error),
+}
+impl StorageError {
+    /// Chuyen sang `laravel::Error` mang dung ma HTTP (503/507).
+    pub fn into_laravel(self) -> laravel::Error {
+        match self {
+            Self::Other(inner) => inner,
+            other => laravel::Error::new(other.status(), other),
+        }
+    }
+    pub fn status(&self) -> u16 {
+        match self {
+            Self::Unavailable | Self::Offline => 503,
+            Self::InsufficientSpace { .. } => 507,
+            Self::Other(err) => err.status().as_u16(),
+        }
+    }
+}
+impl From<laravel::Error> for StorageError {
+    fn from(err: laravel::Error) -> Self {
+        Self::Other(err)
+    }
+}
+
+/// Nhu `store_upload` nhung ghi vao `disk` cu the (Req 4.6, 4.7).
+pub async fn store_upload_on_disk(disk: &StorageDisk, file: &UploadedFile, name: &str) -> Result<String, StorageError> {
+    let bytes = file.bytes().await.map_err(|e| StorageError::Other(e.into()))?;
+    store_bytes_on_disk(disk, bytes, name).await
+}
+/// 503 khi disk bi tat, chi doc hoac ngoai tuyen (Req 4.6).
+pub fn check_available(disk: &StorageDisk) -> Result<(), StorageError> {
+    if !disk.is_enabled || disk.read_only || disk.health_status == "offline" {
+        return Err(StorageError::Unavailable);
+    }
+    Ok(())
+}
+/// 507 kem `free` khi disk `local` co `free < size` (Req 4.7); s3 khong bao gio bi tu choi.
+pub fn check_space(disk: &StorageDisk, free: Option<u64>, size: u64) -> Result<(), StorageError> {
+    match free {
+        Some(free) if disk.driver == "local" && size > free => Err(StorageError::InsufficientSpace { free }),
+        _ => Ok(()),
+    }
+}
+/// Quyet dinh thuan tuy cua mot lan ghi: san sang va du cho.
+pub fn check_writable(disk: &StorageDisk, free: Option<u64>, size: u64) -> Result<(), StorageError> {
+    check_available(disk)?;
+    check_space(disk, free, size)
+}
+/// Phan loi cua `store_upload_on_disk` tren du lieu da doc.
+pub async fn store_bytes_on_disk(disk: &StorageDisk, bytes: Vec<u8>, name: &str) -> Result<String, StorageError> {
+    check_available(disk)?;
+    if disk.driver == "local" {
+        let usage = disk_usage::usage(disk).await?;
+        check_space(disk, usage.free, bytes.len() as u64)?;
+    }
+    let path = format!("files/{name}");
+    disk_registry::framework_disk(disk)?.put(&path, bytes).await?;
+    disk_usage::invalidate(disk.id);
+    Ok(path)
+}
+/// Disk rieng cua file; `None` nghia la Default_Disk (duong cu).
+async fn disk_of(file: &File) -> Result<Option<Disk>, StorageError> {
+    let Some(id) = file.disk_id else { return Ok(None) };
+    let disk = disk_registry::DiskRegistry::find(id)
+        .await
+        .map_err(|e| StorageError::Other(laravel::Error::msg(e.to_string())))?;
+    if disk.health_status == "offline" {
+        return Err(StorageError::Offline);
+    }
+    Ok(Some(disk_registry::framework_disk(&disk)?))
+}
+fn file_path(file: &File) -> laravel::Result<&str> {
+    file.path
+        .as_deref()
+        .ok_or_else(|| laravel::Error::msg("file has no stored path"))
+}
+/// Doc object cua file tren dung disk (Req 4.8); `disk_id = NULL` -> Default_Disk.
+pub async fn read_object_for_file(file: &File) -> laravel::Result<Bytes> {
+    let path = file_path(file)?;
+    match disk_of(file).await.map_err(StorageError::into_laravel)? {
+        None => read_object(path).await,
+        Some(disk) => disk.get_with_limit(path, 64 * 1024 * 1024).await,
+    }
+}
+/// Xoa object cua file tren dung disk (Req 4.9); bo qua loi "khong co file".
+pub async fn delete_object_for_file(file: &File) -> laravel::Result<()> {
+    let path = file_path(file)?;
+    match disk_of(file).await.map_err(StorageError::into_laravel)? {
+        None => delete_object(path).await,
+        Some(disk) => match disk.delete(path).await {
+            Ok(()) => Ok(()),
+            Err(err) if is_not_found(&err) => Ok(()),
+            Err(err) => Err(err),
+        },
+    }
 }
