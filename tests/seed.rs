@@ -51,8 +51,8 @@ async fn db_seed_base_only(app: Application) -> laravel::Result<()> {
     set_seed_env();
     app.command("laranas:db-seed").await.assert_successful();
 
-    // 1 user, 1 folder, 4 role (admin + Folder.1.*), 4 permission.
-    assert_eq!(counts().await?, (1, 1, 4, 4, 2));
+    // 1 user, 1 folder, 5 role (admin + manager + Folder.1.*), 4 permission.
+    assert_eq!(counts().await?, (1, 1, 5, 4, 2));
     let admin = user_by_username("admin").await?;
     assert_eq!(admin.name, "Administrator");
     assert!(admin.has_role("admin").await?);
@@ -74,9 +74,9 @@ async fn db_seed_demo_full(app: Application) -> laravel::Result<()> {
     set_seed_env();
     app.command("laranas:db-seed --demo").await.assert_successful();
 
-    // §6.3: 4 user, 11 folder, 34 role, 44 permission.
+    // §6.3: 4 user, 11 folder, 35 role, 44 permission.
     let (users, folders, roles, perms, _) = counts().await?;
-    assert_eq!((users, folders, roles, perms), (4, 11, 34, 44));
+    assert_eq!((users, folders, roles, perms), (4, 11, 35, 44));
 
     for i in 1..=10 {
         let folder = Folder::find(1 + i).await?.expect("folder demo phai ton tai");
@@ -220,7 +220,7 @@ async fn seed_admin_still_works(app: Application) -> laravel::Result<()> {
     let _env_guard = ENV_LOCK.lock().await;
     set_seed_env();
     app.command("laranas:seed-admin").await.assert_successful();
-    assert_eq!(counts().await?, (1, 1, 4, 4, 2));
+    assert_eq!(counts().await?, (1, 1, 5, 4, 2));
     assert!(
         Folder::find(2).await?.is_none(),
         "seed-admin khong duoc sinh folder demo"
