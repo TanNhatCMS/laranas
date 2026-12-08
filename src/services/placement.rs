@@ -25,7 +25,7 @@ pub fn match_rule(rules: &[PlacementRule], root_folder_id: Option<u64>, shared_d
 }
 
 /// Loi cua `match_rule` tren bo ba `(folder_id, shared_drive_id, disk_id)`.
-fn match_keys(
+pub fn match_keys(
     rules: impl Iterator<Item = (Option<u64>, Option<u64>, u64)> + Clone,
     root_folder_id: Option<u64>,
     shared_drive_id: Option<u64>,
@@ -169,7 +169,3 @@ pub async fn destroy_rule(id: u64) -> Result<(), PlacementError> {
         .await?;
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/placement.rs"]
-mod tests;

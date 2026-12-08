@@ -314,7 +314,3 @@ impl ContentIndex {
         rows.iter().map(|r| r.try_get::<u64>("file_id")).collect()
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/search.rs"]
-mod tests;

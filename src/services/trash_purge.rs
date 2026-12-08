@@ -185,7 +185,3 @@ impl TrashPurger {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/trash_purge.rs"]
-mod tests;

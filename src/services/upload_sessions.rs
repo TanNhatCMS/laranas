@@ -163,7 +163,7 @@ fn assembled_storage_path(session_id: u64) -> String {
 
 /// Loai file theo duoi ten (khong co MIME that khi ghep manh). Cung bang
 /// phan loai voi `determine_file_type` (image/video/audio/document/file).
-fn file_type_for_name(name: &str) -> &'static str {
+pub fn file_type_for_name(name: &str) -> &'static str {
     let ext = name
         .rsplit_once('.')
         .map(|(_, ext)| ext.to_ascii_lowercase())
@@ -538,7 +538,3 @@ impl UploadSessionService {
         Ok(expired)
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/upload_sessions.rs"]
-mod tests;

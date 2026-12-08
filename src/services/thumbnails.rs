@@ -194,7 +194,3 @@ impl ThumbnailService {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/thumbnails.rs"]
-mod tests;

@@ -20,7 +20,7 @@ pub use crate::services::trash_purge::TRASH_RETENTION_DAYS;
 /// So muc moi trang cua Recent (Req 9.10).
 pub const RECENT_PAGE_SIZE: u64 = 50;
 
-const SECONDS_PER_DAY: i64 = 86_400;
+pub const SECONDS_PER_DAY: i64 = 86_400;
 
 /// So ngay con lai (lam tron len) truoc khi bi xoa vinh vien; khong am.
 /// Nhat quan voi cua so purge: muc bi xoa khi `deleted_at` cu hon 30 ngay,
@@ -281,24 +281,5 @@ impl DriveViews {
             out.push(item_json(user, item, Self::is_starred(&keys, item)).await?);
         }
         Ok(out)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ts(secs: i64) -> Timestamp {
-        Timestamp::from_second(secs).unwrap()
-    }
-
-    #[test]
-    fn days_remaining_counts_down_over_the_window() {
-        let at = 1_800_000_000;
-        assert_eq!(days_remaining(ts(at), ts(at)), 30);
-        assert_eq!(days_remaining(ts(at), ts(at + SECONDS_PER_DAY)), 29);
-        assert_eq!(days_remaining(ts(at), ts(at + 29 * SECONDS_PER_DAY + 1)), 1);
-        assert_eq!(days_remaining(ts(at), ts(at + 30 * SECONDS_PER_DAY)), 0);
-        assert_eq!(days_remaining(ts(at), ts(at + 90 * SECONDS_PER_DAY)), 0);
     }
 }
