@@ -2,14 +2,15 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import type { SharedProps } from '../types/models';
 import { apiPost } from '../lib/api';
-import { ROUTE_LINKS } from './MobileNav';
+import { canSee, ROUTE_LINKS } from './MobileNav';
 import StorageMeter from './StorageMeter';
 
 export default function TopMenu() {
     const { auth } = usePage<SharedProps>().props;
     const user = auth.user;
     const [menuOpen, setMenuOpen] = useState(false);
-    const isAdmin = user?.username === 'admin';
+    const role = auth.role ?? 'member';
+    const isAdmin = role === 'admin';
 
     async function logout() {
         await apiPost('/api/v1/auth/logout').catch(() => undefined);
@@ -27,7 +28,7 @@ export default function TopMenu() {
                         <Link href="/" className="text-sm text-gray-700 hover:text-blue-600">
                             Trang chính
                         </Link>
-                        {ROUTE_LINKS.map((link) => (
+                        {ROUTE_LINKS.filter((link) => canSee(role, link.minRole)).map((link) => (
                             <Link key={link.key} href={link.href} className="text-sm text-gray-700 hover:text-blue-600">
                                 {link.label}
                             </Link>
