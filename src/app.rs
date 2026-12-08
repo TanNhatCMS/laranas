@@ -1,18 +1,64 @@
+use laravel::config::filesystems::Filesystems;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{LimitUploads, PreventRequestForgery};
+use laravel::model::Model;
 use laravel::{Application, inertia, model};
+use spatie_medialibrary::{DefaultPathGenerator, MediaLibrary};
 
 use crate::config::UploadConfig;
 use crate::http::guards::AuthFailure;
 use crate::http::middleware::{BearerSkipsForgery, HandleInertiaRequests};
 use crate::http::respond;
-use crate::models::User;
+use crate::models::{File, User, thumbnail_collection};
 use crate::routes;
+use crate::services::activity_log::LOG_NAME;
+use crate::services::disk_registry::{FrameworkDisks, boot_disks};
+
+/// Thoi gian giu nhat ky hoat dong (ngay) cho ctivitylog:clean.
+const ACTIVITY_CLEAN_AFTER_DAYS: u32 = 3650;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        // Provider chi nap `PermissionConfig` (teams=false) truoc `schema::migrate`;
+        // khong goi `spatie_permission::migrate`, khong dang ky migration nhung.
+        .with_providers(|providers| {
+            providers.add(spatie_permission::service_provider::<User, spatie_permission::Role>());
+            // Medialibrary chi luu thumbnail (collection `thumbnail` cua File).
+            providers.add(spatie_medialibrary::service_provider());
+            // Chi dung duong ghi; bang ctivity_log do migration cua LaraNAS so huu.
+            providers.add(spatie_activitylog::service_provider().without_migrations());
+        })
+        .with_config(|config, env| {
+            // Mac dinh cua medialibrary (disk `public`, queue `media`) khong
+            // hop LaraNAS: thumbnail nam tren FILESYSTEM_DISK nhu truoc, job
+            // don file media chay tren queue `default` cua worker hien co.
+            let mut media = config.section::<spatie_medialibrary::Config>().clone();
+            if env.get::<String>("MEDIA_DISK").is_none() {
+                media.disk = config.section::<Filesystems>().default.clone();
+            }
+            if env.get::<String>("MEDIA_QUEUE").is_none() {
+                media.queue_name = "default".into();
+            }
+            config.set(media);
+
+            // Log drive, giu 3650 ngay (ctivitylog:clean); bang mac dinh ctivity_log.
+            let mut activity = config.section::<spatie_activitylog::Config>().clone();
+            activity.default_log_name = Some(LOG_NAME.into());
+            activity.clean_after_days = ACTIVITY_CLEAN_AFTER_DAYS;
+            config.set(activity);
+        })
+        .with_services(|app| {
+            app.instance(FrameworkDisks::default());
+            app.singleton(|app| async move {
+                let mut library = MediaLibrary::from_config(app.config());
+                library
+                    .path_generator(DefaultPathGenerator { prefix: "media".into() })
+                    .register_collection(File::META.morph, thumbnail_collection());
+                Ok(library)
+            });
+        })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
@@ -48,6 +94,9 @@ pub fn configure() -> ApplicationBuilder {
                 web.append(BearerSkipsForgery::new());
             });
         })
+        // Sau moi provider boot (ke ca migration cua efresh_database): tao
+        // Default_Disk neu can va nap Storage_Disk dang bat (Req 7.1, 7.2).
+        .booted(boot_disks)
         .with_errors(|errors, _| {
             // 401 cua guard (`AuthFailure`) tren `/api/v1/*` -> envelope
             // `{success:false, message:...}` (vong 401-envelope,
