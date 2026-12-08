@@ -23,6 +23,7 @@ Coder handoff, including every deliberate deviation from the original).
 - `resources/js/` — frontend source only (pages, components, lib, types). It holds no tests and must never import from `tests/`.
 - `tests/js/` — frontend tests (vitest), source must not import tests. Mirrors `resources/js/`; import app code via `@/...`, run with `bun run test`.
 - `tests/` — Feature tests (`#[laravel::test]`): `tests/auth.rs`, `tests/folders.rs`.
+- `tests/unit/` — Rust unit tests, one crate (`cargo test --test unit`) that calls the public API of the `app` lib; `src/` has no test code (no `#[cfg(test)]`). Integration tests are `tests/*.rs`.
 
 ## Environment (local dev, VM)
 

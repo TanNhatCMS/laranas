@@ -64,18 +64,3 @@ impl UserFactory {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use laravel::model::Model;
-
-    use super::User;
-    use crate::services::{activity_log, permissions};
-
-    #[test]
-    fn user_morph_matches_permission_and_activity_log_types() {
-        assert_eq!(User::META.morph, "App\\Models\\User");
-        assert_eq!(User::META.morph, permissions::MODEL_TYPE);
-        assert_eq!(User::META.morph, activity_log::CAUSER_TYPE_USER);
-    }
-}
