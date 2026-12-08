@@ -55,6 +55,14 @@ pub fn token_expired() -> String {
     "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.".to_string()
 }
 
+pub fn last_admin() -> String {
+    "Không thể gỡ quản trị viên cuối cùng của hệ thống.".to_string()
+}
+
+pub fn invalid_role() -> String {
+    "Vai trò không hợp lệ. Chỉ chấp nhận member, manager hoặc admin.".to_string()
+}
+
 pub fn updated(attribute: &str) -> String {
     format!("{attribute} đã được cập nhật.")
 }
@@ -93,4 +101,43 @@ pub fn set_to_shortcut(attribute: &str) -> String {
 
 pub fn set_to_not_shortcut(attribute: &str) -> String {
     format!("Đã xóa {attribute} khỏi lối tắt.")
+}
+
+pub fn disk_not_found() -> String {
+    "Không tìm thấy ổ đĩa.".to_string()
+}
+
+pub fn disk_name_required() -> String {
+    "Tên ổ đĩa là bắt buộc.".to_string()
+}
+
+pub fn disk_config_incomplete(field: &str) -> String {
+    format!("Cấu hình ổ đĩa thiếu {field}.")
+}
+pub fn disk_probe_failed(error: &str) -> String {
+    format!("Không đọc/ghi được ổ đĩa: {error}")
+}
+pub fn disk_probe_slow(elapsed_ms: u128) -> String {
+    format!("Ổ đĩa phản hồi chậm ({elapsed_ms} ms).")
+}
+pub fn disk_health_changed(name: &str, status: &str) -> String {
+    format!("Ổ đĩa {name} chuyển sang trạng thái {status}.")
+}
+pub fn disk_unavailable() -> String {
+    "Ổ đĩa hiện không khả dụng để ghi (đã tắt, chỉ đọc hoặc ngoại tuyến).".to_string()
+}
+pub fn disk_offline() -> String {
+    "Ổ đĩa chứa tệp này đang ngoại tuyến, vui lòng thử lại sau.".to_string()
+}
+pub fn disk_insufficient_space(free: u64) -> String {
+    format!("Ổ đĩa không đủ dung lượng trống (còn {free} byte).")
+}
+pub fn migration_same_disk() -> String {
+    "Ổ đĩa đích phải khác ổ đĩa nguồn.".to_string()
+}
+pub fn migration_already_active() -> String {
+    "Ổ đĩa nguồn đang có một tác vụ di chuyển chưa hoàn tất.".to_string()
+}
+pub fn migration_insufficient_space(free: u64, required: u64) -> String {
+    format!("Ổ đĩa đích không đủ dung lượng trống (còn {free} byte, cần {required} byte).")
 }

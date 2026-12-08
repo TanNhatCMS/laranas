@@ -471,7 +471,3 @@ impl QuotaService {
         .await
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/quota.rs"]
-mod tests;

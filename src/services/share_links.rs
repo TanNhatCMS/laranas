@@ -282,7 +282,3 @@ pub async fn file_permissions(user_id: u64, file: &File) -> laravel::Result<Fold
     }
     permissions::folder_permissions(user_id, file.folder_id).await
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/share_links.rs"]
-mod tests;

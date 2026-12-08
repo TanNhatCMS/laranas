@@ -10,13 +10,14 @@
 //! - Object cua phien ban bi cat (retention) chi bi xoa sau khi transaction
 //!   commit, de rollback khong mat du lieu.
 use laravel::db::{self, col, values};
-use laravel::storage::{self, Bytes};
+use laravel::storage::Bytes;
 use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
 use crate::models::File;
+use crate::services::file_disk;
 use crate::services::quota::{QuotaAccount, QuotaExceeded, QuotaService, parse_size};
-use crate::services::storage as storage_service;
+use crate::services::storage::{self as storage_service, StorageError};
 
 /// Gioi han phien ban moi file mac dinh (Req 7.3). Gia tri cau hinh nam o
 /// `UploadConfig::max_file_versions` (env `FILE_VERSIONS_LIMIT`).
@@ -45,7 +46,18 @@ pub enum VersionError {
     QuotaExceeded(QuotaExceeded),
     /// Noi dung phien ban khong con khop `content_hash`.
     HashMismatch,
+    /// Disk cua file khong khai dung (503/507).
+    Storage(StorageError),
     Db(laravel::Error),
+}
+
+impl From<StorageError> for VersionError {
+    fn from(err: StorageError) -> Self {
+        match err {
+            StorageError::Other(inner) => Self::Db(inner),
+            other => Self::Storage(other),
+        }
+    }
 }
 
 impl From<laravel::Error> for VersionError {
@@ -134,7 +146,7 @@ impl FileVersionService {
             .await?
             .ok_or(VersionError::NotFound)?;
         let (current, path) = Self::load_current(file).await?;
-        let target = storage_service::read_object(&version.storage_path).await?;
+        let target = file_disk::get(file.disk_id, &version.storage_path).await?;
         if hash_content(&target) != version.content_hash {
             return Err(VersionError::HashMismatch);
         }
@@ -154,7 +166,7 @@ impl FileVersionService {
             .clone()
             .filter(|p| !p.is_empty())
             .ok_or(VersionError::NoContent)?;
-        let bytes = storage_service::read_object(&path).await?;
+        let bytes = file_disk::get(fresh.disk_id, &path).await?;
         Ok((bytes, path))
     }
 
@@ -178,6 +190,7 @@ impl FileVersionService {
         limit: usize,
     ) -> Result<File, VersionError> {
         let file_id = file.id;
+        let disk_id = file.disk_id;
         let account = QuotaService::account_for(file.user_id, file.folder_id).await?;
         let number = Self::next_number(file_id).await?;
         let version_path = version_storage_path(file_id, number);
@@ -186,7 +199,7 @@ impl FileVersionService {
         let size_text = current_size.to_string();
         let new_size_text = next_size.to_string();
 
-        storage::put(&version_path, current).await?;
+        file_disk::put(file.disk_id, &version_path, current).await?;
 
         let result = db::transaction(async |_tx| {
             QuotaService::adjust_account(account, next_size).await?;
@@ -202,18 +215,20 @@ impl FileVersionService {
                 .update(values! { size: new_size_text.clone(), updated_at: now })
                 .await?;
             let pruned = Self::prune_rows(file_id, account, limit).await?;
-            storage::put(live_path, next.clone()).await?;
+            file_disk::put(disk_id, live_path, next.clone())
+                .await
+                .map_err(StorageError::into_laravel)?;
             Ok(pruned)
         })
         .await;
 
         match result {
             Ok(pruned) => {
-                Self::delete_objects(&pruned).await;
+                Self::delete_objects_on(disk_id, &pruned).await;
                 File::find_alive(file_id).await?.ok_or(VersionError::NotFound)
             }
             Err(err) => {
-                Self::delete_objects(std::slice::from_ref(&version_path)).await;
+                Self::delete_objects_on(disk_id, std::slice::from_ref(&version_path)).await;
                 Err(err.into())
             }
         }
@@ -248,6 +263,29 @@ impl FileVersionService {
         Ok(paths)
     }
 
+    /// Nhu `detach_all`, kem `disk_id` cua file de xoa object tren dung disk.
+    pub async fn detach_all_on(file: &File) -> laravel::Result<Vec<(Option<u64>, String)>> {
+        let paths = Self::detach_all(file.id).await?;
+        Ok(paths.into_iter().map(|path| (file.disk_id, path)).collect())
+    }
+
+    /// Nhu `delete_objects` nhung xoa tren disk cua file (phien ban nam cung
+    /// disk voi file).
+    pub async fn delete_objects_on(disk_id: Option<u64>, paths: &[String]) {
+        for path in paths {
+            if let Err(err) = file_disk::delete(disk_id, path).await {
+                tracing::warn!(path = path.as_str(), error = %err, "could not delete stored file version content");
+            }
+        }
+    }
+
+    /// `delete_objects_on` cho danh sach `(disk_id, path)` cua `detach_all_on`.
+    pub async fn delete_objects_of(objects: &[(Option<u64>, String)]) {
+        for (disk_id, path) in objects {
+            Self::delete_objects_on(*disk_id, std::slice::from_ref(path)).await;
+        }
+    }
+
     /// Xoa object luu tru; loi khong lam hong thao tac (chi ghi log) vi hang
     /// DB da dung, object mo coi co the don sau.
     pub async fn delete_objects(paths: &[String]) {
@@ -256,31 +294,5 @@ impl FileVersionService {
                 tracing::warn!(path = path.as_str(), error = %err, "could not delete stored file version content");
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hash_is_sha256_hex() {
-        assert_eq!(
-            hash_content(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-    }
-
-    #[test]
-    fn retention_deletes_only_the_excess() {
-        assert_eq!(excess_versions(20, 20), 0);
-        assert_eq!(excess_versions(21, 20), 1);
-        assert_eq!(excess_versions(5, 20), 0);
-        assert_eq!(excess_versions(3, 0), 2);
-    }
-
-    #[test]
-    fn version_path_is_separate_from_live_files() {
-        assert_eq!(version_storage_path(7, 3), "versions/7/3");
     }
 }

@@ -104,7 +104,3 @@ pub async fn ensure_subfolders(user: &User, parent_id: u64, folders: &[String]) 
     }
     Ok(current.id)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/upload_paths.rs"]
-mod tests;

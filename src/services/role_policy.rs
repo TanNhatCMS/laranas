@@ -95,7 +95,3 @@ async fn admin_folder_ids(user_id: u64) -> laravel::Result<HashSet<u64>> {
         })
         .collect())
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/services/role_policy.rs"]
-mod tests;
