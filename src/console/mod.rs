@@ -14,4 +14,6 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(crate::jobs::TrashPurgeJob).daily();
     // Req 11.6: het han phien upload chia manh khong hoat dong 24 gio.
     schedule.job(crate::jobs::UploadSessionExpiryJob).hourly();
+    // Req 3.1: kiem tra suc khoe cac Storage_Disk dang bat, moi 5 phut.
+    schedule.job(crate::jobs::DiskHealthCheckJob).every_five_minutes();
 }

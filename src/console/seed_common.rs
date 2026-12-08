@@ -18,6 +18,7 @@ pub async fn seed_base(console: &mut Console, username: &str, password: &str) ->
 
     // Role `admin` toan cuc (guard api, giong ban PHP: role 'admin').
     permissions::ensure_role("admin").await?;
+    permissions::ensure_role("manager").await?;
     admin.assign_role("admin").await?;
 
     // Folder goc id=1. Insert truc tiep voi id co dinh (DB moi thi day
