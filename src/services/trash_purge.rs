@@ -13,9 +13,10 @@ use laravel::db;
 use laravel::time::{Timestamp, ToSpan};
 
 use crate::models::{File, Folder};
+use crate::services::file_disk;
 use crate::services::file_versions::FileVersionService;
 use crate::services::quota::QuotaService;
-use crate::services::storage as storage_service;
+use crate::services::storage::{self as storage_service, StorageError};
 use crate::services::thumbnails::ThumbnailService;
 
 /// So ngay giu item trong thung rac truoc khi xoa vinh vien (Req 9.5). Dung
@@ -131,21 +132,25 @@ impl TrashPurger {
         let Some(file) = File::find_with_trashed(id).await? else {
             return Ok(());
         };
-        let path = file.path.clone();
+        // Disk offline: de nguyen file trong thung rac, lan don sau thu lai.
+        if file.file_type != "link" {
+            file_disk::ensure_online(&file)
+                .await
+                .map_err(StorageError::into_laravel)?;
+        }
         let file_type = file.file_type.clone();
         let version_paths = db::transaction(async |_tx| {
             QuotaService::release_file(&file).await?;
-            let paths = FileVersionService::detach_all(file.id).await?;
+            let paths = FileVersionService::detach_all_on(&file).await?;
+            ThumbnailService::forget_media(&[file.id]).await?;
             file.force_delete().await?;
             Ok(paths)
         })
         .await?;
-        FileVersionService::delete_objects(&version_paths).await;
+        FileVersionService::delete_objects_of(&version_paths).await;
         ThumbnailService::delete(file.id).await;
-        if file_type != "link"
-            && let Some(path) = path
-        {
-            storage_service::delete_object(&path).await?;
+        if file_type != "link" && file.path.is_some() {
+            storage_service::delete_object_for_file(&file).await?;
         }
         Ok(())
     }
@@ -163,61 +168,24 @@ impl TrashPurger {
             let mut stack = vec![folder.id];
             while let Some(folder_id) = stack.pop() {
                 for file in File::all_in_folder(folder_id).await? {
-                    paths.extend(FileVersionService::detach_all(file.id).await?);
+                    paths.extend(FileVersionService::detach_all_on(&file).await?);
                     file_ids.push(file.id);
                 }
                 for child in Folder::children_with_trashed(folder_id).await? {
                     stack.push(child.id);
                 }
             }
+            ThumbnailService::forget_media(&file_ids).await?;
             folder.force_delete().await?;
             Ok((paths, file_ids))
         })
         .await?;
-        FileVersionService::delete_objects(&version_paths).await;
+        FileVersionService::delete_objects_of(&version_paths).await;
         ThumbnailService::delete_many(&file_ids).await;
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct FixedClock(Timestamp);
-    impl Clock for FixedClock {
-        fn now(&self) -> Timestamp {
-            self.0
-        }
-    }
-
-    fn ts(seconds: i64) -> Timestamp {
-        Timestamp::from_second(seconds).unwrap()
-    }
-
-    const DAY: i64 = 86_400;
-
-    #[test]
-    fn expiry_is_strictly_older_than_thirty_days() {
-        let now = ts(100 * DAY);
-        let clock = FixedClock(now);
-        assert!(is_expired(ts(100 * DAY - 30 * DAY - 1), clock.now()));
-        assert!(!is_expired(ts(100 * DAY - 30 * DAY), clock.now()));
-        assert!(!is_expired(ts(100 * DAY - 29 * DAY), clock.now()));
-        assert!(!is_expired(ts(100 * DAY), clock.now()));
-    }
-
-    #[tokio::test]
-    async fn one_failure_does_not_stop_the_batch() {
-        let (ok, failed) = purge_each("file", &[1, 2, 3], |id| async move {
-            if id == 2 {
-                Err(laravel::Error::msg("boom"))
-            } else {
-                Ok(())
-            }
-        })
-        .await;
-        assert_eq!(ok, vec![1, 3]);
-        assert_eq!(failed, vec![2]);
-    }
-}
+#[path = "../../tests/unit/services/trash_purge.rs"]
+mod tests;

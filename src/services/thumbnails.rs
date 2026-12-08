@@ -1,25 +1,29 @@
-//! Thumbnail_Generator (Req 10.1, 10.3, 10.6, 10.7): ban thumbnail do LaraNAS
-//! tu sinh bang crate `image` (verdict "build in LaraNAS" cua
-//! Compatibility_Report, khong dung medialibrary).
+//! Thumbnail_Generator (Req 10.1, 10.3, 10.6, 10.7): LaraNAS tu sinh thumbnail
+//! bang crate `image`; ban PNG luu qua medialibrary (collection `thumbnail` cua
+//! File, chi giu 1 ban) tren disk mac dinh (`FILESYSTEM_DISK`).
 //!
 //! - Thumbnail toi da `THUMBNAIL_MAX_DIM` x `THUMBNAIL_MAX_DIM`, giu ti le,
-//!   khong phong to anh nho, luu PNG duoi `thumbnails/{file_id}.png` tren disk
-//!   mac dinh (cung storage layer voi file goc).
+//!   khong phong to anh nho.
+//! - Thumbnail cu (truoc medialibrary) nam o `thumbnails/{file_id}.png`: van
+//!   duoc doc khi file chua co dong `media`, va chi bi xoa khi file bi xoa
+//!   vinh vien.
 //! - Loi sinh thumbnail khong lam hong upload: job chi ghi log va de queue
 //!   luu vao `failed_jobs`.
 use std::io::Cursor;
 
 use image::ImageFormat;
 use image::imageops::FilterType;
-use laravel::storage;
+use laravel::config::filesystems::Filesystems;
+use laravel::container::Inject;
+use spatie_medialibrary::MediaLibrary;
 
-use crate::models::File;
+use crate::models::{File, THUMBNAIL_COLLECTION};
 use crate::services::storage as storage_service;
 
 /// Canh toi da cua thumbnail (Req 10.1).
 pub const THUMBNAIL_MAX_DIM: u32 = 320;
 
-/// Duong dan thumbnail cua mot file tren disk.
+/// Duong dan thumbnail kieu cu (truoc medialibrary) cua mot file tren disk mac dinh.
 pub fn thumbnail_path(file_id: u64) -> String {
     format!("thumbnails/{file_id}.png")
 }
@@ -95,6 +99,10 @@ fn placeholder_image(file_type: &str) -> ThumbnailImage {
     }
 }
 
+async fn library() -> laravel::Result<Inject<MediaLibrary>> {
+    laravel::resolve::<MediaLibrary>().await
+}
+
 pub struct ThumbnailService;
 
 impl ThumbnailService {
@@ -103,41 +111,67 @@ impl ThumbnailService {
     /// gio tra loi (Req 10.3).
     pub async fn load_or_placeholder(file: &File) -> ThumbnailImage {
         if is_thumbnailable(file) {
-            match storage_service::read_object(&thumbnail_path(file.id)).await {
-                Ok(bytes) => {
+            match Self::read(file.id).await {
+                Ok(Some(bytes)) => {
                     return ThumbnailImage {
                         content_type: "image/png",
-                        bytes: bytes.to_vec(),
+                        bytes,
                         placeholder: false,
                     };
                 }
+                Ok(None) => {}
                 Err(err) => {
-                    if !err.type_name().ends_with("NotFound") {
-                        tracing::warn!(file_id = file.id, error = %err, "cannot read thumbnail, using placeholder");
-                    }
+                    tracing::warn!(file_id = file.id, error = %err, "cannot read thumbnail, using placeholder");
                 }
             }
         }
         placeholder_image(&file.file_type)
     }
 
-    /// Xoa thumbnail cua file (Req 10.5). Goi SAU khi transaction xoa file da
-    /// commit; loi chi ghi log (khong co thumbnail thi bo qua).
+    /// PNG trong collection `thumbnail`; file chua co dong `media` thi doc
+    /// thumbnail kieu cu `thumbnails/{id}.png`. `None` khi khong co ca hai.
+    async fn read(file_id: u64) -> laravel::Result<Option<Vec<u8>>> {
+        let library = library().await?;
+        let owner = File::media_owner_for(file_id)?;
+        if let Some(media) = library.get_first_media(&owner, THUMBNAIL_COLLECTION).await? {
+            return Ok(Some(library.download(&media, "").await?.bytes));
+        }
+        match storage_service::read_object(&thumbnail_path(file_id)).await {
+            Ok(bytes) => Ok(Some(bytes.to_vec())),
+            Err(err) if err.type_name().ends_with("NotFound") => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Xoa dong `media` thumbnail cua cac file. Goi TRONG transaction xoa vinh
+    /// vien de khong de lai dong mo coi; object tren disk do job
+    /// `medialibrary.cleanup` xoa sau commit.
+    pub async fn forget_media(file_ids: &[u64]) -> laravel::Result<()> {
+        let library = library().await?;
+        for &id in file_ids {
+            library.delete_owner(&File::media_owner_for(id)?, false).await?;
+        }
+        Ok(())
+    }
+
+    /// Xoa thumbnail kieu cu cua file (Req 10.5). Goi SAU khi transaction xoa
+    /// file da commit; loi chi ghi log (khong co thumbnail thi bo qua).
     pub async fn delete(file_id: u64) {
         if let Err(err) = storage_service::delete_object(&thumbnail_path(file_id)).await {
             tracing::warn!(file_id, error = %err, "could not delete thumbnail");
         }
     }
 
-    /// Xoa thumbnail cua nhieu file (xoa vinh vien ca folder / trash purge).
+    /// Xoa thumbnail kieu cu cua nhieu file (xoa vinh vien ca folder / trash purge).
     pub async fn delete_many(file_ids: &[u64]) {
         for &id in file_ids {
             Self::delete(id).await;
         }
     }
 
-    /// Sinh va luu thumbnail cho file `file_id`. File khong con / khong phai anh
-    /// duoc bo qua (Ok). Ghi de thumbnail cu (khi file bi thay noi dung).
+    /// Sinh va luu thumbnail cho file `file_id` vao collection `thumbnail`.
+    /// File khong con / khong phai anh duoc bo qua (Ok). Ban moi thay ban cu
+    /// (collection chi giu 1 file).
     pub async fn generate(file_id: u64) -> laravel::Result<()> {
         let Some(file) = File::find_alive(file_id).await? else {
             return Ok(());
@@ -145,60 +179,22 @@ impl ThumbnailService {
         if !is_thumbnailable(&file) {
             return Ok(());
         }
-        let source = file.path.clone().unwrap_or_default();
-        let bytes = storage_service::read_object(&source).await?;
+        let owner = File::media_owner_for(file_id)?;
+        let bytes = storage_service::read_object_for_file(&file).await?;
         let png = tokio::task::spawn_blocking(move || make_thumbnail(&bytes))
             .await
             .map_err(|err| laravel::Error::msg(format!("thumbnail task failed: {err}")))?
             .map_err(|err| laravel::Error::msg(format!("cannot create thumbnail for file {file_id}: {err}")))?;
-        storage::put(&thumbnail_path(file_id), png).await?;
+        let disk = laravel::config().section::<Filesystems>().default.clone();
+        library()
+            .await?
+            .add_media_from_bytes(&owner, "thumb.png", png)
+            .to_media_collection(THUMBNAIL_COLLECTION, Some(&disk))
+            .await?;
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn png(w: u32, h: u32) -> Vec<u8> {
-        let img = image::DynamicImage::new_rgb8(w, h);
-        let mut out = Cursor::new(Vec::new());
-        img.write_to(&mut out, ImageFormat::Png).unwrap();
-        out.into_inner()
-    }
-
-    fn dims(bytes: &[u8]) -> (u32, u32) {
-        let img = image::load_from_memory(bytes).unwrap();
-        (img.width(), img.height())
-    }
-
-    #[test]
-    fn large_image_fits_the_bounding_box() {
-        let (w, h) = dims(&make_thumbnail(&png(1000, 500)).unwrap());
-        assert_eq!((w, h), (320, 160));
-        let (w, h) = dims(&make_thumbnail(&png(200, 900)).unwrap());
-        assert!(w <= 320 && h <= 320 && h == 320);
-    }
-
-    #[test]
-    fn small_image_is_not_enlarged() {
-        assert_eq!(dims(&make_thumbnail(&png(100, 50)).unwrap()), (100, 50));
-    }
-
-    #[test]
-    fn corrupt_bytes_return_an_error() {
-        assert!(make_thumbnail(b"not an image").is_err());
-    }
-
-    #[test]
-    fn placeholder_is_an_svg_labelled_by_type() {
-        let svg = placeholder_svg("video");
-        assert!(svg.starts_with("<svg") && svg.ends_with("</svg>") && svg.contains(">VID<"));
-        assert!(placeholder_svg("unknown").contains(">FILE<"));
-    }
-
-    #[test]
-    fn thumbnail_path_is_under_thumbnails() {
-        assert_eq!(thumbnail_path(7), "thumbnails/7.png");
-    }
-}
+#[path = "../../tests/unit/services/thumbnails.rs"]
+mod tests;

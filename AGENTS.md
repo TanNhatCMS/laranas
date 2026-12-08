@@ -20,6 +20,8 @@ Coder handoff, including every deliberate deviation from the original).
 - `database/migrations/` — migrations (26 files, forward-only; exception: the permission migration, see rules).
 - `resources/js/pages/` — Inertia React page components (`Login`, `Register`, `Home`, `TrashList`, `UserManager`).
 - `resources/js/components/` — `TopMenu`, `MobileNav`, `Spinner`, `MainList`.
+- `resources/js/` — frontend source only (pages, components, lib, types). It holds no tests and must never import from `tests/`.
+- `tests/js/` — frontend tests (vitest), source must not import tests. Mirrors `resources/js/`; import app code via `@/...`, run with `bun run test`.
 - `tests/` — Feature tests (`#[laravel::test]`): `tests/auth.rs`, `tests/folders.rs`.
 
 ## Environment (local dev, VM)
@@ -36,7 +38,8 @@ Coder handoff, including every deliberate deviation from the original).
 - Run app commands: `cargo run -- <command>` (e.g. `cargo run -- migrate`, `cargo run -- laranas:seed-admin` with `SEED_ADMIN_PASSWORD` set)
 - Lint Rust: `cargo clippy --all-targets` (must be 0 warnings)
 - Format Rust: `cargo fmt`
-- Typecheck frontend: `bun run types:check`
+- Typecheck frontend (app + `tests/js`): `bun run types:check`
+- Run frontend tests: `bun run test` (vitest)
 - Lint/format frontend: `bun run check` / `bun run check:fix`
 - Build frontend assets: `bun run build` (or `bun run build:ssr` for SSR)
 - Dev server: `cargo run` (http://127.0.0.1:8000); S3 disk: `FILESYSTEM_DISK=s3 AWS_ENDPOINT=http://127.0.0.1:9000 AWS_BUCKET=laranas AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin123 AWS_DEFAULT_REGION=us-east-1 AWS_USE_PATH_STYLE_ENDPOINT=true cargo run`
