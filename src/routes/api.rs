@@ -5,8 +5,8 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, auth, authorize, comments, dashboard, drive, file_requests, files, folders, quota, share_links,
-    shared_drives, uploads,
+    activity, admin_disks, auth, authorize, comments, dashboard, drive, file_requests, files, folders, quota,
+    share_links, shared_drives, uploads, user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -143,6 +143,7 @@ pub fn routes(route: &mut Router) {
             route.post("/list-folder-of-user", authorize::list_folders_of_user);
             route.post("/edit-user", auth::edit_user);
             route.post("/delete-user", auth::delete_user);
+            route.post("/users/set-role", user_roles::update);
             route.post("/quota/set", quota::set_quota);
             route.post("/quota/recalculate", quota::recalculate);
             route.post("/audit-log", activity::audit_log);
@@ -154,6 +155,19 @@ pub fn routes(route: &mut Router) {
             route.post("/shared-drives/change-role", shared_drives::change_role);
             route.post("/shared-drives/remove-member", shared_drives::remove_member);
             route.post("/shared-drives/quota/set", shared_drives::set_quota);
+            route.post("/disks", admin_disks::index);
+            route.post("/disks/create", admin_disks::store);
+            route.post("/disks/update", admin_disks::update);
+            route.post("/disks/delete", admin_disks::destroy);
+            route.post("/disks/default", admin_disks::set_default);
+            route.post("/disks/rescan", admin_disks::rescan);
+            route.post("/disks/usage", admin_disks::usage);
+            route.post("/disks/migrate", admin_disks::migrate);
+            route.post("/disks/migrations/list", admin_disks::migrations_show);
+            route.post("/disks/migrations/cancel", admin_disks::migrations_cancel);
+            route.post("/placement-rules", admin_disks::placement_rules_index);
+            route.post("/placement-rules/create", admin_disks::placement_rules_store);
+            route.post("/placement-rules/delete", admin_disks::placement_rules_destroy);
         });
     });
 }
