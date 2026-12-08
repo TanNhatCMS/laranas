@@ -1,21 +1,32 @@
 import { router } from '@inertiajs/react';
+import type { GlobalRole } from '../types/models';
 
 export type MobileNavView = 'main' | 'trash' | 'shortcuts' | 'permissions';
-type RouteKey = 'starred' | 'recent' | 'shared';
+type RouteKey = 'starred' | 'recent' | 'shared' | 'disks';
 
 interface MobileNavProps {
     view: MobileNavView | RouteKey;
     onViewChange: (view: MobileNavView) => void;
+    /** Vai tro hien tai; mac dinh member. May chu van la co so bao mat. */
+    role?: GlobalRole;
+}
+
+const ROLE_RANK: Record<GlobalRole, number> = { member: 0, manager: 1, admin: 2 };
+
+/** Permission_Matrix o phia giao dien: muc minRole chi hien voi vai tro du cap. */
+export function canSee(role: GlobalRole, minRole: GlobalRole = 'member'): boolean {
+    return ROLE_RANK[role] >= ROLE_RANK[minRole];
 }
 
 /** Pages that are separate Inertia routes rather than Home views. */
 export const ROUTE_LINKS = [
-    { key: 'starred', label: 'Gắn sao', href: '/starred' },
-    { key: 'recent', label: 'Gần đây', href: '/recent' },
-    { key: 'shared', label: 'Được chia sẻ', href: '/shared-with-me' },
+    { key: 'starred', label: 'Gắn sao', href: '/starred', minRole: 'member' },
+    { key: 'recent', label: 'Gần đây', href: '/recent', minRole: 'member' },
+    { key: 'shared', label: 'Được chia sẻ', href: '/shared-with-me', minRole: 'member' },
+    { key: 'disks', label: 'Ổ đĩa', href: '/admin/disks', minRole: 'admin' },
 ] as const;
 
-export default function MobileNav({ view, onViewChange }: MobileNavProps) {
+export default function MobileNav({ view, onViewChange, role = 'member' }: MobileNavProps) {
     const items = [
         { key: 'main', label: 'Trang chính' },
         { key: 'shortcuts', label: 'Lối tắt' },
@@ -36,7 +47,7 @@ export default function MobileNav({ view, onViewChange }: MobileNavProps) {
                     {item.label}
                 </button>
             ))}
-            {ROUTE_LINKS.map((link) => (
+            {ROUTE_LINKS.filter((link) => canSee(role, link.minRole)).map((link) => (
                 <button
                     key={link.key}
                     type="button"
