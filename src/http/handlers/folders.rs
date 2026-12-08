@@ -291,18 +291,19 @@ async fn force_delete_with_quota(folder: &Folder) -> laravel::Result<()> {
         let mut stack = vec![folder.id];
         while let Some(folder_id) = stack.pop() {
             for file in File::all_in_folder(folder_id).await? {
-                paths.extend(FileVersionService::detach_all(file.id).await?);
+                paths.extend(FileVersionService::detach_all_on(&file).await?);
                 file_ids.push(file.id);
             }
             for child in Folder::children_with_trashed(folder_id).await? {
                 stack.push(child.id);
             }
         }
+        ThumbnailService::forget_media(&file_ids).await?;
         folder.force_delete().await?;
         Ok((paths, file_ids))
     })
     .await?;
-    FileVersionService::delete_objects(&version_paths).await;
+    FileVersionService::delete_objects_of(&version_paths).await;
     // Thumbnail cua file trong cay (Req 10.5), xoa sau commit.
     ThumbnailService::delete_many(&file_ids).await;
     Ok(())

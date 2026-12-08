@@ -4,7 +4,6 @@
 use laravel::auth::Authenticated;
 use laravel::http::Streamed;
 use laravel::prelude::*;
-use laravel::storage;
 use laravel::stream::TryStreamExt;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
@@ -15,7 +14,7 @@ use crate::models::{File, Folder, ShareLink, User};
 use crate::services::activity_log::{ACTION_DOWNLOADED, ACTION_SHARE_REVOKED, ACTION_SHARED, ActivityLogService};
 use crate::services::share_links::{CreateError, ResolvedShareLink, ShareLinkService, ShareableKind};
 use crate::services::thumbnails::ThumbnailService;
-use crate::services::{messages, permissions::FolderPermissions};
+use crate::services::{file_disk, messages, permissions::FolderPermissions};
 
 /// Thong diep chung cho moi token khong dung duoc (khong ton tai, het han,
 /// da thu hoi, dich da xoa): khong lo metadata (Req 6.3).
@@ -320,10 +319,15 @@ pub async fn content(request: Request) -> laravel::Result<Response> {
     if file.file_type == "link" {
         return Ok(respond::ok(json!({ "url": path })));
     }
-    if !storage::exists(&path).await? {
+    let disk = match file_disk::disk_for(file.disk_id).await {
+        Ok(disk) => disk,
+        Err(err) => return file_disk::reject(err),
+    };
+    if !disk.exists(&path).await? {
         return Ok(invalid_link());
     }
-    let mime = storage::mime_type(&path)
+    let mime = disk
+        .mime_type(&path)
         .await
         .ok()
         .flatten()
@@ -334,7 +338,7 @@ pub async fn content(request: Request) -> laravel::Result<Response> {
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).to_string())
         .replace(['"', '\r', '\n'], "_");
     let disposition = if download { "attachment" } else { "inline" };
-    let mut stream = storage::read_stream(&path).await?;
+    let mut stream = disk.read_stream(&path).await?;
     let streamed = Streamed::channel(async move |sender| {
         while let Some(chunk) = stream.stream.try_next().await? {
             sender.send(chunk).await?;
