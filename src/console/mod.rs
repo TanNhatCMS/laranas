@@ -5,10 +5,11 @@ mod seed_admin;
 /// truc tiep duoc (`app::console::seed_common::...`).
 pub mod seed_common;
 
+use laravel::config::Config;
 use laravel::schedule::{self, Schedule};
 
 #[schedule::tasks]
-fn schedule(schedule: &mut Schedule) {
+fn schedule(schedule: &mut Schedule, config: &Config) {
     schedule.command("inspire").hourly();
     // Req 9.9: xoa vinh vien item thung rac qua han, moi ngay mot lan.
     schedule.job(crate::jobs::TrashPurgeJob).daily();
@@ -16,4 +17,6 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(crate::jobs::UploadSessionExpiryJob).hourly();
     // Req 3.1: kiem tra suc khoe cac Storage_Disk dang bat, moi 5 phut.
     schedule.job(crate::jobs::DiskHealthCheckJob).every_five_minutes();
+    crate::modules::health::schedule(schedule, config);
+    crate::modules::suspicious_login::schedule(schedule, config);
 }

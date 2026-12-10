@@ -32,6 +32,15 @@ fs4 = { version = "1.1.1", features = ["sync"] }
 spatie-laravel-medialibrary = { version = "0.1.6", features = ["s3"] }
 spatie-laravel-permission = { version = "0.1.3" }
 spatie-laravel-activitylog = "0.2.4"
+spatie-laravel-responsecache = "0.1.4"
+spatie-laravel-query-builder = "0.1.2"
+spatie-laravel-suspicious-login = { version = "0.1.3", features = ["postgres"] }
+spatie-laravel-missing-page-redirector = "0.1.2"
+spatie-laravel-health = { version = "0.1.6", features = ["database-postgres"] }
+spatie-image-optimizer = "1.0.3"
+spatie-url-signer = "1.0.1"
+spatie-temporary-directory = "1.0.2"
+spatie-laravel-csp = "0.1.1"
 
 [dev-dependencies]
 # Property tests; SQLite is enabled for tests only (the app itself targets Postgres).

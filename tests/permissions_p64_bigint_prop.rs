@@ -225,6 +225,8 @@ fn application(url: &str) -> laravel::Application {
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("JWT_SECRET", "permissions-p64-test-secret-0123456789"),
+            ("APP_URL", "http://localhost"),
+            ("URL_SIGNER_KEY", "test-url-signer-key-0123456789abcdefghij"),
             ("MAIL_MAILER", "log"),
             ("OTEL_SDK_DISABLED", "true"),
             ("PERMISSION_EVENTS", "false"),

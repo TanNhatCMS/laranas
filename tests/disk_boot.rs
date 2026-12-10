@@ -135,6 +135,8 @@ fn unmigrated_database_boots_without_panic() {
             ("DB_CONNECTION", "primary"),
             ("DATABASE_URL", url.as_str()),
             ("JWT_SECRET", "disk-boot-test-secret-0123456789"),
+            ("APP_URL", "http://localhost"),
+            ("URL_SIGNER_KEY", "test-url-signer-key-0123456789abcdefghij"),
             ("PERMISSION_GUARD", "api"),
             ("PERMISSION_TEAMS", "false"),
         ])

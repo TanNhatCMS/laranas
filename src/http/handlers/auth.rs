@@ -1,5 +1,6 @@
 use laravel::auth::{Auth, Authenticated};
 use laravel::config::Section;
+use laravel::container::Inject;
 use laravel::model::create;
 use laravel::pagination::{self, Paginator};
 use laravel::prelude::*;
@@ -10,6 +11,7 @@ use crate::config::JwtConfig;
 use crate::http::handlers::common::required_id;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, User};
+use crate::modules::suspicious_login::{self, LoginFailure, Monitor};
 use crate::services::role_policy::{GlobalRole, RolePolicy};
 use crate::services::search::{ContentIndex, SearchFilters};
 use crate::services::{accents, drive_views, jwt, messages, permissions};
@@ -84,18 +86,25 @@ pub async fn register(
 /// POST /api/v1/auth/login — public. Sai credentials -> 401. Dung -> tao
 /// session (cookie) + tra 200 envelope `respondWithToken` (co
 /// `access_token`/`token_type`/`expires_in`).
-pub async fn login(auth: Auth<User>, jwt_config: Section<JwtConfig>, request: Request) -> respond::ApiResult {
+pub async fn login(
+    auth: Auth<User>,
+    monitor: Inject<Monitor>,
+    jwt_config: Section<JwtConfig>,
+    request: Request,
+) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let username = validate::as_str(&body, "username").unwrap_or("");
     let password = validate::as_str(&body, "password").unwrap_or("");
 
-    let Some(user) = auth
-        .validate(username, &laravel::hash::Password::from(password))
-        .await?
-    else {
-        return Ok(respond::fail(401, messages::credentials()));
+    let user = match suspicious_login::authenticate(&monitor, &auth, &request, username, password).await {
+        Ok(user) => user,
+        Err(LoginFailure::Rejected) => return Ok(respond::fail(401, messages::credentials())),
+        Err(LoginFailure::Blocked) => return Ok(respond::fail(403, messages::login_blocked())),
+        Err(LoginFailure::TooManyAttempts(_)) => {
+            return Ok(respond::fail(429, messages::too_many_login_attempts()));
+        }
+        Err(LoginFailure::Other(error)) => return Err(error),
     };
-    auth.login(&user).await?;
 
     let (access, refresh, sid) = match jwt::issue_pair(&jwt_config, &user) {
         Ok(pair) => pair,

@@ -23,7 +23,19 @@ export const ROUTE_LINKS = [
     { key: 'starred', label: 'Gắn sao', href: '/starred', minRole: 'member' },
     { key: 'recent', label: 'Gần đây', href: '/recent', minRole: 'member' },
     { key: 'shared', label: 'Được chia sẻ', href: '/shared-with-me', minRole: 'member' },
+    { key: 'share-links', label: 'Liên kết chia sẻ', href: '/share-links', minRole: 'member' },
+    { key: 'security-logins', label: 'Đăng nhập của tôi', href: '/security/logins', minRole: 'member' },
+    { key: 'manager-share-links', label: 'Quản lý liên kết chia sẻ', href: '/manager/share-links', minRole: 'manager' },
+    {
+        key: 'manager-login-attempts',
+        label: 'Lượt đăng nhập (nhóm)',
+        href: '/manager/login-attempts',
+        minRole: 'manager',
+    },
     { key: 'disks', label: 'Ổ đĩa', href: '/admin/disks', minRole: 'admin' },
+    { key: 'admin-users', label: 'Người dùng', href: '/admin/users', minRole: 'admin' },
+    { key: 'admin-login-attempts', label: 'Lượt đăng nhập', href: '/admin/login-attempts', minRole: 'admin' },
+    { key: 'admin-health', label: 'Sức khỏe hệ thống', href: '/admin/health', minRole: 'admin' },
 ] as const;
 
 export default function MobileNav({ view, onViewChange, role = 'member' }: MobileNavProps) {

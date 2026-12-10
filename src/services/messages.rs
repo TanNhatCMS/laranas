@@ -141,3 +141,24 @@ pub fn migration_already_active() -> String {
 pub fn migration_insufficient_space(free: u64, required: u64) -> String {
     format!("Ổ đĩa đích không đủ dung lượng trống (còn {free} byte, cần {required} byte).")
 }
+
+/// Names the category only; the allowlist is never echoed.
+pub fn invalid_query(kind: &str) -> String {
+    match kind {
+        "filters" | "filter" => "Tham số lọc (filter) không hợp lệ.",
+        "sorts" | "sort" => "Tham số sắp xếp (sort) không hợp lệ.",
+        "includes" | "include" => "Tham số include không hợp lệ.",
+        "fields" | "field" => "Tham số fields không hợp lệ.",
+        "paging" | "page" => "Tham số phân trang (paging) không hợp lệ.",
+        _ => "Tham số truy vấn không hợp lệ.",
+    }
+    .to_string()
+}
+
+pub fn login_blocked() -> String {
+    "Đăng nhập bị chặn vì nghi ngờ bất thường. Vui lòng kiểm tra email để xác minh.".to_string()
+}
+
+pub fn too_many_login_attempts() -> String {
+    "Quá nhiều lần đăng nhập thất bại. Vui lòng thử lại sau.".to_string()
+}

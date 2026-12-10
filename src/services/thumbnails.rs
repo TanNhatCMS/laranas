@@ -18,6 +18,8 @@ use laravel::container::Inject;
 use spatie_medialibrary::MediaLibrary;
 
 use crate::models::{File, THUMBNAIL_COLLECTION};
+use crate::modules::image_optimizer::{OptimizerSettings, optimize_png};
+use crate::modules::temp_dir::TempDirConfig;
 use crate::services::storage as storage_service;
 
 /// Canh toi da cua thumbnail (Req 10.1).
@@ -181,10 +183,15 @@ impl ThumbnailService {
         }
         let owner = File::media_owner_for(file_id)?;
         let bytes = storage_service::read_object_for_file(&file).await?;
-        let png = tokio::task::spawn_blocking(move || make_thumbnail(&bytes))
-            .await
-            .map_err(|err| laravel::Error::msg(format!("thumbnail task failed: {err}")))?
-            .map_err(|err| laravel::Error::msg(format!("cannot create thumbnail for file {file_id}: {err}")))?;
+        // spawn_blocking does not carry the application scope (F20): read plain values first.
+        let settings = laravel::config().section::<OptimizerSettings>().clone();
+        let scratch_root = laravel::config().section::<TempDirConfig>().root.clone();
+        let png = tokio::task::spawn_blocking(move || {
+            make_thumbnail(&bytes).map(|png| optimize_png(png, &settings, &scratch_root))
+        })
+        .await
+        .map_err(|err| laravel::Error::msg(format!("thumbnail task failed: {err}")))?
+        .map_err(|err| laravel::Error::msg(format!("cannot create thumbnail for file {file_id}: {err}")))?;
         let disk = laravel::config().section::<Filesystems>().default.clone();
         library()
             .await?

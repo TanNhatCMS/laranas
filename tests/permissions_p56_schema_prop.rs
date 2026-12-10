@@ -165,6 +165,8 @@ fn application(url: &str) -> laravel::Application {
             ("DATABASE_URL", url),
             ("DB_CONNECTION", "primary"),
             ("JWT_SECRET", "permissions-p56-test-secret-0123456789"),
+            ("APP_URL", "http://localhost"),
+            ("URL_SIGNER_KEY", "test-url-signer-key-0123456789abcdefghij"),
             ("PERMISSION_TEAMS", "false"),
         ])
         .create()
