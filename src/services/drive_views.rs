@@ -48,6 +48,8 @@ pub fn add_days_remaining(value: &mut Value, deleted_at: Option<Timestamp>) {
 
 /// Mot muc (file hoac folder) trong cac view.
 #[derive(Debug, Clone)]
+// shortcut: File grew with its factory relations (unloaded BelongsTo); box it if Item is ever stored in bulk.
+#[allow(clippy::large_enum_variant)]
 pub enum Item {
     File(File),
     Folder(Folder),

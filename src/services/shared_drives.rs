@@ -1,7 +1,7 @@
 //! Shared drive (Req 14.1-14.3).
 //!
 //! - Drive co mot folder goc rieng (`shared_drives.root_folder_id`), tao duoi
-//!   folder Home (id 1). Quyen thanh vien dung quy uoc `Folder.{id}.{role}`
+//!   folder Home (`Folder::home`). Quyen thanh vien dung quy uoc `Folder.{id}.{role}`
 //!   tren folder goc va lan xuong cay (Folder::assign_roles_to_user).
 //! - Noi dung thuoc ve drive, khong thuoc thanh vien: go thanh vien chi go
 //!   role (file giu nguyen); xoa user goi `detach_user` truoc de chuyen
@@ -15,9 +15,6 @@ use serde_json::{Value, json};
 use crate::models::{Folder, ROLES, User};
 use crate::services::permissions;
 use crate::services::quota::QuotaService;
-
-/// Folder Home, cha cua moi folder goc cua drive.
-const HOME_FOLDER_ID: u64 = 1;
 
 #[derive(Debug, Clone)]
 pub struct SharedDrive {
@@ -91,10 +88,9 @@ impl SharedDriveService {
         if name.is_empty() || name.chars().count() > 255 {
             return Err(DriveError::InvalidName);
         }
-        let parent = Folder::find_alive(HOME_FOLDER_ID).await?;
-        let parent_id = parent.as_ref().map(|p| p.id);
+        let parent_id = Folder::home_id().await?;
         let taken = Folder::query()
-            .filter(Folder::deleted_at.is_null() & Folder::name.eq(name) & Folder::folder_id.eq(HOME_FOLDER_ID))
+            .filter(Folder::deleted_at.is_null() & Folder::name.eq(name) & Folder::folder_id.eq(parent_id))
             .count()
             .await?;
         if taken > 0 {

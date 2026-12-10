@@ -1,3 +1,7 @@
+mod roles;
+
+pub use roles::roles;
+
 use laravel::db::seeder;
 use laravel::model::create;
 

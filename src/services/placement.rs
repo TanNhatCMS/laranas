@@ -7,9 +7,6 @@ use laravel::model::create;
 use crate::models::{Folder, PlacementRule, StorageDisk};
 use crate::services::shared_drives::SharedDriveService;
 
-/// Folder Home, cha cua moi folder goc (xem `shared_drives`).
-const HOME_FOLDER_ID: u64 = 1;
-
 /// Gioi han so cap khi leo cay, de khong lap vo han neu du lieu bi vong.
 const MAX_DEPTH: usize = 10_000;
 
@@ -47,14 +44,14 @@ pub fn match_keys(
 }
 /// Folder goc cua `folder_id`: folder tren duong di len co cha la Home
 /// (hoac khong co cha). `None` khi folder khong ton tai.
-async fn root_folder_of(folder_id: u64) -> laravel::Result<Option<u64>> {
+async fn root_folder_of(folder_id: u64, home_id: Option<u64>) -> laravel::Result<Option<u64>> {
     let mut current = folder_id;
     for _ in 0..MAX_DEPTH {
         let Some(folder) = Folder::find_with_trashed(current).await? else {
             return Ok((current != folder_id).then_some(current));
         };
         match folder.folder_id {
-            Some(parent) if parent != HOME_FOLDER_ID && parent != current => current = parent,
+            Some(parent) if Some(parent) != home_id && parent != current => current = parent,
             _ => return Ok(Some(current)),
         }
     }
@@ -72,7 +69,7 @@ async fn default_disk() -> laravel::Result<StorageDisk> {
 /// Chon disk cho file moi trong `folder_id`. Roi ve Default_Disk khi khong co
 /// rule khop hoac disk cua rule da bi xoa.
 pub async fn choose_disk(folder_id: u64) -> laravel::Result<StorageDisk> {
-    let root = root_folder_of(folder_id).await?;
+    let root = root_folder_of(folder_id, Folder::home_id().await?).await?;
     let drive = match root {
         Some(root_id) => {
             db::query!("SELECT id FROM shared_drives WHERE root_folder_id = {root_id}")

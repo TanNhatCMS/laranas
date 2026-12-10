@@ -209,7 +209,7 @@ async fn db_seed_demo_missing_password_fails_without_writing(app: Application) -
     result.assert_error_output_contains("SEED_DEMO_PASSWORD chua dat");
     assert_eq!(
         counts().await?,
-        (0, 0, 0, 0, 0),
+        (0, 0, 2, 0, 0), // 2 role nen (admin, manager) tu seed_once(seeders::roles)
         "thieu mat khau demo thi khong seed gi ca"
     );
     Ok(())

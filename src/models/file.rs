@@ -1,8 +1,8 @@
 use laravel::db::{self, col, values};
-use laravel::model::{Faker, IntoCreate, Model, create, factory, model};
+use laravel::model::{BelongsTo, Faker, IntoCreate, Model, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::User;
+use crate::models::{Folder, StorageDisk, User};
 use crate::services::permissions::FolderPermissions;
 use spatie_medialibrary::{Collection, HasMedia, ModelRef};
 
@@ -67,6 +67,10 @@ pub struct File {
     pub deleted_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    #[belongs_to]
+    pub folder: BelongsTo<Folder>,
+    #[belongs_to]
+    pub user: BelongsTo<User>,
 }
 
 impl File {
@@ -197,8 +201,31 @@ impl FileFactory {
             path: Some(fake.url()),
             file_type: fake.pick(&TYPES).to_string(),
             size: fake.number(0..100000).to_string(),
-            folder_id: 1,
-            user_id: 1,
+            folder: Folder::factory(),
+            user: User::factory(),
         })
+    }
+
+    /// Image file with a `.png` name.
+    pub fn image(self) -> Self {
+        self.state(|file, fake| {
+            file.file_type("image")
+                .name(Some(format!("{}.png", fake.unique().slug())))
+        })
+    }
+
+    /// Object path on the disk. The default is a fake URL, which no disk can store.
+    pub fn with_path(self, path: impl Into<String>) -> Self {
+        let path = path.into();
+        self.state(move |file, _| file.path(Some(path.clone())))
+    }
+
+    pub fn trashed(self) -> Self {
+        self.state(|file, _| file.deleted_at(laravel::now()))
+    }
+
+    pub fn on_disk(self, disk: &StorageDisk) -> Self {
+        let disk_id = disk.id;
+        self.state(move |file, _| file.disk_id(Some(disk_id)))
     }
 }

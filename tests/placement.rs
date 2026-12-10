@@ -107,9 +107,9 @@ async fn insert_rule(folder_id: Option<u64>, drive_id: Option<u64>, disk_id: u64
     .unwrap();
 }
 
-/// Home (id 1) > top > mid > leaf.
+/// Home > top > mid > leaf.
 async fn tree(prefix: &str) -> (u64, u64, u64) {
-    let home = insert_folder(&format!("{prefix}-home"), None).await;
+    let home = insert_folder("Home", None).await;
     let top = insert_folder(&format!("{prefix}-top"), Some(home)).await;
     let mid = insert_folder(&format!("{prefix}-mid"), Some(top)).await;
     let leaf = insert_folder(&format!("{prefix}-leaf"), Some(mid)).await;
