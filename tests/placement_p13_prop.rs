@@ -163,7 +163,7 @@ async fn ensure_home() {
         .await
         .unwrap();
     if exists.is_none() {
-        assert_eq!(insert_folder("p13-home", None).await, HOME_FOLDER_ID);
+        assert_eq!(insert_folder("Home", None).await, HOME_FOLDER_ID);
     }
 }
 

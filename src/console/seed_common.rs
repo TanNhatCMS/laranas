@@ -24,7 +24,14 @@ pub async fn seed_base(console: &mut Console, username: &str, password: &str) ->
     // Folder goc id=1. Insert truc tiep voi id co dinh (DB moi thi day
     // cung la id dau tien); dong bo lai sequence de insert sau khong
     // trung id.
-    let root = create_folder_with_id(console, 1, "Home", None).await?;
+    // Neu da co Home (tim theo ten + khong cha) thi dung lai, khong gia dinh id.
+    let root = match Folder::home().await? {
+        Some(home) => {
+            console.info(format!("Folder goc da ton tai (id={}, `{}`).", home.id, home.name));
+            home
+        }
+        None => create_folder_with_id(console, 1, Folder::HOME_NAME, None).await?,
+    };
 
     // 4 permission + 3 role cua folder goc, gan admin cho user admin.
     root.init_authored_folder().await?;
