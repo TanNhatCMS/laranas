@@ -47,6 +47,7 @@
 //! tests, and the permissions metadata/static tests (p55, p56-p65, `permissions_config`).
 #![allow(dead_code)]
 
+pub mod single_writer;
 
 use std::path::PathBuf;
 

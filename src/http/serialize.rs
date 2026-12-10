@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::models::{File, Folder, Members, User};
+use crate::models::{File, Folder, Members, ShareLink, User};
 use crate::services::permissions::FolderPermissions;
 
 /// User serialize goc: `id, name, username, created_at, updated_at`
@@ -70,6 +70,22 @@ pub fn file_json(file: &File, perms: &FolderPermissions, upload_by: &str) -> Val
         "_display": true,
         "permissions": permissions_json(perms),
         "upload_by": upload_by,
+    })
+}
+
+/// Share link serialize. Never exposes `token_hash`.
+pub fn share_link_json(link: &ShareLink) -> Value {
+    json!({
+        "id": link.id,
+        "shareable_type": link.shareable_type,
+        "shareable_id": link.shareable_id,
+        "role": link.role,
+        "expires_at": link.expires_at,
+        "block_download": link.block_download,
+        "created_by": link.created_by,
+        "revoked_at": link.revoked_at,
+        "created_at": link.created_at,
+        "updated_at": link.updated_at,
     })
 }
 

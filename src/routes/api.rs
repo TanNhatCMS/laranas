@@ -10,6 +10,7 @@ use crate::http::handlers::{
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
+use crate::routes::areas;
 
 /// Tat ca API goc deu POST, giu nguyen method + envelope
 /// `{success, message?, data?}` (ke-hoach §5). JWT 2-token (vong 2-token):
@@ -133,6 +134,8 @@ pub fn routes(route: &mut Router) {
         route.post("/share-links/create", share_links::create);
         route.post("/share-links/list", share_links::list);
         route.post("/share-links/revoke", share_links::revoke);
+        areas::mount_api_member(route);
+        areas::mount_api_manager(route);
 
         route.prefix("/admin").middleware(require_admin).group(|route| {
             route.post("/folder/add-user", authorize::add_user_to_folder);
@@ -168,6 +171,7 @@ pub fn routes(route: &mut Router) {
             route.post("/placement-rules", admin_disks::placement_rules_index);
             route.post("/placement-rules/create", admin_disks::placement_rules_store);
             route.post("/placement-rules/delete", admin_disks::placement_rules_destroy);
+            areas::mount_api_admin(route);
         });
     });
 }

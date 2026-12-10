@@ -22,12 +22,16 @@ const TABLES: [&str; 5] = [
 ];
 
 /// Paths relative to the crate root, with `/` separators.
-const ALLOWED: [&str; 4] = [
+const ALLOWED: [&str; 7] = [
     "src/services/permissions/library.rs",
     "tests/permissions_p55_single_writer.rs",
     // Fixture exceptions that seed old data (Requirement 21.11).
     "tests/migration_preservation_prop.rs",
     "tests/permissions_old_schema.rs",
+    // Scanner fixtures: raw-SQL and model-write strings appear only as scanner input.
+    "tests/modules_single_writer.rs",
+    "tests/modules_single_writer_prop.rs",
+    "tests/support/single_writer.rs",
 ];
 
 const WRITE_METHODS: [&str; 8] = [

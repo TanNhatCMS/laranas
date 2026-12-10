@@ -35,6 +35,27 @@ export async function apiPost<T = unknown>(path: string, body: Record<string, un
     return json;
 }
 
+export async function apiGet<T = unknown>(
+    path: string,
+    params: Record<string, string | number | undefined> = {},
+): Promise<ApiEnvelope<T>> {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined && value !== '') query.set(key, String(value));
+    }
+    const qs = query.toString();
+    const res = await fetch(qs ? `${path}?${qs}` : path, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+    });
+    const json = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
+    if (!res.ok && !json.message) {
+        throw new Error(`HTTP ${res.status}`);
+    }
+    return json;
+}
+
 export async function apiUpload<T = unknown>(path: string, form: FormData): Promise<ApiEnvelope<T>> {
     const res = await fetch(path, {
         method: 'POST',

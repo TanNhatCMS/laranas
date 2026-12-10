@@ -29,6 +29,12 @@ pub fn configure() -> ApplicationBuilder {
             providers.add(spatie_medialibrary::service_provider());
             // Chi dung duong ghi; bang ctivity_log do migration cua LaraNAS so huu.
             providers.add(spatie_activitylog::service_provider().without_migrations());
+            providers.add(crate::modules::response_cache::provider());
+            providers.add(crate::modules::query_listing::provider());
+            providers.add(crate::modules::suspicious_login::provider());
+            providers.add(crate::modules::missing_pages::provider());
+            providers.add(crate::modules::health::provider());
+            providers.add(crate::modules::csp::provider());
         })
         .with_config(|config, env| {
             // Mac dinh cua medialibrary (disk `public`, queue `media`) khong
@@ -48,9 +54,18 @@ pub fn configure() -> ApplicationBuilder {
             activity.default_log_name = Some(LOG_NAME.into());
             activity.clean_after_days = ACTIVITY_CLEAN_AFTER_DAYS;
             config.set(activity);
+
+            // Chay sau default cua provider (thu tu: provider, roi configure).
+            crate::modules::response_cache::configure(config, env);
+            crate::modules::query_listing::configure(config, env);
+            crate::modules::suspicious_login::configure(config, env);
+            crate::modules::missing_pages::configure(config, env);
+            crate::modules::health::configure(config, env);
+            crate::modules::csp::configure(config, env);
         })
         .with_services(|app| {
             app.instance(FrameworkDisks::default());
+            crate::modules::url_signing::register(app);
             app.singleton(|app| async move {
                 let mut library = MediaLibrary::from_config(app.config());
                 library
@@ -88,13 +103,18 @@ pub fn configure() -> ApplicationBuilder {
             // wrapper vao cuoi nhom `web` (van sau `StartSession`, truoc
             // handler).
             middleware.remove::<PreventRequestForgery>();
+            crate::modules::csp::install(middleware, config);
+            crate::modules::missing_pages::install(middleware, config);
             middleware.web(|web| {
                 web.append(LimitUploads::megabytes(upload_mb));
+                // Phai dung TRUOC inertia: chi lop ngoai moi thay HTML da render.
+                web.append(crate::modules::response_cache::CachePublic::new());
                 web.append(inertia::middleware(HandleInertiaRequests));
                 web.append(BearerSkipsForgery::new());
+                web.append(crate::modules::suspicious_login::device_cookie());
             });
         })
-        // Sau moi provider boot (ke ca migration cua efresh_database): tao
+        // Sau moi provider boot (ke ca migration cua refresh_database): tao
         // Default_Disk neu can va nap Storage_Disk dang bat (Req 7.1, 7.2).
         .booted(boot_disks)
         .with_errors(|errors, _| {

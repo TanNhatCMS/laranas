@@ -13,16 +13,18 @@ use laravel_database::db::migrations::Migrator;
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 const SEED_MIGRATION: &str = "2026_12_10_000200_seed_default_storage_disk";
+/// First migration after the Storage_Disk ones (`000200..000500`); later migrations are not part of this test.
+const AFTER_STORAGE_DISK_MIGRATIONS: &str = "2026_12_10_000600";
 const TS: &str = "2024-07-18 10:00:00";
 const S3_SECRET: &str = "schema-test-super-secret";
 
 fn split(all: &Migrations) -> (Migrations, Migrations) {
     let (mut old, mut new) = (Vec::new(), Vec::new());
     for (name, migration) in all.by_name() {
-        if *name >= *SEED_MIGRATION {
-            new.push(*migration);
-        } else {
+        if *name < *SEED_MIGRATION {
             old.push(*migration);
+        } else if *name < *AFTER_STORAGE_DISK_MIGRATIONS {
+            new.push(*migration);
         }
     }
     assert_eq!(new.len(), 4, "migrations 000200..000500 must be registered");
@@ -325,6 +327,8 @@ fn in_application(filesystem_disk: &'static str, extra: &[(&'static str, &'stati
         ("DB_CONNECTION", "primary"),
         ("DATABASE_URL", url.as_str()),
         ("JWT_SECRET", "storage-disks-schema-test-secret-0123456789"),
+        ("APP_URL", "http://localhost"),
+        ("URL_SIGNER_KEY", "test-url-signer-key-0123456789abcdefghij"),
         ("PERMISSION_GUARD", "api"),
         ("PERMISSION_TEAMS", "false"),
         ("FILESYSTEM_DISK", filesystem_disk),

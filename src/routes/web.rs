@@ -3,7 +3,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{files, pages};
 use crate::http::middleware::ForceJsonAccept;
-use crate::routes::api;
+use crate::routes::{api, areas};
 
 pub fn routes(route: &mut Router) {
     // API dang ky trong nhom `web` (co session) — xem ghi chu o api.rs.
@@ -24,6 +24,8 @@ pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", pages::show_login);
     });
+    areas::mount_public(route);
+    areas::mount_pages(route);
     route.get("/register", pages::show_register).middleware(Authenticate);
     route.get("/user-manager", pages::user_manager).middleware(Authenticate);
     route.get("/admin/disks", pages::admin_disks).middleware(Authenticate);

@@ -71,6 +71,8 @@ fn application(url: &str) -> laravel::Application {
             ("DB_CONNECTION", "primary"),
             ("DATABASE_URL", url),
             ("JWT_SECRET", "permissions-p49-test-secret-0123456789"),
+            ("APP_URL", "http://localhost"),
+            ("URL_SIGNER_KEY", "test-url-signer-key-0123456789abcdefghij"),
         ])
         .create()
 }
