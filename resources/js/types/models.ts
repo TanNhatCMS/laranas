@@ -13,7 +13,7 @@ export interface User {
     username: string;
     name: string;
     id: number;
-    /** Chi co trong dmin/list-user. */
+    /** Chi co trong `admin/list-user`. */
     role?: GlobalRole;
     app_list_folders?: Folder[];
 }

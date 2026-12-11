@@ -16,7 +16,7 @@ use crate::services::activity_log::LOG_NAME;
 use crate::services::disk_registry::{FrameworkDisks, boot_disks};
 use crate::services::messages;
 
-/// Thoi gian giu nhat ky hoat dong (ngay) cho ctivitylog:clean.
+/// Thoi gian giu nhat ky hoat dong (ngay) cho `activitylog:clean`.
 const ACTIVITY_CLEAN_AFTER_DAYS: u32 = 3650;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -29,7 +29,7 @@ pub fn configure() -> ApplicationBuilder {
             providers.add(spatie_permission::service_provider::<User, spatie_permission::Role>());
             // Medialibrary chi luu thumbnail (collection `thumbnail` cua File).
             providers.add(spatie_medialibrary::service_provider());
-            // Chi dung duong ghi; bang ctivity_log do migration cua LaraNAS so huu.
+            // Chi dung duong ghi; bang `activity_log` do migration cua LaraNAS so huu.
             providers.add(spatie_activitylog::service_provider().without_migrations());
             providers.add(crate::modules::response_cache::provider());
             providers.add(crate::modules::query_listing::provider());
@@ -51,7 +51,7 @@ pub fn configure() -> ApplicationBuilder {
             }
             config.set(media);
 
-            // Log drive, giu 3650 ngay (ctivitylog:clean); bang mac dinh ctivity_log.
+            // Log drive, giu 3650 ngay (`activitylog:clean`); bang mac dinh `activity_log`.
             let mut activity = config.section::<spatie_activitylog::Config>().clone();
             activity.default_log_name = Some(LOG_NAME.into());
             activity.clean_after_days = ACTIVITY_CLEAN_AFTER_DAYS;
