@@ -18,12 +18,14 @@
         "prepare": "git config core.hooksPath .githooks || true"
     },
     "dependencies": {
+        "@ant-design/icons": "^6.3.4",
         "@inertiajs/react": "^3.8.0",
         "@inertiajs/vite": "^3.8.0",
         "@tailwindcss/vite": "^4.3.3",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.1.1",
+        "antd": "^6.7.3",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
         "tailwindcss": "^4.3.3",

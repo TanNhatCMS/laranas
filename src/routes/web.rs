@@ -1,7 +1,7 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
-use crate::http::handlers::{files, pages};
+use crate::http::handlers::{dashboard, files, pages};
 use crate::http::middleware::ForceJsonAccept;
 use crate::routes::{api, areas};
 
@@ -30,6 +30,8 @@ pub fn routes(route: &mut Router) {
     route.get("/user-manager", pages::user_manager).middleware(Authenticate);
     route.get("/admin/disks", pages::admin_disks).middleware(Authenticate);
     route.get("/", pages::home).middleware(Authenticate);
+    route.get("/dashboard", dashboard::redirect).middleware(Authenticate);
+    route.get("/my-drive", pages::my_drive).middleware(Authenticate);
     route.get("/starred", pages::starred).middleware(Authenticate);
     route.get("/recent", pages::recent).middleware(Authenticate);
     route

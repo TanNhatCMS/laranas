@@ -197,7 +197,7 @@ describe('BrowserShell preview integration', () => {
     it('Previous and Next follow the current sort order, and the sort survives closing', async () => {
         render(<Harness />);
         // Sort by size ascending: b (100), c (200), a (300).
-        fireEvent.click(screen.getByRole('button', { name: /Kích thước/ }));
+        fireEvent.click(screen.getByRole('button', { name: /Kích cỡ tệp/ }));
         fireEvent.click(screen.getByRole('button', { name: 'b.txt' }));
         expect(screen.getByText('1 / 3')).toBeTruthy();
 
@@ -210,7 +210,7 @@ describe('BrowserShell preview integration', () => {
         fireEvent.click(screen.getByRole('button', { name: /Quay lại/ }));
         const order = names().filter((n) => /^[abc]\./.test(n ?? ''));
         expect(order).toEqual(['b.txt', 'c.pdf', 'a.png']);
-        expect(screen.getByRole('button', { name: /Kích thước/ }).getAttribute('aria-sort')).toBe('ascending');
+        expect(screen.getByRole('button', { name: /Kích cỡ tệp/ }).getAttribute('aria-sort')).toBe('ascending');
     });
 
     it('omits the download control when the file has a block-download flag', async () => {

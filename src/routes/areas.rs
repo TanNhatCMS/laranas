@@ -3,6 +3,7 @@
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
+use crate::http::handlers::dashboard;
 use crate::http::middleware::require_manager_or_admin;
 use crate::modules::{csp, health, missing_pages, query_listing, suspicious_login};
 
@@ -41,12 +42,15 @@ const fn row(path: &'static str, kind: Kind, area: Area, module: &'static str) -
     }
 }
 
-/// The 18 rows of the design's Area_Route_Map. `/login` is the existing page, mounted in `web.rs`.
+/// The rows of the Area_Route_Map (the design's 18 plus the three role dashboards). `/login` is the existing page, mounted in `web.rs`.
 /// Every row is a GET except the CSP report receiver.
 pub const AREA_ROUTES: &[AreaRoute] = &[
     row("/login", Kind::Page, Area::Public, "response_cache"),
     row("/health", Kind::Probe, Area::Public, "health"),
     row("/health/json", Kind::Probe, Area::Public, "health"),
+    row("/member/dashboard", Kind::Page, Area::Member, "dashboard"),
+    row("/manager/dashboard", Kind::Page, Area::Manager, "dashboard"),
+    row("/admin/dashboard", Kind::Page, Area::Admin, "dashboard"),
     row("/share-links", Kind::Page, Area::Member, "query_listing"),
     row("/security/logins", Kind::Page, Area::Member, "suspicious_login"),
     row("/manager/share-links", Kind::Page, Area::Manager, "query_listing"),
@@ -113,6 +117,9 @@ pub fn mount_public(route: &mut Router) {
 /// Page routes: `Authenticate`, with the role check inside each handler (F23).
 pub fn mount_pages(route: &mut Router) {
     route.middleware(Authenticate).group(|route| {
+        route.get("/member/dashboard", dashboard::member_page);
+        route.get("/manager/dashboard", dashboard::manager_page);
+        route.get("/admin/dashboard", dashboard::admin_page);
         query_listing::routes::member::pages(route);
         suspicious_login::routes::member::pages(route);
         query_listing::routes::manager::pages(route);

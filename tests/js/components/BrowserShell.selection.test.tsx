@@ -55,7 +55,7 @@ describe('BrowserShell selection (Requirements 18.9, 18.10)', () => {
 
     it('stores the list or grid choice in localStorage', () => {
         setup();
-        fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Bố cục dạng lưới' }));
         expect(localStorage.getItem('laranas.viewMode')).toBe('grid');
         expect(screen.getByTestId('tile-file-1')).toBeTruthy();
     });
