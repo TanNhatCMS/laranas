@@ -585,8 +585,11 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
         Ok(disk) => disk,
         Err(err) => return file_disk::reject(err),
     };
-    if !disk.exists(&storage_path).await? {
-        return Ok(respond::not_found("Không tìm thấy tập tin").into_response());
+    // File thieu la `Ok(false)`; `Err` la backend hong (S3 khong ket noi duoc...) -> 503, khong 500.
+    match disk.exists(&storage_path).await {
+        Ok(true) => {}
+        Ok(false) => return Ok(respond::not_found("Không tìm thấy tập tin").into_response()),
+        Err(err) => return storage_unreachable(&storage_path, err),
     }
     let mime = disk
         .mime_type(&storage_path)
@@ -595,7 +598,10 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
         .flatten()
         .unwrap_or_else(|| "application/octet-stream".to_string());
     let filename = decoded.rsplit('/').next().unwrap_or(&decoded).to_string();
-    let mut file = disk.read_stream(&storage_path).await?;
+    let mut file = match disk.read_stream(&storage_path).await {
+        Ok(file) => file,
+        Err(err) => return storage_unreachable(&storage_path, err),
+    };
     let streamed = Streamed::channel(async move |sender| {
         while let Some(chunk) = file.stream.try_next().await? {
             sender.send(chunk).await?;
@@ -605,6 +611,11 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
     .content_type(mime)
     .with_header("content-disposition", format!("filename={filename}"));
     Ok(streamed.into_response())
+}
+
+fn storage_unreachable(path: &str, err: laravel::Error) -> laravel::Result<Response> {
+    tracing::warn!(path, error = %err, "storage backend unreachable");
+    file_disk::reject(storage_service::StorageError::Offline)
 }
 
 /// POST /api/v1/file/set-shortcut — them/xoa file khoi shortcut.
