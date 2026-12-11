@@ -23,7 +23,12 @@ async fn regenerate(console: &mut Console) {
     };
     let (mut done, mut failed) = (0, 0);
     for file in files.iter().filter(|file| is_thumbnailable(file)) {
-        match ThumbnailService::generate(file.id).await {
+        // On a Tokio worker (2 MB stack): generate overflows the 1 MB main thread stack on Windows.
+        let id = file.id;
+        let result = laravel::task::spawn(async move { ThumbnailService::generate(id).await })
+            .await
+            .unwrap_or_else(|err| Err(laravel::Error::msg(format!("thumbnail task failed: {err}"))));
+        match result {
             Ok(()) => done += 1,
             Err(err) => {
                 failed += 1;
