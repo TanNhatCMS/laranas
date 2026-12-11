@@ -41,4 +41,4 @@ jobs:
                   additional_permissions: |
                       actions: read
                   claude_args: |
-                    --model "claude-sonnet-5-5"
+                      --model "claude-sonnet-5-5"
