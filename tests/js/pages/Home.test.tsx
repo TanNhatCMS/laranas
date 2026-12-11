@@ -90,6 +90,7 @@ describe('shortDate', () => {
         expect(shortDate('2026-12-10T08:00:00', now)).toBe('10 thg 12');
         expect(shortDate('2025-03-11T08:00:00', now)).toBe('11 thg 3, 2025');
         expect(shortDate(null, now)).toBe('');
+        expect(shortDate('2026-12-11T09:32:00', new Date('2026-12-11T18:00:00'))).toBe('09:32');
     });
 });
 
@@ -135,6 +136,17 @@ describe('Home page', () => {
         fireEvent.click(screen.getByText('Hóa đơn.pdf'));
         expect(within(panel).getByRole('heading', { name: 'Hóa đơn.pdf' })).toBeTruthy();
         expect(window.localStorage.getItem('laranas.infoPanel')).toBe('open');
+    });
+
+    it('switches the suggested files to cards with the owner and the reason', async () => {
+        respond({ '/api/v1/recent': { items: { data: [file(5, 'Hóa đơn.pdf')] } } });
+        render(<Home />);
+        await waitFor(() => expect(screen.getByText('Hóa đơn.pdf')).toBeTruthy());
+        fireEvent.click(screen.getByRole('button', { name: 'Bố cục dạng lưới' }));
+        const cards = screen.getByRole('list', { name: 'Tệp' });
+        expect(within(cards).getByText('Hóa đơn.pdf')).toBeTruthy();
+        expect(within(cards).getByText(/^Bạn đã sửa đổi • /)).toBeTruthy();
+        expect(cards.querySelector('[data-file-icon="pdf"]')).not.toBeNull();
     });
 
     it('searches everything when the page opens with ?q=', async () => {

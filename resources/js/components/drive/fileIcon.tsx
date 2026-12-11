@@ -54,11 +54,16 @@ export function FileTypeIcon({ name, type, size = 18 }: { name?: string | null; 
     );
 }
 
-/** `10 thg 12`, the short Vietnamese date Drive uses; the year only when it is not the current one. */
+/**
+ * Short Vietnamese date as Drive shows it: `09:32` for today, `10 thg 12` this year, `11 thg 3, 2025` otherwise.
+ */
 export function shortDate(value: string | null | undefined, now: Date = new Date()): string {
     if (!value) return '';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
+    if (date.toDateString() === now.toDateString()) {
+        return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+    }
     const base = `${date.getDate()} thg ${date.getMonth() + 1}`;
     return date.getFullYear() === now.getFullYear() ? base : `${base}, ${date.getFullYear()}`;
 }

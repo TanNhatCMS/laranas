@@ -1,9 +1,8 @@
 import {
-    AppstoreOutlined,
-    BarsOutlined,
     DownOutlined,
     FolderFilled,
     FolderOpenOutlined,
+    HddOutlined,
     MoreOutlined,
     RightOutlined,
     StarFilled,
@@ -11,18 +10,19 @@ import {
     TeamOutlined,
 } from '@ant-design/icons';
 import { Link, router, usePage } from '@inertiajs/react';
-import { Alert, Avatar, Button, Card, Dropdown, Empty, Segmented, Skeleton, Table, Typography } from 'antd';
+import { Alert, Button, Dropdown, Empty, Skeleton, Table, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import DriveLayout from '../components/drive/DriveLayout';
 import InfoPanel, { toInfoItem, useInfoPanel } from '../components/drive/InfoPanel';
-import { DetailsButton, viewShortcut } from '../components/drive/ViewToggle';
+import ViewToggle, { DetailsButton, viewShortcut } from '../components/drive/ViewToggle';
+import { useThumbnails } from '../lib/browser/thumbnails';
 import { FileTypeIcon, shortDate } from '../components/drive/fileIcon';
 import MobileNav from '../components/MobileNav';
 import { apiPost } from '../lib/api';
 import type { ItemKey } from '../lib/browser/selection';
 import { setStar } from '../lib/browser/starShare';
-import type { SharedProps } from '../types/models';
+import type { FileItem, SharedProps } from '../types/models';
 
 /** One entry of `/api/v1/recent` or `/api/v1/file/search`. `size` marks a file. */
 export interface DriveEntry {
@@ -164,6 +164,8 @@ export default function Home() {
         [items, searching],
     );
 
+    const thumbnailUrl = useThumbnails(files as unknown as FileItem[], !loading);
+
     function search(text: string) {
         const trimmed = text.trim();
         window.history.replaceState(null, '', trimmed ? `/?q=${encodeURIComponent(trimmed)}` : '/');
@@ -227,24 +229,40 @@ export default function Home() {
         );
     }
 
-    function owner(entry: DriveEntry): ReactNode {
-        const mine = me && entry.user_id === me.id;
-        const name = mine ? 'tôi' : (entry.upload_by ?? '—');
+    const isMine = (entry: DriveEntry) => me !== null && me !== undefined && entry.user_id === me.id;
+
+    function avatar(entry: DriveEntry, size = 24) {
+        const mine = isMine(entry);
+        const letter = (mine ? (me?.name ?? '') : (entry.upload_by ?? '?')).charAt(0).toUpperCase();
         return (
-            <span className="flex items-center gap-2">
-                <Avatar size={24} style={{ backgroundColor: mine ? '#2563eb' : '#0f9d58', fontSize: 12 }}>
-                    {(mine ? me.name : name).charAt(0).toUpperCase()}
-                </Avatar>
-                <span className="truncate">{name}</span>
+            <span
+                aria-hidden
+                className={`flex shrink-0 items-center justify-center rounded-full font-medium text-white ${
+                    mine ? 'bg-blue-600' : 'bg-green-700'
+                }`}
+                style={{ width: size, height: size, fontSize: size * 0.45 }}
+            >
+                {letter}
             </span>
         );
     }
 
+    function owner(entry: DriveEntry): ReactNode {
+        return (
+            <span className="flex items-center gap-2">
+                {avatar(entry)}
+                <span className="truncate">{isMine(entry) ? 'tôi' : (entry.upload_by ?? '—')}</span>
+            </span>
+        );
+    }
+
+    /** Drive's "why suggested" text: who acted and when (`Bạn đã tải lên • 09:32`). */
     const reason = (entry: DriveEntry) => {
         const date = shortDate(entry.updated_at ?? entry.created_at);
         if (!date) return '—';
-        const created = entry.created_at && entry.created_at === entry.updated_at;
-        return `${created ? 'Bạn đã tải lên' : 'Đã sửa đổi'} • ${date}`;
+        const uploaded = entry.created_at !== undefined && entry.created_at === entry.updated_at;
+        const verb = uploaded ? 'đã tải lên' : 'đã sửa đổi';
+        return `${isMine(entry) ? 'Bạn ' + verb : verb.charAt(0).toUpperCase() + verb.slice(1)} • ${date}`;
     };
 
     const fileName = (entry: DriveEntry) => (
@@ -257,7 +275,7 @@ export default function Home() {
 
     const location = (entry: DriveEntry) => (
         <Link href={folderHref(entry.folder_id)} className="flex items-center gap-2 text-gray-700 hover:underline">
-            <FolderFilled className="text-gray-500" />
+            {entry.location ? <FolderFilled className="text-gray-500" /> : <HddOutlined className="text-gray-500" />}
             <span className="truncate">{entry.location ?? 'Drive của tôi'}</span>
         </Link>
     );
@@ -310,7 +328,7 @@ export default function Home() {
                                     description={<Link href="/my-drive">Mở Drive của tôi</Link>}
                                 />
                             ) : (
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+                                <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(176px,1fr))]">
                                     {folders.map((folder) => (
                                         <div
                                             key={folder.id}
@@ -347,16 +365,7 @@ export default function Home() {
 
                     <CollapsibleSection
                         title={searching ? 'Tệp' : 'Tệp đề xuất'}
-                        extra={
-                            <Segmented
-                                value={layout}
-                                onChange={(v) => setLayout(v as 'list' | 'grid')}
-                                options={[
-                                    { value: 'list', icon: <BarsOutlined />, title: 'Dạng danh sách' },
-                                    { value: 'grid', icon: <AppstoreOutlined />, title: 'Dạng lưới' },
-                                ]}
-                            />
-                        }
+                        extra={<ViewToggle view={layout} onChange={setLayout} />}
                     >
                         {files.length === 0 ? (
                             <Empty
@@ -403,31 +412,51 @@ export default function Home() {
                                 ]}
                             />
                         ) : (
-                            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-                                {files.map((f) => (
-                                    <Card
-                                        key={f.id}
-                                        size="small"
-                                        hoverable
-                                        onClick={() => setSelectedKey(keyOf(f))}
-                                        onDoubleClick={() => void openFile(f)}
-                                        styles={{ body: { padding: 0 } }}
-                                        className={selectedKey === keyOf(f) ? '!bg-[#c2e7ff]' : '!bg-[#f0f4f9]'}
-                                    >
-                                        <div className="flex items-center gap-2 px-3 py-2">
-                                            <FileTypeIcon name={f.name} type={f.type} />
-                                            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                                                {f.name ?? '(không tên)'}
-                                            </span>
-                                            {moreButton(f)}
-                                        </div>
-                                        <div className="mx-2 flex h-28 items-center justify-center rounded-lg bg-white">
-                                            <FileTypeIcon name={f.name} type={f.type} size={48} />
-                                        </div>
-                                        <div className="truncate px-3 py-2 text-xs text-gray-500">{reason(f)}</div>
-                                    </Card>
-                                ))}
-                            </div>
+                            <ul
+                                aria-label="Tệp"
+                                className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(168px,1fr))]"
+                            >
+                                {files.map((f) => {
+                                    const thumb = f.type === 'image' ? thumbnailUrl(f as unknown as FileItem) : null;
+                                    return (
+                                        <li
+                                            key={f.id}
+                                            aria-selected={selectedKey === keyOf(f)}
+                                            onClick={() => setSelectedKey(keyOf(f))}
+                                            onDoubleClick={() => void openFile(f)}
+                                            className={`flex cursor-pointer flex-col rounded-xl ${
+                                                selectedKey === keyOf(f)
+                                                    ? 'bg-[#c2e7ff]'
+                                                    : 'bg-[#f0f4f9] hover:bg-[#e1e5ea]'
+                                            }`}
+                                        >
+                                            <div className="flex h-11 items-center gap-2 pl-3 pr-1">
+                                                <FileTypeIcon name={f.name} type={f.type} size={16} />
+                                                <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-800">
+                                                    {f.name ?? '(không tên)'}
+                                                </span>
+                                                {moreButton(f)}
+                                            </div>
+                                            <div className="mx-2 flex h-32 items-center justify-center overflow-hidden rounded-lg bg-white">
+                                                {thumb ? (
+                                                    <img
+                                                        src={thumb}
+                                                        alt={f.name ?? ''}
+                                                        loading="lazy"
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                ) : (
+                                                    <FileTypeIcon name={f.name} type={f.type} size={56} />
+                                                )}
+                                            </div>
+                                            <div className="flex items-start gap-2 px-3 py-2">
+                                                {avatar(f, 20)}
+                                                <span className="line-clamp-2 text-xs text-gray-600">{reason(f)}</span>
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
                         )}
                         {!searching && files.length > 0 && (
                             <div className="mt-4 flex gap-2">
