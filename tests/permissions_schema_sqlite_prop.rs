@@ -13,8 +13,9 @@
 //! A second migrate run must change nothing (idempotence).
 
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, DatabaseManager, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager, Migrations};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -45,7 +46,7 @@ fn split(all: &Migrations) -> (Migrations, Migrations) {
     (Migrations::__new(1, false, old), Migrations::__new(2, false, new))
 }
 
-async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>> {
+async fn rows(db: &Connection, sql: &str, columns: usize) -> Vec<Vec<String>> {
     let rows = db
         .query(AssertSqlSafe(sql.to_owned()))
         .use_write_connection()
@@ -62,7 +63,7 @@ async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>>
 }
 
 /// `(cid, name, type, notnull, dflt_value, pk)` rows.
-async fn table_info(db: &AnyConnection, table: &str) -> Vec<Vec<String>> {
+async fn table_info(db: &Connection, table: &str) -> Vec<Vec<String>> {
     rows(
         db,
         &format!(
@@ -75,7 +76,7 @@ async fn table_info(db: &AnyConnection, table: &str) -> Vec<Vec<String>> {
 }
 
 /// `(seq, table, from, to, on_update, on_delete)` rows, without the volatile `id`.
-async fn foreign_keys(db: &AnyConnection, table: &str) -> Vec<Vec<String>> {
+async fn foreign_keys(db: &Connection, table: &str) -> Vec<Vec<String>> {
     let mut out = rows(
         db,
         &format!(
@@ -89,7 +90,7 @@ async fn foreign_keys(db: &AnyConnection, table: &str) -> Vec<Vec<String>> {
     out
 }
 
-async fn check_case(db: &AnyConnection, all: &Migrations) -> Result<(), String> {
+async fn check_case(db: &Connection, all: &Migrations) -> Result<(), String> {
     let (old, new) = split(all);
     Migrator {
         connection: db.clone(),

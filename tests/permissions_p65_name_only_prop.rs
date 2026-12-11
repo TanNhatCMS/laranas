@@ -19,8 +19,9 @@
 use std::collections::BTreeSet;
 
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, DatabaseManager, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager, Migrations};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -86,7 +87,7 @@ fn created_table(name: &str) -> Option<&str> {
     (!matches!(table, "cache" | "jobs" | "permission")).then_some(table)
 }
 
-async fn columns(db: &AnyConnection, table: &str) -> Vec<String> {
+async fn columns(db: &Connection, table: &str) -> Vec<String> {
     db.query(AssertSqlSafe(format!(
         "SELECT name FROM pragma_table_info('{table}') ORDER BY cid"
     )))
@@ -99,7 +100,7 @@ async fn columns(db: &AnyConnection, table: &str) -> Vec<String> {
     .collect()
 }
 
-async fn check_case(db: &AnyConnection, all: &Migrations, names: &[&'static str], case: &Case) -> Result<(), String> {
+async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], case: &Case) -> Result<(), String> {
     // Make the recorded set consistent: later migrations alter earlier tables.
     let mut recorded = case.recorded.clone();
     let index = |name: &str| names.iter().position(|n| *n == name).expect("registered");

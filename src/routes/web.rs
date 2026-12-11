@@ -36,13 +36,14 @@ pub fn routes(route: &mut Router) {
         .get("/shared-with-me", pages::shared_with_me)
         .middleware(Authenticate);
 
-    // Catch-all nhu Angular `/**` -> ve `/`, nhung rieng /api/* (ca tien to
-    // cu da chet lan /api/v1/*) tra 404 JSON de client khong nhan nham redirect.
-    route.fallback(async |request: Request| {
-        if request.path().starts_with("/api/") {
-            Err(laravel::abort(404))
-        } else {
-            Ok(laravel::http::Redirect::to("/").into_response())
+    // Catch-all nhu Angular `/**` -> ve `/`. LaraNAS khong dang ky nhom `.api(..)`
+    // nen fallback web nay nhan ca GET/HEAD duoi `/api`: tra JSON 404 cho cac
+    // URI do thay vi redirect. Request khac GET/HEAD khong chay fallback.
+    route.fallback(async |request: Request| -> Response {
+        let path = request.path();
+        if path == "/api" || path.starts_with("/api/") {
+            return Json(serde_json::json!({ "message": "Not Found" })).with_status(404);
         }
+        laravel::http::Redirect::to("/").into_response()
     });
 }

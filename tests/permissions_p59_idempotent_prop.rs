@@ -27,8 +27,9 @@
 
 use app::services::permissions;
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, AnyTransaction, DatabaseManager, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager, Migrations, Transaction};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -95,7 +96,7 @@ fn cases(count: u32) -> Vec<Case> {
 }
 
 /// The old hand-written DDL of the five permission tables (DDL only).
-async fn legacy_permission_tables(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+async fn legacy_permission_tables(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("permissions", |table| {
             table.big_increments("id");
@@ -162,7 +163,7 @@ async fn legacy_permission_tables(tx: &mut AnyTransaction<'_>) -> laravel::Resul
         .await
 }
 
-async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>> {
+async fn rows(db: &Connection, sql: &str, columns: usize) -> Vec<Vec<String>> {
     let rows = db
         .query(AssertSqlSafe(sql.to_owned()))
         .use_write_connection()
@@ -186,7 +187,7 @@ fn table_list() -> String {
 }
 
 /// Table ids, indexes, keys and columns of the five tables.
-async fn schema_snapshot(db: &AnyConnection, postgres: bool) -> Vec<Vec<String>> {
+async fn schema_snapshot(db: &Connection, postgres: bool) -> Vec<Vec<String>> {
     let tables = table_list();
     if !postgres {
         return rows(
@@ -232,7 +233,7 @@ async fn schema_snapshot(db: &AnyConnection, postgres: bool) -> Vec<Vec<String>>
 }
 
 /// Rows with ids replaced by names, including `model_has_roles.created_at`.
-async fn data_snapshot(db: &AnyConnection) -> Vec<Vec<String>> {
+async fn data_snapshot(db: &Connection) -> Vec<Vec<String>> {
     let queries = [
         "SELECT 'role', name, guard_name, CAST(created_at AS TEXT), CAST(updated_at AS TEXT) FROM roles",
         "SELECT 'permission', name, guard_name, CAST(created_at AS TEXT), CAST(updated_at AS TEXT) FROM permissions",
@@ -264,14 +265,14 @@ fn selected(all: &Migrations, keep: impl Fn(&str) -> bool) -> Migrations {
     Migrations::__new(1, false, list)
 }
 
-async fn run_migration(db: &AnyConnection) -> Result<(), String> {
+async fn run_migration(db: &Connection) -> Result<(), String> {
     must(
         db.transaction(async |tx| created_at_migration::migrate(tx).await).await,
         "created_at migrate",
     )
 }
 
-async fn has_created_at(db: &AnyConnection) -> Result<bool, String> {
+async fn has_created_at(db: &Connection) -> Result<bool, String> {
     must(
         db.schema().has_column("model_has_roles", "created_at").await,
         "has_column",
@@ -285,7 +286,7 @@ async fn seed(case: &Case) -> Result<(), String> {
     Ok(())
 }
 
-async fn check(db: &AnyConnection, postgres: bool, case: &Case) -> Result<(), String> {
+async fn check(db: &Connection, postgres: bool, case: &Case) -> Result<(), String> {
     let all = migrations();
     assert!(
         all.by_name().contains_key(CREATED_AT_MIGRATION) && all.by_name().contains_key(PERMISSION_MIGRATION),

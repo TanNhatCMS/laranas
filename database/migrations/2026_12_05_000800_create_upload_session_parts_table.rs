@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Manh da nhan cua 1 phien upload. Unique (upload_session_id, part_index)
 // khien gui lai cung 1 manh la thay the, khong tao ban sao (Req 11.2).
 // Bang chi co `created_at` theo design.md.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("upload_session_parts", |table| {
             table.id();

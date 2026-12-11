@@ -19,9 +19,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use app::models::User;
 use app::services::permissions::{GUARD, MODEL_TYPE, library};
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyTransaction, DatabaseManager, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{DatabaseManager, Migrations, Transaction};
 use laravel::model::create;
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -49,7 +50,7 @@ const ACTIONS: [&str; 4] = ["create", "read", "update", "delete"];
 
 /// The old hand-written DDL of the five permission tables (copied from
 /// `tests/permissions_old_schema.rs`).
-async fn legacy_permission_tables(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+async fn legacy_permission_tables(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("permissions", |table| {
             table.big_increments("id");

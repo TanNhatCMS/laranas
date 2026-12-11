@@ -308,9 +308,11 @@ impl ContentIndex {
             needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
         );
         let esc = "\\";
-        let rows = db::query!("SELECT file_id FROM file_contents WHERE content LIKE {pattern} ESCAPE {esc}")
-            .select()
-            .await?;
+        let rows = db::query!(
+            "SELECT file_id FROM file_contents WHERE content LIKE CAST({pattern} AS TEXT) ESCAPE CAST({esc} AS TEXT)"
+        )
+        .select()
+        .await?;
         rows.iter().map(|r| r.try_get::<u64>("file_id")).collect()
     }
 }

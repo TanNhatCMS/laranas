@@ -14,8 +14,9 @@
 use std::path::{Path, PathBuf};
 
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, DatabaseManager};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -129,7 +130,7 @@ fn exactly_one_registered_migration_creates_the_permission_tables() {
     }
 }
 
-async fn names(db: &AnyConnection) -> Vec<String> {
+async fn names(db: &Connection) -> Vec<String> {
     db.query(AssertSqlSafe("SELECT migration FROM migrations".to_owned()))
         .use_write_connection()
         .select()
@@ -140,7 +141,7 @@ async fn names(db: &AnyConnection) -> Vec<String> {
         .collect()
 }
 
-async fn tables(db: &AnyConnection) -> Vec<String> {
+async fn tables(db: &Connection) -> Vec<String> {
     let mut names: Vec<String> = db
         .query(AssertSqlSafe(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'".to_owned(),

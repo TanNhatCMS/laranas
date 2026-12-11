@@ -16,7 +16,8 @@ use laravel::prelude::*;
 /// (client chua co token luc bootstrap) — phai nham dung type wrapper
 /// nay: `.without_middleware` loai theo `TypeId`, mien tru theo
 /// `PreventRequestForgery` (type goc da bi `remove` o `app.rs`) la
-/// mien tru chet, wrapper van chay va tra 419 cho login tran
+/// mien tru chet, wrapper van chay va tra 403 Token_Mismatch_Response
+/// (403 kem header `X-CSRF-Error: token-mismatch`) cho login tran
 /// (vong test JWT, `.bangiao/ket-qua-test-jwt.md` §1). KHONG mien ca
 /// `/api/v1/*`: FE session van goi `/api/v1/*` bang cookie — mien het se mo
 /// CSRF cho moi thao tac session (xoa folder/file...).

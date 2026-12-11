@@ -81,7 +81,7 @@ pub fn excess_versions(count: usize, limit: usize) -> usize {
     count.saturating_sub(limit.max(1))
 }
 
-fn row_to_version(row: &db::AnyRow) -> laravel::Result<FileVersion> {
+fn row_to_version(row: &db::Row) -> laravel::Result<FileVersion> {
     Ok(FileVersion {
         id: row.try_get("id")?,
         file_id: row.try_get("file_id")?,

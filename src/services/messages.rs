@@ -162,3 +162,7 @@ pub fn login_blocked() -> String {
 pub fn too_many_login_attempts() -> String {
     "Quá nhiều lần đăng nhập thất bại. Vui lòng thử lại sau.".to_string()
 }
+
+pub fn page_expired() -> String {
+    "Trang đã hết hạn. Vui lòng thử lại.".to_string()
+}

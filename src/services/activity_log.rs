@@ -220,10 +220,10 @@ impl ActivityLogService {
              a.subject_id AS subject_id, a.causer_id AS causer_id, a.properties AS properties, \
              a.created_at AS created_at, u.name AS causer_name, u.username AS causer_username \
              FROM activity_log a LEFT JOIN users u ON CAST(u.id AS TEXT) = a.causer_id \
-             WHERE ({actor} = '' OR a.causer_id = {actor}) \
-             AND ({action} = '' OR a.description = {action}) \
-             AND ({subject_type_value} = '' OR a.subject_type = {subject_type_value}) \
-             AND ({subject_id_value} = '' OR a.subject_id = {subject_id_value}) \
+             WHERE (CAST({actor} AS TEXT) = '' OR a.causer_id = {actor}) \
+             AND (CAST({action} AS TEXT) = '' OR a.description = {action}) \
+             AND (CAST({subject_type_value} AS TEXT) = '' OR a.subject_type = {subject_type_value}) \
+             AND (CAST({subject_id_value} AS TEXT) = '' OR a.subject_id = {subject_id_value}) \
              AND a.created_at >= {from} AND a.created_at <= {to} \
              ORDER BY a.created_at DESC, a.id DESC LIMIT {fetch} OFFSET {offset}"
         )

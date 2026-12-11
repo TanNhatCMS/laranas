@@ -23,8 +23,9 @@
 
 use app::services::permissions;
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, AnyTransaction, DatabaseManager, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager, Migrations, Transaction};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -87,7 +88,7 @@ fn cases(count: u32) -> Vec<Case> {
 }
 
 /// The old hand-written DDL of the five permission tables (DDL only).
-async fn legacy_permission_tables(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+async fn legacy_permission_tables(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("permissions", |table| {
             table.big_increments("id");
@@ -154,7 +155,7 @@ async fn legacy_permission_tables(tx: &mut AnyTransaction<'_>) -> laravel::Resul
         .await
 }
 
-async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>> {
+async fn rows(db: &Connection, sql: &str, columns: usize) -> Vec<Vec<String>> {
     let rows = db
         .query(AssertSqlSafe(sql.to_owned()))
         .use_write_connection()
@@ -178,7 +179,7 @@ fn table_list() -> String {
 }
 
 /// Table ids, indexes, keys and columns of the five tables.
-async fn schema_snapshot(db: &AnyConnection, postgres: bool) -> Vec<Vec<String>> {
+async fn schema_snapshot(db: &Connection, postgres: bool) -> Vec<Vec<String>> {
     let tables = table_list();
     if !postgres {
         return rows(
@@ -224,7 +225,7 @@ async fn schema_snapshot(db: &AnyConnection, postgres: bool) -> Vec<Vec<String>>
 }
 
 /// Rows of the five tables with ids replaced by names.
-async fn data_snapshot(db: &AnyConnection) -> Vec<Vec<String>> {
+async fn data_snapshot(db: &Connection) -> Vec<Vec<String>> {
     let queries = [
         "SELECT 'role', name, guard_name, CAST(created_at AS TEXT), CAST(updated_at AS TEXT) FROM roles",
         "SELECT 'permission', name, guard_name, CAST(created_at AS TEXT), CAST(updated_at AS TEXT) FROM permissions",
@@ -243,7 +244,7 @@ async fn data_snapshot(db: &AnyConnection) -> Vec<Vec<String>> {
 }
 
 /// `(migration, batch)` rows of the `migrations` table.
-async fn recorded(db: &AnyConnection) -> Vec<Vec<String>> {
+async fn recorded(db: &Connection) -> Vec<Vec<String>> {
     rows(db, "SELECT migration, CAST(batch AS TEXT) FROM migrations", 2).await
 }
 
@@ -261,7 +262,7 @@ fn selected(all: &Migrations, keep: impl Fn(&str) -> bool) -> Migrations {
     Migrations::__new(1, false, list)
 }
 
-async fn check(db: &AnyConnection, postgres: bool, case: &Case) -> Result<(), String> {
+async fn check(db: &Connection, postgres: bool, case: &Case) -> Result<(), String> {
     let all = migrations();
     let mut names: Vec<String> = all.by_name().keys().map(|name| name.to_string()).collect();
     names.sort();

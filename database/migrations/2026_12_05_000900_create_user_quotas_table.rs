@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Quota theo user (bang rieng, khong sua `users` — Req 5.3). `user_id` la
 // khoa chinh; `quota_bytes` mac dinh 15 GiB = 16106127360; `used_bytes`
 // cap nhat trong transaction (Req 8.4).
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("user_quotas", |table| {
             table

@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // `spatie-laravel-activitylog` ghi them `event` va `attribute_changes`; bang
 // `activity_log` cua LaraNAS (2026_12_05_000600) khong co hai cot nay. Giu
 // nullable: dong cu khong can backfill. Bo qua cot da ton tai (CSDL da them tay).
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let has_event = tx.schema().has_column("activity_log", "event").await?;
     let has_changes = tx.schema().has_column("activity_log", "attribute_changes").await?;
     if has_event && has_changes {

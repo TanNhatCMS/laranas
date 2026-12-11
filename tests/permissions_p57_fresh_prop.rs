@@ -21,8 +21,8 @@
 
 use app::services::permissions;
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, DatabaseManager};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager};
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -92,7 +92,7 @@ fn cases() -> Vec<Case> {
         .collect()
 }
 
-async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Result<Vec<Vec<String>>, String> {
+async fn rows(db: &Connection, sql: &str, columns: usize) -> Result<Vec<Vec<String>>, String> {
     let rows = db
         .query(AssertSqlSafe(sql.to_owned()))
         .use_write_connection()
@@ -126,7 +126,7 @@ fn category(sql_type: &str) -> &'static str {
     }
 }
 
-async fn check_columns(db: &AnyConnection, postgres: bool) -> Result<(), String> {
+async fn check_columns(db: &Connection, postgres: bool) -> Result<(), String> {
     let mut found = Vec::new();
     if postgres {
         found = rows(
@@ -170,7 +170,7 @@ async fn check_columns(db: &AnyConnection, postgres: bool) -> Result<(), String>
     Ok(())
 }
 
-async fn check_keys(db: &AnyConnection, postgres: bool) -> Result<(), String> {
+async fn check_keys(db: &Connection, postgres: bool) -> Result<(), String> {
     // (table, column, delete rule) of every foreign key.
     let mut fks: Vec<Vec<String>> = Vec::new();
     // (table, columns) of every unique, non-primary index.
@@ -354,7 +354,7 @@ async fn check_behavior(n: usize, c: &Case) -> Result<(), String> {
     Ok(())
 }
 
-async fn check(db: &AnyConnection, postgres: bool, cases: &[Case]) -> Result<(), String> {
+async fn check(db: &Connection, postgres: bool, cases: &[Case]) -> Result<(), String> {
     let ran = Migrator {
         connection: db.clone(),
         migrations: &migrations(),

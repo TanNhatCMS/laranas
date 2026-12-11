@@ -7,7 +7,7 @@
 
 use app::services::permissions;
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::AssertSqlSafe;
 use laravel::db::{self, DatabaseManager, col};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestCaseError, TestRunner};

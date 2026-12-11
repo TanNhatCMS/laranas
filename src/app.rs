@@ -1,7 +1,8 @@
 use laravel::config::filesystems::Filesystems;
 use laravel::foundation::ApplicationBuilder;
-use laravel::http::middleware::{LimitUploads, PreventRequestForgery};
+use laravel::http::middleware::{LimitUploads, PreventRequestForgery, TokenMismatch};
 use laravel::model::Model;
+use laravel::prelude::Redirect;
 use laravel::{Application, inertia, model};
 use spatie_medialibrary::{DefaultPathGenerator, MediaLibrary};
 
@@ -13,6 +14,7 @@ use crate::models::{File, User, thumbnail_collection};
 use crate::routes;
 use crate::services::activity_log::LOG_NAME;
 use crate::services::disk_registry::{FrameworkDisks, boot_disks};
+use crate::services::messages;
 
 /// Thoi gian giu nhat ky hoat dong (ngay) cho ctivitylog:clean.
 const ACTIVITY_CLEAN_AFTER_DAYS: u32 = 3650;
@@ -129,6 +131,21 @@ pub fn configure() -> ApplicationBuilder {
                     return None;
                 }
                 Some(respond::fail(status.as_u16(), error.message()))
+            });
+            // CSRF het han: chi Inertia duoc redirect back (303) kem flash
+            // `status`; con lai de framework tra 403 + `X-CSRF-Error`.
+            errors.render(|_: &TokenMismatch, request, _| {
+                request.header("X-Inertia")?;
+                Some(Redirect::back().status(303).with("status", messages::page_expired()))
+            });
+            // 405 tren `/api/*` luon la JSON, ke ca khi khong gui `Accept`
+            // (route API nam trong nhom web nen framework tra trang HTML).
+            errors.respond(|response, _error, request| {
+                let path = request.path();
+                if response.status().as_u16() == 405 && (path == "/api" || path.starts_with("/api/")) {
+                    return respond::message_only("Method Not Allowed").with_status(405);
+                }
+                response
             });
         })
 }

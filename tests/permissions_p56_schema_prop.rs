@@ -9,8 +9,9 @@
 //! reachable PostgreSQL the PostgreSQL part prints `SKIPPED` and passes.
 
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, DatabaseManager, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager, Migrations};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 use spatie_permission::PermissionConfig;
 
@@ -40,7 +41,7 @@ const KEYS: &[(&str, &str)] = &[
 
 const CASES: usize = 3;
 
-async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>> {
+async fn rows(db: &Connection, sql: &str, columns: usize) -> Vec<Vec<String>> {
     let rows = db
         .query(AssertSqlSafe(sql.to_owned()))
         .use_write_connection()
@@ -57,7 +58,7 @@ async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>>
 }
 
 /// `(table, column, type)` of the five tables.
-async fn columns(db: &AnyConnection, postgres: bool) -> Vec<Vec<String>> {
+async fn columns(db: &Connection, postgres: bool) -> Vec<Vec<String>> {
     let list = TABLES.iter().map(|t| format!("'{t}'")).collect::<Vec<_>>().join(", ");
     let sql = if postgres {
         format!(
@@ -74,7 +75,7 @@ async fn columns(db: &AnyConnection, postgres: bool) -> Vec<Vec<String>> {
     rows(db, &sql, 3).await
 }
 
-async fn check_case(db: &AnyConnection, postgres: bool) -> Result<(), String> {
+async fn check_case(db: &Connection, postgres: bool) -> Result<(), String> {
     let teams = laravel::config()
         .get::<PermissionConfig>()
         .map(|config| config.teams)

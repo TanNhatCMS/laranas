@@ -10,7 +10,7 @@
 
 use app::services::permissions;
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::AssertSqlSafe;
 use laravel::db::{self, DatabaseManager, col};
 use spatie_permission::{Identifier, Permission, Registrar, Role};
 
