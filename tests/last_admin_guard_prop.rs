@@ -23,7 +23,7 @@ use app::models::User;
 use app::services::permissions;
 use app::services::role_policy::{GlobalRole, RolePolicy};
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::AssertSqlSafe;
 use laravel::db::{self, DatabaseManager};
 use laravel::testing::prelude::*;
 use proptest::prelude::*;

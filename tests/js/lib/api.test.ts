@@ -5,6 +5,7 @@ import {
     containsWithoutDiacritics,
     convertBytes,
     removeDiacritics,
+    PAGE_EXPIRED_MESSAGE,
     type ApiEnvelope,
 } from '@/lib/api';
 
@@ -23,6 +24,7 @@ afterEach(() => {
 type MockResponse = {
     ok: boolean;
     status: number;
+    headers?: Headers;
     json: () => Promise<unknown>;
 };
 
@@ -34,6 +36,15 @@ function mockFetchResponse(response: MockResponse) {
 
 function mockFetch(payload: unknown, ok = true, status = 200) {
     return mockFetchResponse({ ok, status, json: async () => payload });
+}
+
+function mockFetch403(headers: Record<string, string>, payload: unknown) {
+    return mockFetchResponse({
+        ok: false,
+        status: 403,
+        headers: new Headers(headers),
+        json: async () => payload,
+    });
 }
 
 function mockFetchJsonThrows(ok: boolean, status: number) {
@@ -298,10 +309,30 @@ describe('apiPost — response / envelope / lỗi', () => {
         mockFetch({ success: false, message: 'Dữ liệu không hợp lệ' }, false, 400);
         expect(await apiPost('/api/v1/folders', {})).toEqual({ success: false, message: 'Dữ liệu không hợp lệ' });
     });
-    test('HTTP 419 không message -> reject Error("HTTP 419")', async () => {
+    test('HTTP 403 + x-csrf-error: token-mismatch -> reject PAGE_EXPIRED_MESSAGE', async () => {
         setCookie('');
-        mockFetch({}, false, 419);
-        await rejectsWithMessage(apiPost('/api/v1/folders', {}), 'HTTP 419');
+        mockFetch403({ 'x-csrf-error': 'token-mismatch' }, { success: false, message: 'Forbidden' });
+        await rejectsWithMessage(apiPost('/api/v1/folders', {}), PAGE_EXPIRED_MESSAGE);
+    });
+    test('HTTP 403 thường (không header) -> giữ đường authorization-denied', async () => {
+        setCookie('');
+        mockFetch403({}, { success: false, message: 'Bạn không có quyền' });
+        expect(await apiPost('/api/v1/folders', {})).toEqual({ success: false, message: 'Bạn không có quyền' });
+    });
+    test('HTTP 403 thường không message -> reject Error("HTTP 403")', async () => {
+        setCookie('');
+        mockFetch403({}, {});
+        await rejectsWithMessage(apiPost('/api/v1/folders', {}), 'HTTP 403');
+    });
+    test('HTTP 403 + x-csrf-error giá trị khác -> giữ đường authorization-denied', async () => {
+        setCookie('');
+        mockFetch403({ 'x-csrf-error': 'other' }, { success: false, message: 'Bạn không có quyền' });
+        expect(await apiPost('/api/v1/folders', {})).toEqual({ success: false, message: 'Bạn không có quyền' });
+    });
+    test('HTTP 403 + x-csrf-error giá trị khác, không message -> reject Error("HTTP 403")', async () => {
+        setCookie('');
+        mockFetch403({ 'x-csrf-error': 'other' }, {});
+        await rejectsWithMessage(apiPost('/api/v1/folders', {}), 'HTTP 403');
     });
     test('HTTP 500 không message -> reject Error("HTTP 500")', async () => {
         setCookie('');

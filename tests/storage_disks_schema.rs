@@ -6,8 +6,9 @@
 
 use std::collections::BTreeMap;
 
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, Migrations};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -31,7 +32,7 @@ fn split(all: &Migrations) -> (Migrations, Migrations) {
     (Migrations::__new(1, false, old), Migrations::__new(2, false, new))
 }
 
-async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>> {
+async fn rows(db: &Connection, sql: &str, columns: usize) -> Vec<Vec<String>> {
     let rows = db
         .query(AssertSqlSafe(sql.to_owned()))
         .use_write_connection()
@@ -48,7 +49,7 @@ async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>>
 }
 
 /// `name -> notnull` of a table.
-async fn columns(db: &AnyConnection, table: &str) -> BTreeMap<String, bool> {
+async fn columns(db: &Connection, table: &str) -> BTreeMap<String, bool> {
     rows(
         db,
         &format!("SELECT name, CAST(\"notnull\" AS TEXT) FROM pragma_table_info('{table}')"),
@@ -61,7 +62,7 @@ async fn columns(db: &AnyConnection, table: &str) -> BTreeMap<String, bool> {
 }
 
 /// `(from, table, on_delete)` of every foreign key of a table.
-async fn foreign_keys(db: &AnyConnection, table: &str) -> Vec<(String, String, String)> {
+async fn foreign_keys(db: &Connection, table: &str) -> Vec<(String, String, String)> {
     let mut out: Vec<_> = rows(
         db,
         &format!("SELECT \"from\", \"table\", UPPER(on_delete) FROM pragma_foreign_key_list('{table}')"),
@@ -79,7 +80,7 @@ fn fk(from: &str, table: &str, on_delete: &str) -> (String, String, String) {
     (from.to_owned(), table.to_owned(), on_delete.to_owned())
 }
 
-async fn assert_columns(db: &AnyConnection, table: &str, expected: &[(&str, bool)]) {
+async fn assert_columns(db: &Connection, table: &str, expected: &[(&str, bool)]) {
     let actual = columns(db, table).await;
     for (name, notnull) in expected {
         let actual_notnull = actual
@@ -89,7 +90,7 @@ async fn assert_columns(db: &AnyConnection, table: &str, expected: &[(&str, bool
     }
 }
 
-async fn insert_fixture(db: &AnyConnection) {
+async fn insert_fixture(db: &Connection) {
     let statements = [
         format!(
             "INSERT INTO users (id, name, username, password, created_at, updated_at) \
@@ -138,7 +139,7 @@ const OLD_DATA: [(&str, &[&str]); 3] = [
     ),
 ];
 
-async fn old_data(db: &AnyConnection) -> Vec<Vec<Vec<String>>> {
+async fn old_data(db: &Connection) -> Vec<Vec<Vec<String>>> {
     let mut out = Vec::new();
     for (table, cols) in OLD_DATA {
         let select: Vec<String> = cols
@@ -151,7 +152,7 @@ async fn old_data(db: &AnyConnection) -> Vec<Vec<Vec<String>>> {
     out
 }
 
-async fn file_disk_ids(db: &AnyConnection) -> Vec<String> {
+async fn file_disk_ids(db: &Connection) -> Vec<String> {
     rows(
         db,
         "SELECT COALESCE(CAST(disk_id AS TEXT), '<NULL>') FROM files ORDER BY id",

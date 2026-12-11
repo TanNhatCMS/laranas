@@ -5,7 +5,7 @@
  * transport keeps it, with the part size the server chose, under the session id for as long as
  * the transfer can still need it (retry resumes with the same bytes) and drops it on completion.
  */
-import { xsrfToken, type ApiEnvelope } from '../api';
+import { isCsrfFailure, PAGE_EXPIRED_MESSAGE, xsrfToken, type ApiEnvelope } from '../api';
 import {
     UploadSessionExpiredError,
     type InitRequest,
@@ -41,6 +41,7 @@ export interface HttpUploadTransportOptions {
 }
 
 async function readEnvelope<T>(res: Response): Promise<ApiEnvelope<T>> {
+    if (isCsrfFailure(res)) throw new Error(PAGE_EXPIRED_MESSAGE);
     const json = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
     if (!res.ok || json.success === false) {
         const message = json.message ?? `HTTP ${res.status}`;

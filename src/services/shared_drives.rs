@@ -57,7 +57,7 @@ impl From<laravel::Error> for DriveError {
 
 pub struct SharedDriveService;
 
-fn row_to_drive(row: &db::AnyRow) -> laravel::Result<SharedDrive> {
+fn row_to_drive(row: &db::Row) -> laravel::Result<SharedDrive> {
     Ok(SharedDrive {
         id: row.try_get("id")?,
         name: row.try_get("name")?,

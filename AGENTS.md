@@ -28,10 +28,11 @@ Coder handoff, including every deliberate deviation from the original).
 
 ## Environment (local dev, VM)
 
-- Rust 1.99.0, `laravel-rust` 0.1.4, Bun 1.4.5 (`~/.bun/bin/bun`; exec shells run `--norc`, so put `~/.bun/bin` on PATH first, and `source ~/workspace/devtools/env.sh` for cargo).
+- Rust 1.99.0, `laravel-rust` 0.3.0, Bun 1.4.5 (`~/.bun/bin/bun`; exec shells run `--norc`, so put `~/.bun/bin` on PATH first, and `source ~/workspace/devtools/env.sh` for cargo).
 - PostgreSQL 16.2 on 127.0.0.1:5432 (installed from Ubuntu .deb via `~/workspace/devtools/pg-resolver.py` — apt is unreliable on this VM; script kept in devtools for reinstalls after a VM replace). User `laranas` / DBs `laranas`, `laranas_test` (test-only password, local only).
 - Redis 7.4.12 via `~/workspace/bin/oci-run --host-net redis:7-alpine` on 127.0.0.1:6379 (entrypoint bypassed: run `redis-server` directly; see `.bangiao/thay-doi.md`). Registered only when `REDIS_URL` is non-blank; session/cache/queue default to `database`.
 - S3 = RustFS 1.0.7 (`~/workspace/devtools/bin/rustfs`, data `~/workspace/devtools/rustfs-data`) on 127.0.0.1:9000/9001, bucket `laranas` (MinIO could not be fetched in this environment). Test creds `minioadmin` / `minioadmin123`, local only.
+- **Reverse proxy:** the server closes connections idle for `SERVER_IDLE_TIMEOUT` seconds (default 75; `0` disables). Keep it above the upstream idle timeout of any reverse proxy or load balancer in front of LaraNAS, so the proxy never reuses a connection that is closing.
 - `.env` is gitignored and holds the local test values; `.env.example` documents every variable with placeholders.
 
 ## Commands

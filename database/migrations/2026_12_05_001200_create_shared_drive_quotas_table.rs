@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Quota theo shared drive (Req 14.3). `user_quotas.user_id` la khoa chinh
 // tro toi `users` nen khong dung duoc cho drive; bang rieng cung dang
 // `user_quotas`, khoa chinh `shared_drive_id`, xoa drive thi xoa hang quota.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("shared_drive_quotas", |table| {
             table

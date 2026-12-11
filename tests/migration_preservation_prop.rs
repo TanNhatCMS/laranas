@@ -23,8 +23,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, DatabaseManager, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager, Migrations};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -410,7 +411,7 @@ fn seeded_statements() -> Vec<String> {
 
 type Snapshot = BTreeMap<&'static str, Vec<String>>;
 
-async fn snapshot(db: &AnyConnection) -> Snapshot {
+async fn snapshot(db: &Connection) -> Snapshot {
     let mut out = Snapshot::new();
     for (table, columns) in TABLES {
         let select: Vec<String> = columns
@@ -455,7 +456,7 @@ fn split(all: &Migrations) -> (Migrations, Migrations) {
     (Migrations::__new(1, false, old), Migrations::__new(2, false, new))
 }
 
-async fn check_case(db: &AnyConnection, all: &Migrations, statements: &[String]) -> Result<(), String> {
+async fn check_case(db: &Connection, all: &Migrations, statements: &[String]) -> Result<(), String> {
     let (old, _) = split(all);
     let before_migrator = Migrator {
         connection: db.clone(),

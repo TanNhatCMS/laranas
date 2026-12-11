@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Danh sach Storage_Disk (Req 1.1). `config` la JSON theo driver; secret S3
 // khong bao gio duoc tra ra API/log.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("storage_disks", |table| {
             table.id();

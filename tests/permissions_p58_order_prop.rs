@@ -16,9 +16,10 @@
 
 use app::services::permissions;
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, DatabaseManager};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager};
 use laravel::time::Timestamp;
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -39,7 +40,7 @@ fn manager() -> DatabaseManager {
     DatabaseManager::new(&Database::default(), env!("CARGO_MANIFEST_DIR"))
 }
 
-async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>> {
+async fn rows(db: &Connection, sql: &str, columns: usize) -> Vec<Vec<String>> {
     let rows = db
         .query(AssertSqlSafe(sql.to_owned()))
         .use_write_connection()
@@ -56,7 +57,7 @@ async fn rows(db: &AnyConnection, sql: &str, columns: usize) -> Vec<Vec<String>>
 }
 
 /// `(type, not null, default)` of `model_has_roles.created_at`.
-async fn created_at_column(db: &AnyConnection, postgres: bool) -> Result<(String, bool, String), String> {
+async fn created_at_column(db: &Connection, postgres: bool) -> Result<(String, bool, String), String> {
     let sql = if postgres {
         "SELECT CAST(data_type AS TEXT), CAST(is_nullable AS TEXT), COALESCE(CAST(column_default AS TEXT), '<NULL>') \
          FROM information_schema.columns WHERE table_schema = 'public' \
@@ -100,7 +101,7 @@ fn case_strategy() -> impl Strategy<Value = (u64, Vec<u64>)> {
     (1u64..1_000_000, prop::collection::vec(0u64..40, 1..4))
 }
 
-async fn check(db: &AnyConnection, postgres: bool) -> Result<(), String> {
+async fn check(db: &Connection, postgres: bool) -> Result<(), String> {
     let all = migrations();
     Migrator {
         connection: db.clone(),

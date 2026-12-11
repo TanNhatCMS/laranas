@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app::services::permissions;
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::AssertSqlSafe;
 use laravel::db::{self, DatabaseManager, col};
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;

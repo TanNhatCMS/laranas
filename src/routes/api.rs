@@ -42,8 +42,9 @@ use crate::routes::areas;
 /// `PreventRequestForgery` (xem `src/app.rs`). `.without_middleware`
 /// cua framework loai theo `TypeId` nen mien tru theo
 /// `PreventRequestForgery` la mien tru chet: wrapper van chay va tra
-/// 419 cho login tran (vong test JWT, `.bangiao/ket-qua-test-jwt.md`
-/// §1). Khong mien theo URI trong wrapper (phuong an (a)): danh sach
+/// 403 Token_Mismatch_Response (403 kem header
+/// `X-CSRF-Error: token-mismatch`) cho login tran (vong test JWT,
+/// `.bangiao/ket-qua-test-jwt.md` §1). Khong mien theo URI trong wrapper (phuong an (a)): danh sach
 /// URI dang chuoi se la ban sao thu hai cua danh sach route, de lech
 /// khi doi ten/duong dan, trong khi mien tru theo type gan ngay tren
 /// dinh nghia route.

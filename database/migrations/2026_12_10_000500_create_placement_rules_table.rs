@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Quy tac dat file moi vao disk theo folder hoac Shared_Drive (Req 4.11).
 // Dung mot trong hai `folder_id` / `shared_drive_id` duoc kiem o service.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("placement_rules", |table| {
             table.id();

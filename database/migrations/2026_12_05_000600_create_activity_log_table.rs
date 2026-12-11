@@ -1,4 +1,4 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Nhat ky hoat dong (Requirement 12), append-only. Ten bang `activity_log` khop
 // laravel-activitylog-rust (docs/spatie-rust/laravel-activitylog-rust.md):
@@ -7,7 +7,7 @@ use laravel::db::AnyTransaction;
 // - Danh sach cot day du cua crate chua duoc xac nhan (xem compatibility report);
 //   giu cac cot Spatie (log_name, description, subject_*, causer_*, properties).
 // Khong co FK: log phai song sau khi file/user bi xoa.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("activity_log", |table| {
             table.id();

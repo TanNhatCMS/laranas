@@ -1,0 +1,636 @@
+{
+    "pbtResults": {
+        "3.3 Write property test for shared drive row mapping": {
+            "status": "passed",
+            "lastRunTimestamp": 1796891597002
+        },
+        "3.4 Write property test for file version row mapping": {
+            "status": "passed",
+            "lastRunTimestamp": 1796891640579
+        },
+        "6.6 Write property test for missing CSRF token rejection": {
+            "status": "passed",
+            "lastRunTimestamp": 1796899126225
+        },
+        "6.7 Write property test for the CSRF exempt set": {
+            "status": "passed",
+            "lastRunTimestamp": 1796899155033
+        },
+        "6.9 Write property test for Inertia token mismatch redirect": {
+            "status": "passed",
+            "lastRunTimestamp": 1796899176082
+        },
+        "6.8 Write property test that no route returns 419": {
+            "status": "passed",
+            "lastRunTimestamp": 1796899259918
+        },
+        "7.2 Write property test for unknown API paths": {
+            "status": "failed",
+            "failingExample": "GET /api/v1/zzj-_4-_4-_ -> 302 (empty body), expected 404 {\"message\":\"Not Found\"}. Same for GET /api/zz_x410/_/2-9 -> 302. Cause: src/app.rs never calls routing.api(...) (all API routes are registered in the web group under /api/v1), so laravel-rust 0.3.0 registers no /api fallback (docs/upgrade.md: \"When your application registers API routes, Laravel registers a fallback under the API prefix\"). The web fallback `route.fallback(async || Redirect::to(\"/\"))` catches /api/... and redirects.",
+            "lastRunTimestamp": 1796899936337
+        },
+        "6.10 Write property test for non-Inertia token mismatch": {
+            "status": "passed",
+            "lastRunTimestamp": 1796912462421
+        },
+        "9.3 Write property test for header-only CSRF classification": {
+            "status": "passed",
+            "lastRunTimestamp": 1796915110188
+        }
+    },
+    "executionHistory": {
+        "1.1 Bump `Cargo.toml` and `Cargo.lock` to laravel-rust 0.3.x": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882921387
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882933494
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883035944
+            }
+        ],
+        "1.2 Update `AGENTS.md` and `.env.example`": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882921776
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883038905
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883613074
+            }
+        ],
+        "2.1 Replace `AnyTransaction` with `Transaction` in `database/migrations/*.rs`": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882922057
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883039431
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883612714
+            }
+        ],
+        "3.1 Replace Legacy_DB_API in `src/`": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882922456
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883616108
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883908484
+            }
+        ],
+        "3.2 Add explicit PostgreSQL casts to untyped string parameters": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882922720
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883911698
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796884324622
+            }
+        ],
+        "4.1 Replace Legacy_DB_API in `tests/`": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882922976
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883912149
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796884325128
+            }
+        ],
+        "4.2 Fix route-list and Decimal expectations": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882923208
+            },
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796884328749
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891167505
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891168590
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891179456
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796894153626
+            }
+        ],
+        "5. Checkpoint - Ensure all tests pass": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882923441
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796894157010
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898468475
+            }
+        ],
+        "6.1 Add the page-expired message": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882923715
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898474851
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898544097
+            }
+        ],
+        "6.2 Render `TokenMismatch` for Inertia requests in `src/app.rs`": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882924111
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898550233
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898802156
+            }
+        ],
+        "6.3 Update 419 comments": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882924421
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898475731
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898545385
+            }
+        ],
+        "6.4 Update CSRF assertions in `tests/api_accept.rs` and `tests/jwt.rs`": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882924705
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898552250
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899012624
+            }
+        ],
+        "6.5 Add a feature test for Inertia and non-Inertia token mismatch": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882925223
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899017679
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899281789
+            }
+        ],
+        "7.1 Review and update fallbacks in `src/routes/web.rs` and `src/routes/api.rs`": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882925870
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898553686
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796898802951
+            }
+        ],
+        "8. Checkpoint - Ensure all tests pass": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882926205
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796913220879
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796914766289
+            }
+        ],
+        "9.1 Detect CSRF failures by header in the frontend client": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882926645
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796914766825
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915035856
+            }
+        ],
+        "9.2 Replace the 419 test in `tests/js/lib/api.test.ts`": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882926949
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915036778
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915122812
+            }
+        ],
+        "10.1 Scan for leftovers and fix them": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882927275
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915124411
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915149578
+            }
+        ],
+        "10.2 Run the Quality_Gate and verify migrations": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882927694
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915150031
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796921380455
+            }
+        ],
+        "11. Final checkpoint - Ensure all tests pass": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796882927990
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796921384472
+            }
+        ],
+        "2. Migrate migration files to the unified database types": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883612879
+            }
+        ],
+        "1. Bump dependencies and update documentation": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796883613235
+            }
+        ],
+        "3. Migrate application services": [
+            {
+                "executionId": "5b765a94-39ee-4846-8ae8-8ea0289d91e9",
+                "chatSessionId": "sess_1f976ac4-94db-4343-a646-76f876ca14f4",
+                "timestamp": 1796884324835
+            }
+        ],
+        "3.3 Write property test for shared drive row mapping": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891167905
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891178190
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796894114534
+            }
+        ],
+        "3.4 Write property test for file version row mapping": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891168245
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891178850
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796894153027
+            }
+        ],
+        "6.6 Write property test for missing CSRF token rejection": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891169150
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899018495
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899284982
+            }
+        ],
+        "6.7 Write property test for the CSRF exempt set": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891169567
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899019060
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899288901
+            }
+        ],
+        "6.8 Write property test that no route returns 419": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891169866
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899020860
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899294267
+            }
+        ],
+        "6.9 Write property test for Inertia token mismatch redirect": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891170265
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899021547
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899303504
+            }
+        ],
+        "6.10 Write property test for non-Inertia token mismatch": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891170805
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899308818
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796912794174
+            }
+        ],
+        "6.11 Write property test for unrelated 403 responses": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891171125
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899309641
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796900176425
+            }
+        ],
+        "7.2 Write property test for unknown API paths": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891171442
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899314672
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796912793882
+            }
+        ],
+        "7.3 Write property test for unsupported methods": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891171884
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796899315688
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796913216133
+            }
+        ],
+        "9.3 Write property test for header-only CSRF classification": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796891172221
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915038224
+            },
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915123671
+            }
+        ],
+        "4. Migrate Rust tests": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796894153991
+            }
+        ],
+        "6. Apply the CSRF 403 default": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796912794427
+            }
+        ],
+        "7. Adapt routing fallbacks": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796913216599
+            }
+        ],
+        "9. Update the frontend CSRF handling": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796915123966
+            }
+        ],
+        "10. Repository scan and quality gate": [
+            {
+                "executionId": "11ab36c1-fbfd-47ab-9a3f-740763703032",
+                "chatSessionId": "sess_49ec66e3-c7bd-49f6-98bf-d19ba1998550",
+                "timestamp": 1796921380820
+            }
+        ]
+    }
+}
