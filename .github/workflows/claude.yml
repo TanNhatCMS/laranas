@@ -31,7 +31,7 @@ jobs:
               with:
                   fetch-depth: 1
 
-            - uses: anthropics/claude-code-action@v1
+            - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
               with:
                   # Repository secret created by `/install-github-app` in Claude Code (Claude subscription).
                   # To bill an API key instead, replace this line with:
@@ -40,3 +40,5 @@ jobs:
                   # Lets Claude read CI results on PRs when asked about a failing check.
                   additional_permissions: |
                       actions: read
+                  claude_args: |
+                    --model "claude-sonnet-5-5"
