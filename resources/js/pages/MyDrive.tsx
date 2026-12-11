@@ -47,17 +47,21 @@ function pageItems(value: unknown): Folder[] {
 
 interface DriveParams {
     folder: number | null;
+    /** File to open in the preview once its folder is loaded. */
+    preview: number | null;
     trash: boolean;
     action: NewAction | null;
 }
 
-/** `?folder=<id>` opens that folder, `?view=trash` the trash, `?new=folder|upload|link` the create form. */
+/** `?folder=<id>` opens that folder, `?preview=<file id>` previews a file in it, `?view=trash` the trash, `?new=folder|upload|link` the create form. */
 export function readDriveParams(search: string): DriveParams {
     const params = new URLSearchParams(search);
     const folder = Number(params.get('folder'));
+    const preview = Number(params.get('preview'));
     const action = params.get('new');
     return {
         folder: Number.isInteger(folder) && folder > 0 ? folder : null,
+        preview: Number.isInteger(preview) && preview > 0 ? preview : null,
         trash: params.get('view') === 'trash',
         action: action === 'folder' || action === 'upload' || action === 'link' ? action : null,
     };
@@ -147,6 +151,8 @@ export default function MyDrive({ onShare }: MyDriveProps = {}) {
             const folders = pageItems(res.data?.folders);
             if (folders.length > 0 && !current) {
                 await chooseFolder(params.folder ?? folders[0].id);
+                // chooseFolder clears the preview, so open the requested file after it.
+                if (params.preview) setPreviewId(params.preview);
             }
         } catch (err) {
             showError(err);

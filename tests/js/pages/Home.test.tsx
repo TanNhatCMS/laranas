@@ -96,12 +96,18 @@ describe('shortDate', () => {
 
 describe('readDriveParams', () => {
     it('reads folder, trash view and new action', () => {
-        expect(readDriveParams('?folder=12&view=trash&new=upload')).toEqual({
+        expect(readDriveParams('?folder=12&view=trash&new=upload&preview=7')).toEqual({
             folder: 12,
+            preview: 7,
             trash: true,
             action: 'upload',
         });
-        expect(readDriveParams('?folder=abc&new=delete')).toEqual({ folder: null, trash: false, action: null });
+        expect(readDriveParams('?folder=abc&new=delete')).toEqual({
+            folder: null,
+            preview: null,
+            trash: false,
+            action: null,
+        });
     });
 });
 
@@ -147,6 +153,40 @@ describe('Home page', () => {
         expect(within(cards).getByText('Hóa đơn.pdf')).toBeTruthy();
         expect(within(cards).getByText(/^Bạn đã sửa đổi • /)).toBeTruthy();
         expect(cards.querySelector('[data-file-icon="pdf"]')).not.toBeNull();
+    });
+
+    it('right-click opens the item menu, and Đổi tên renames through the update endpoint', async () => {
+        respond({ '/api/v1/recent': { items: { data: [file(5, 'Hóa đơn.pdf')] } } });
+        render(<Home />);
+        await waitFor(() => expect(screen.getByText('Hóa đơn.pdf')).toBeTruthy());
+        fireEvent.contextMenu(screen.getByText('Hóa đơn.pdf'));
+        expect(screen.getByRole('toolbar', { name: 'Thao tác với mục đã chọn' })).toBeTruthy();
+        await waitFor(() => expect(screen.getByText('Đổi tên')).toBeTruthy());
+        fireEvent.click(screen.getByText('Đổi tên'));
+        const input = await screen.findByLabelText('Tên mới');
+        fireEvent.change(input, { target: { value: 'Hóa đơn 2.pdf' } });
+        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+        await waitFor(() =>
+            expect(apiPost).toHaveBeenCalledWith('/api/v1/file/update', { id: 5, name: 'Hóa đơn 2.pdf' }),
+        );
+        await waitFor(() =>
+            expect(within(screen.getByRole('region', { name: 'Tệp đề xuất' })).getByText('Hóa đơn 2.pdf')).toBeTruthy(),
+        );
+        expect(
+            within(screen.getByRole('navigation', { name: 'Vị trí mục đã chọn' })).getByText('Hóa đơn 2.pdf'),
+        ).toBeTruthy();
+    });
+
+    it('"Không phải đề xuất hữu ích" hides the file and remembers it', async () => {
+        window.localStorage.removeItem('laranas.hiddenSuggestions');
+        respond({ '/api/v1/recent': { items: { data: [file(5, 'Hóa đơn.pdf'), file(6, 'Khác.pdf')] } } });
+        render(<Home />);
+        await waitFor(() => expect(screen.getByText('Hóa đơn.pdf')).toBeTruthy());
+        fireEvent.contextMenu(screen.getByText('Hóa đơn.pdf'));
+        fireEvent.click(await screen.findByText('Không phải đề xuất hữu ích'));
+        await waitFor(() => expect(screen.queryByText('Hóa đơn.pdf')).toBeNull());
+        expect(screen.getByText('Khác.pdf')).toBeTruthy();
+        expect(JSON.parse(window.localStorage.getItem('laranas.hiddenSuggestions') ?? '[]')).toEqual(['file:5']);
     });
 
     it('searches everything when the page opens with ?q=', async () => {

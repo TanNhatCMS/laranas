@@ -405,6 +405,8 @@ interface InfoPanelProps {
     thumbnailUrl?: string | null;
     onClose: () => void;
     onManageAccess?: () => void;
+    /** Switches to a tab when it changes (e.g. "Thông tin về tệp → Hoạt động"); `nonce` repeats a request. */
+    requestedTab?: { tab: 'details' | 'activity'; nonce: number } | null;
 }
 
 /** Drive-style details panel: header, Chi tiết and Hoạt động tabs for the selected item or the open folder. */
@@ -415,8 +417,12 @@ export default function InfoPanel({
     thumbnailUrl,
     onClose,
     onManageAccess,
+    requestedTab,
 }: InfoPanelProps) {
-    const [tab, setTab] = useState<'details' | 'activity'>('details');
+    const [tab, setTab] = useState<'details' | 'activity'>(requestedTab?.tab ?? 'details');
+    useEffect(() => {
+        if (requestedTab) setTab(requestedTab.tab);
+    }, [requestedTab]);
     const subject = item
         ? { kind: item.kind, id: item.id, name: item.name ?? '', type: item.type }
         : context?.id
