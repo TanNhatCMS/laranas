@@ -39,6 +39,8 @@ const SEED_DISK: &str = "2026_12_10_000200_seed_default_storage_disk";
 const FILES_DISK_ID: &str = "2026_12_10_000300_add_disk_id_to_files_table";
 const ACTIVITY_LOG: &str = "2026_12_05_000600_create_activity_log_table";
 const ACTIVITY_LOG_EVENT: &str = "2026_12_10_000600_add_event_and_attribute_changes_to_activity_log";
+const PLACEMENT_RULES: &str = "2026_12_10_000500_create_placement_rules_table";
+const PLACEMENT_RULES_CONSTRAINTS: &str = "2026_12_11_000300_add_constraints_to_placement_rules_table";
 
 const PERMISSION_TABLES: &[&str] = &[
     "roles",
@@ -119,6 +121,9 @@ async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], c
     }
     if recorded[index(ACTIVITY_LOG)].0 {
         recorded[index(ACTIVITY_LOG_EVENT)].0 = true;
+    }
+    if recorded[index(PLACEMENT_RULES)].0 {
+        recorded[index(PLACEMENT_RULES_CONSTRAINTS)].0 = true;
     }
 
     // Creates the `migrations` table and nothing else.
@@ -244,6 +249,8 @@ async fn run_cases() {
         FILES_DISK_ID,
         ACTIVITY_LOG,
         ACTIVITY_LOG_EVENT,
+        PLACEMENT_RULES,
+        PLACEMENT_RULES_CONSTRAINTS,
     ] {
         assert!(names.contains(&required), "`{required}` must be registered");
     }

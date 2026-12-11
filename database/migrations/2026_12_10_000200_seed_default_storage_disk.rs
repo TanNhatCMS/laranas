@@ -11,7 +11,9 @@ mod default_disk_seed;
 // migration phai chay trong app da boot. Khong dung `files`/`folders`: file
 // cu giu `disk_id = NULL` = Default_Disk (Req 7.6). Thong tin dang nhap S3
 // khong luu vao DB; disk mac dinh tiep tuc doc chung tu env.
-pub async fn migrate(_tx: &mut Transaction<'_>) -> laravel::Result<()> {
-    default_disk_seed::ensure_default_disk().await?;
-    Ok(())
+// `scope`: cac truy van `db::` cua seed chay trong giao dich cua migration,
+// rollback migration thi bo luon dong disk vua tao.
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
+    tx.scope(async |_tx| default_disk_seed::ensure_default_disk().await.map(|_| ()))
+        .await
 }

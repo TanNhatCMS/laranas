@@ -16,7 +16,8 @@ use crate::services::activity_log::LOG_NAME;
 use crate::services::disk_registry::{FrameworkDisks, boot_disks};
 use crate::services::messages;
 
-/// Thoi gian giu nhat ky hoat dong (ngay) cho `activitylog:clean`.
+/// Thoi gian giu nhat ky hoat dong (ngay) cho `activitylog:clean`, khi
+/// `ACTIVITYLOG_CLEAN_AFTER_DAYS` khong dat.
 const ACTIVITY_CLEAN_AFTER_DAYS: u32 = 3650;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -51,10 +52,13 @@ pub fn configure() -> ApplicationBuilder {
             }
             config.set(media);
 
-            // Log drive, giu 3650 ngay (`activitylog:clean`); bang mac dinh `activity_log`.
+            // Log drive, mac dinh giu 3650 ngay (`activitylog:clean`); bang mac dinh `activity_log`.
             let mut activity = config.section::<spatie_activitylog::Config>().clone();
             activity.default_log_name = Some(LOG_NAME.into());
-            activity.clean_after_days = ACTIVITY_CLEAN_AFTER_DAYS;
+            activity.clean_after_days = env
+                .get::<u32>("ACTIVITYLOG_CLEAN_AFTER_DAYS")
+                .filter(|days| *days > 0)
+                .unwrap_or(ACTIVITY_CLEAN_AFTER_DAYS);
             config.set(activity);
 
             // Chay sau default cua provider (thu tu: provider, roi configure).
