@@ -123,7 +123,7 @@ fn replacing_an_image_keeps_a_single_thumbnail() {
 }
 
 #[test]
-fn a_file_with_only_a_legacy_thumbnail_still_gets_it() {
+fn a_stale_legacy_thumbnail_is_ignored_and_a_new_one_is_generated() {
     run("media-legacy", async |app| {
         let admin = make_admin("admin").await;
         let root = make_root("Home").await;
@@ -133,6 +133,7 @@ fn a_file_with_only_a_legacy_thumbnail_still_gets_it() {
             .delete_owner(&File::media_owner_for(id).unwrap(), false)
             .await
             .unwrap();
+        // Keyed only by id: after a database reset it may belong to another file.
         let legacy = png_bytes(7);
         storage::put(&thumbnail_path(id), Bytes::from(legacy.clone()))
             .await
@@ -144,17 +145,14 @@ fn a_file_with_only_a_legacy_thumbnail_still_gets_it() {
             .json(json!({ "id": id }))
             .await;
         res.assert_ok();
-        res.assert_header("content-type", "image/png");
+        res.assert_header("content-type", "image/svg+xml");
 
+        // The sync queue ran the job queued by that request.
+        assert_eq!(thumbnails(id).await.len(), 1, "missing thumbnail is regenerated");
         let file = File::find_alive(id).await.unwrap().expect("file");
         let image = ThumbnailService::load_or_placeholder(&file).await;
         assert!(!image.placeholder);
-        assert_eq!(image.bytes, legacy);
-        assert!(thumbnails(id).await.is_empty(), "reading does not migrate");
-        assert!(
-            storage::exists(&thumbnail_path(id)).await.unwrap(),
-            "legacy object is kept"
-        );
+        assert_ne!(image.bytes, legacy);
     });
 }
 

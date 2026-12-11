@@ -4,9 +4,12 @@
 //!
 //! - Thumbnail toi da `THUMBNAIL_MAX_DIM` x `THUMBNAIL_MAX_DIM`, giu ti le,
 //!   khong phong to anh nho.
-//! - Thumbnail cu (truoc medialibrary) nam o `thumbnails/{file_id}.png`: van
-//!   duoc doc khi file chua co dong `media`, va chi bi xoa khi file bi xoa
-//!   vinh vien.
+//! - Chi doc thumbnail trong collection `thumbnail`. Object kieu cu
+//!   `thumbnails/{file_id}.png` khong duoc doc nua: no chi gan voi id, nen
+//!   sau khi DB tao lai (id dung lai) no co the la thumbnail cua file khac.
+//!   File chua co thumbnail thi hien placeholder va xep `ThumbnailJob`
+//!   (`laranas:thumbnails:regenerate` tao lai hang loat). Object cu van bi xoa
+//!   khi file bi xoa vinh vien.
 //! - Loi sinh thumbnail khong lam hong upload: job chi ghi log va de queue
 //!   luu vao `failed_jobs`.
 use std::io::Cursor;
@@ -15,8 +18,10 @@ use image::ImageFormat;
 use image::imageops::FilterType;
 use laravel::config::filesystems::Filesystems;
 use laravel::container::Inject;
+use laravel::time::ToSpan;
 use spatie_medialibrary::MediaLibrary;
 
+use crate::jobs::ThumbnailJob;
 use crate::models::{File, THUMBNAIL_COLLECTION};
 use crate::modules::image_optimizer::{OptimizerSettings, optimize_png};
 use crate::modules::temp_dir::TempDirConfig;
@@ -101,6 +106,18 @@ fn placeholder_image(file_type: &str) -> ThumbnailImage {
     }
 }
 
+/// Moi file chi xep toi da mot job tao thumbnail moi gio: anh hong (job that
+/// bai) khong lam day queue moi lan co nguoi xem.
+async fn queue_missing(file_id: u64) {
+    match laravel::cache::add(&format!("thumbnail:queued:{file_id}"), true, 1.hours()).await {
+        // Boxed: with the sync queue the whole job runs inside this future, which
+        // otherwise overflows the request's stack (2 MB test threads on Windows).
+        Ok(true) => Box::pin(ThumbnailJob::queue_for(file_id)).await,
+        Ok(false) => {}
+        Err(err) => tracing::warn!(file_id, error = %err, "cannot claim thumbnail job slot"),
+    }
+}
+
 async fn library() -> laravel::Result<Inject<MediaLibrary>> {
     laravel::resolve::<MediaLibrary>().await
 }
@@ -121,7 +138,7 @@ impl ThumbnailService {
                         placeholder: false,
                     };
                 }
-                Ok(None) => {}
+                Ok(None) => queue_missing(file.id).await,
                 Err(err) => {
                     tracing::warn!(file_id = file.id, error = %err, "cannot read thumbnail, using placeholder");
                 }
@@ -130,18 +147,13 @@ impl ThumbnailService {
         placeholder_image(&file.file_type)
     }
 
-    /// PNG trong collection `thumbnail`; file chua co dong `media` thi doc
-    /// thumbnail kieu cu `thumbnails/{id}.png`. `None` khi khong co ca hai.
+    /// PNG trong collection `thumbnail`; `None` khi file chua co.
     async fn read(file_id: u64) -> laravel::Result<Option<Vec<u8>>> {
         let library = library().await?;
         let owner = File::media_owner_for(file_id)?;
-        if let Some(media) = library.get_first_media(&owner, THUMBNAIL_COLLECTION).await? {
-            return Ok(Some(library.download(&media, "").await?.bytes));
-        }
-        match storage_service::read_object(&thumbnail_path(file_id)).await {
-            Ok(bytes) => Ok(Some(bytes.to_vec())),
-            Err(err) if err.type_name().ends_with("NotFound") => Ok(None),
-            Err(err) => Err(err),
+        match library.get_first_media(&owner, THUMBNAIL_COLLECTION).await? {
+            Some(media) => Ok(Some(library.download(&media, "").await?.bytes)),
+            None => Ok(None),
         }
     }
 
