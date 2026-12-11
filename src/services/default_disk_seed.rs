@@ -7,18 +7,9 @@ use laravel::db::{self, values};
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
-/// Tao dung mot Default_Disk tu `FILESYSTEM_DISK` / `AWS_*` neu bang
-/// `storage_disks` con trong (Req 1.2, 7.1). Khong luu secret S3 vao DB: disk
-/// doc khoa tu env (`credentials_from_env`). Tra ve `true` khi da tao.
-/// Dung chung cho migration seed `2026_12_10_000200` va luc khoi dong.
-pub async fn ensure_default_disk() -> laravel::Result<bool> {
-    let existing = db::query!("SELECT COUNT(*) FROM storage_disks")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
-    if existing > 0 {
-        return Ok(false);
-    }
+/// Ten, driver va config cua Default_Disk theo `FILESYSTEM_DISK` / `AWS_*`
+/// hien tai. Khong co secret S3: disk doc khoa tu env (`credentials_from_env`).
+pub fn configured_default() -> (String, &'static str, Value) {
     let config = laravel::config();
     let filesystems = config.section::<Filesystems>();
     let name = filesystems.default.clone();
@@ -37,7 +28,21 @@ pub async fn ensure_default_disk() -> laravel::Result<bool> {
         Some(DiskConfig::Local(disk)) => ("local", json!({ "mount_path": disk.root.to_string_lossy() })),
         _ => ("local", Value::Object(Default::default())),
     };
+    (name, driver, disk_config)
+}
 
+/// Tao dung mot Default_Disk tu `FILESYSTEM_DISK` / `AWS_*` neu bang
+/// `storage_disks` con trong (Req 1.2, 7.1). Tra ve `true` khi da tao.
+/// Dung chung cho migration seed `2026_12_10_000200` va luc khoi dong.
+pub async fn ensure_default_disk() -> laravel::Result<bool> {
+    let existing = db::query!("SELECT COUNT(*) FROM storage_disks")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
+    if existing > 0 {
+        return Ok(false);
+    }
+    let (name, driver, disk_config) = configured_default();
     let now: Timestamp = laravel::now().into();
     db::table("storage_disks")
         .insert(values! {

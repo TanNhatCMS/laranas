@@ -17,6 +17,7 @@ use laravel::time::Timestamp;
 
 use crate::models::StorageDisk;
 use crate::services::activity_log::{ACTION_UPDATED, ActivityLogService, SUBJECT_TYPE_STORAGE_DISK};
+use crate::services::default_disk_seed::configured_default;
 pub use crate::services::default_disk_seed::ensure_default_disk;
 use crate::services::disk_usage::{self, DiskUsage};
 use crate::services::messages;
@@ -597,11 +598,46 @@ impl FrameworkDisks {
     }
 }
 
+/// Dong Default_Disk lech voi `FILESYSTEM_DISK` hien tai (vd seed luc con
+/// `local`, sau doi `.env` sang `s3`) thi cap nhat driver/config cho khop. File
+/// cua Default_Disk luon doc/ghi qua disk mac dinh cua framework, nen dong DB
+/// chi mo ta lai dung disk dang dung. Ten chi doi khi van la ten seed cu (bang
+/// ten driver); ten admin tu dat duoc giu. Tra ve id khi co cap nhat.
+pub async fn sync_default_disk() -> laravel::Result<Option<u64>> {
+    let Some(disk) = StorageDisk::query()
+        .filter(StorageDisk::is_default.eq(true))
+        .order_by(StorageDisk::id)
+        .first()
+        .await?
+    else {
+        return Ok(None);
+    };
+    let (name, driver, config) = configured_default();
+    if disk.driver == driver && disk.config == config {
+        return Ok(None);
+    }
+    let name = if disk.name == disk.driver {
+        name
+    } else {
+        disk.name.clone()
+    };
+    let now: Timestamp = laravel::now().into();
+    db::table("storage_disks")
+        .filter(col("id").eq(disk.id))
+        .update(values! { name: name, driver: driver, config: config, updated_at: now })
+        .await?;
+    disk_usage::invalidate(disk.id);
+    Ok(Some(disk.id))
+}
+
 /// Khoi dong: tao Default_Disk neu DB chua co disk nao, roi nap cac disk dang
 /// bat. DB chua migrate hoac loi khac chi ghi canh bao, khong lam hong boot.
 pub async fn boot_disks(container: Container) {
     let result = async {
         ensure_default_disk().await?;
+        if let Some(id) = sync_default_disk().await? {
+            tracing::info!(disk_id = id, "default storage disk updated to match FILESYSTEM_DISK");
+        }
         container.resolve::<FrameworkDisks>().await?.reload().await
     }
     .await;

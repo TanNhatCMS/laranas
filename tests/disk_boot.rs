@@ -2,7 +2,7 @@
 use app::models::StorageDisk;
 use app::services::disk_registry::{
     CreateDiskInput, DiskConfig, DiskRegistry, FrameworkDisks, LocalDiskConfig, UpdateDiskInput, ensure_default_disk,
-    framework_disk_name,
+    framework_disk_name, sync_default_disk,
 };
 use laravel::container;
 use laravel::db;
@@ -143,5 +143,46 @@ fn unmigrated_database_boots_without_panic() {
         .create();
     run(app, async || {
         assert!(registered().await.is_empty());
+    });
+}
+
+#[test]
+fn default_disk_row_follows_filesystem_disk() {
+    migrated(async || {
+        ensure_default_disk().await.unwrap();
+        assert_eq!(sync_default_disk().await.unwrap(), None, "seeded row already matches");
+        let seeded = StorageDisk::query()
+            .filter(StorageDisk::is_default.eq(true))
+            .first()
+            .await
+            .unwrap()
+            .expect("default disk");
+
+        // Seeded while `.env` still pointed somewhere else.
+        db::table("storage_disks")
+            .filter(db::col("id").eq(seeded.id))
+            .update(db::values! {
+                name: "s3",
+                driver: "s3",
+                config: serde_json::json!({ "bucket": "old", "credentials_from_env": true }),
+            })
+            .await
+            .unwrap();
+        assert_eq!(sync_default_disk().await.unwrap(), Some(seeded.id));
+        let synced = StorageDisk::find(seeded.id).await.unwrap().expect("default disk");
+        assert_eq!(synced.driver, seeded.driver);
+        assert_eq!(synced.config, seeded.config);
+        assert_eq!(synced.name, seeded.name, "seed name follows the driver");
+
+        // A name the admin chose is kept.
+        db::table("storage_disks")
+            .filter(db::col("id").eq(seeded.id))
+            .update(db::values! { name: "Kho chính", driver: "s3" })
+            .await
+            .unwrap();
+        sync_default_disk().await.unwrap();
+        let renamed = StorageDisk::find(seeded.id).await.unwrap().expect("default disk");
+        assert_eq!(renamed.name, "Kho chính");
+        assert_eq!(renamed.driver, seeded.driver);
     });
 }
