@@ -1,5 +1,6 @@
 pub mod accents;
 pub mod activity_log;
+pub mod chunk_store;
 pub mod comments;
 pub mod dashboard;
 pub mod default_disk_seed;
