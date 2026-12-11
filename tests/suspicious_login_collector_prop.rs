@@ -117,6 +117,15 @@ fn expected_properties(attempt: &Attempt, id: &str) -> Value {
     json!({ "attempt_id": id, "detected": detected, "blocked": attempt.blocked })
 }
 
+/// Whether any object in `value` has `key`; a generated check *named* "ip" is a value, not a key.
+fn has_key(value: &Value, key: &str) -> bool {
+    match value {
+        Value::Object(map) => map.contains_key(key) || map.values().any(|v| has_key(v, key)),
+        Value::Array(items) => items.iter().any(|v| has_key(v, key)),
+        _ => false,
+    }
+}
+
 // Feature: spatie-rust-libs-integration, Property 24: One combined activity entry per login event
 // **Validates: Requirements 3.13, 3.14**
 #[laravel::test]
@@ -178,7 +187,10 @@ async fn one_combined_entry_per_attempt_with_events(_app: Application) -> larave
             let rendered = entry.properties.as_ref().expect("properties").to_string();
             assert!(!rendered.contains("203.0.113.5"), "case {index}: IP leaked");
             assert!(!rendered.contains("fingerprint"), "case {index}: fingerprint leaked");
-            assert!(!rendered.contains("\"ip\""), "case {index}: ip key");
+            assert!(
+                !has_key(entry.properties.as_ref().expect("properties"), "ip"),
+                "case {index}: ip key"
+            );
         }
     }
     Ok(())
