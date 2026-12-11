@@ -52,6 +52,15 @@ jobs:
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
 
+            # The CSP tests render Inertia pages and check that the Vite tags carry the
+            # header nonce; Vite tags only render when public/build/manifest.json exists.
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.5
+
+            - name: Build frontend assets
+              run: bun install --frozen-lockfile && bun run build
+
             - name: Test
               # Tests read .env.testing/.env, with process env taking
               # precedence; CI has no .env file, and JWT_SECRET is
