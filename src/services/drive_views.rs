@@ -83,7 +83,15 @@ fn sort_recent(items: &mut [Item]) {
     items.sort_by(|a, b| b.updated_at().cmp(&a.updated_at()).then_with(|| b.id().cmp(&a.id())));
 }
 
-/// JSON cua mot muc + `item_type` + `starred`.
+/// Ten folder chua muc (cot "Vi tri" o trang chu); `None` voi folder goc hoac cha da xoa.
+async fn location_name(folder_id: Option<u64>) -> laravel::Result<Option<String>> {
+    match folder_id {
+        Some(id) => Ok(Folder::find_alive(id).await?.map(|folder| folder.name)),
+        None => Ok(None),
+    }
+}
+
+/// JSON cua mot muc + `item_type` + `starred` + `location`.
 pub async fn item_json(user: &User, item: &Item, starred: bool) -> laravel::Result<Value> {
     let mut value = match item {
         Item::File(file) => {
@@ -91,12 +99,14 @@ pub async fn item_json(user: &User, item: &Item, starred: bool) -> laravel::Resu
             let upload_by = file.upload_by_name().await?;
             let mut v = serialize::file_json(file, &perms, &upload_by);
             v["item_type"] = json!("file");
+            v["location"] = json!(location_name(Some(file.folder_id)).await?);
             v
         }
         Item::Folder(folder) => {
             let perms = folder.folder_permission(user).await?;
             let mut v = serialize::folder_json(folder, &perms);
             v["item_type"] = json!("folder");
+            v["location"] = json!(location_name(folder.folder_id).await?);
             v
         }
     };

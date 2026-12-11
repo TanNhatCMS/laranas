@@ -38,6 +38,38 @@ pub fn content_index_enabled() -> bool {
 
 // ---------------------------------------------------------------- filters
 
+/// Loai loc theo duoi ten tep (menu "Loai" kieu Drive), ben canh `files.type` va `folder`.
+/// `files.type` chi phan biet document/image/video/audio/link/file nen bang tinh, trinh
+/// chieu, PDF va tep nen duoc nhan ra tu duoi.
+pub const EXTENSION_CATEGORIES: &[(&str, &[&str])] = &[
+    ("spreadsheet", &["xls", "xlsx", "xlsm", "ods", "csv", "tsv"]),
+    ("presentation", &["ppt", "pptx", "pps", "ppsx", "odp", "key"]),
+    ("pdf", &["pdf"]),
+    ("archive", &["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz"]),
+];
+
+/// Duoi (chu thuong) cua ten tep, hoac cua `path` khi ten trong.
+fn extension_of(file: &File) -> Option<String> {
+    let source = file
+        .name
+        .as_deref()
+        .filter(|n| !n.is_empty())
+        .or(file.path.as_deref())?;
+    let (_, ext) = source.rsplit_once('.')?;
+    (!ext.is_empty()).then(|| ext.to_ascii_lowercase())
+}
+
+/// `type` co khop voi `file` khong: gia tri `files.type`, hoac mot loai theo duoi.
+pub fn file_matches_type(file: &File, wanted: &str) -> bool {
+    if file.file_type == wanted {
+        return true;
+    }
+    EXTENSION_CATEGORIES
+        .iter()
+        .find(|(name, _)| *name == wanted)
+        .is_some_and(|(_, exts)| extension_of(file).is_some_and(|ext| exts.contains(&ext.as_str())))
+}
+
 /// Bo loc metadata cua `POST /api/v1/file/search`. Rong = khong loc.
 #[derive(Debug, Default, Clone)]
 pub struct SearchFilters {
@@ -85,7 +117,10 @@ impl SearchFilters {
             Some(_) => return Err(FilterError("type")),
         }
         for t in &filters.types {
-            if t != "folder" && !crate::models::TYPES.contains(&t.as_str()) {
+            let known = t == "folder"
+                || crate::models::TYPES.contains(&t.as_str())
+                || EXTENSION_CATEGORIES.iter().any(|(name, _)| name == t);
+            if !known {
                 return Err(FilterError("type"));
             }
         }
@@ -122,7 +157,7 @@ impl SearchFilters {
 
     /// Khop theo `updated_at`.
     pub fn matches_file(&self, file: &File) -> bool {
-        (self.types.is_empty() || self.types.contains(&file.file_type))
+        (self.types.is_empty() || self.types.iter().any(|t| file_matches_type(file, t)))
             && self.owner_id.is_none_or(|id| id == file.user_id)
             && self.date_ok(file.updated_at)
     }

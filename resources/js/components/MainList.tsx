@@ -42,12 +42,15 @@ interface MainListProps extends ItemHandlers, Partial<ShellListProps> {
     renamingKey?: string | null;
     onRenameCommit?: (item: Item, name: string) => void;
     onRenameCancel?: () => void;
+    /** Signed-in user's id: their files show "tôi" in the owner column. */
+    currentUserId?: number;
 }
 
-const HEADERS: { column: SortColumn; label: string; className: string }[] = [
+const HEADERS: { column: SortColumn | null; label: string; className: string }[] = [
     { column: 'name', label: 'Tên', className: 'min-w-0 flex-1 text-left' },
-    { column: 'size', label: 'Kích thước', className: 'hidden w-20 shrink-0 text-right sm:block' },
-    { column: 'modified', label: 'Sửa đổi', className: 'hidden w-40 shrink-0 text-left md:block' },
+    { column: null, label: 'Chủ sở hữu', className: 'hidden w-48 shrink-0 text-left lg:block' },
+    { column: 'modified', label: 'Ngày sửa đổi', className: 'hidden w-44 shrink-0 text-left md:block' },
+    { column: 'size', label: 'Kích cỡ tệp', className: 'hidden w-28 shrink-0 text-left sm:block' },
 ];
 
 export default function MainList(props: MainListProps) {
@@ -125,9 +128,58 @@ export default function MainList(props: MainListProps) {
 
     const ItemView = view === 'grid' ? ItemTile : ItemRow;
 
+    const renderItem = (item: Item) => {
+        const key = keyOf(item);
+        const bi = browserItems?.get(key);
+        return (
+            <ItemView
+                key={key}
+                item={item}
+                browserItem={bi}
+                trashed={trashed}
+                selected={isSelected(selection, key)}
+                showCheckbox={showCheckbox}
+                touch={props.touch}
+                onLongPress={props.onLongPress}
+                onToggleSelect={(i) => setSelection(toggle(selection, keyOf(i)))}
+                onOpen={open}
+                onContextMenu={props.onContextMenu}
+                draggable={!trashed && canEditItem(item, bi)}
+                onDragStart={onDragStart}
+                dropActive={dropKey === key}
+                onDragOverFolder={onDragOverFolder}
+                onDragLeaveFolder={onDragLeaveFolder}
+                onDropOnFolder={onDropOnFolder}
+                thumbnailUrl={props.thumbnailUrl}
+                sharedIndicator={props.sharedIndicator}
+                starred={props.isStarred?.(item) ?? false}
+                currentUserId={props.currentUserId}
+                renaming={props.renamingKey === key}
+                siblingNames={
+                    props.renamingKey === key
+                        ? items.filter((i) => keyOf(i) !== key && isFile(i) === isFile(item)).map((i) => i.name)
+                        : undefined
+                }
+                onRenameCommit={props.onRenameCommit}
+                onRenameCancel={props.onRenameCancel}
+                onOpenFolder={props.onOpenFolder}
+                onViewFile={props.onViewFile}
+                onRename={props.onRename}
+                onDelete={props.onDelete}
+                onRestore={props.onRestore}
+                onDeletePermanently={props.onDeletePermanently}
+                onToggleShortcut={props.onToggleShortcut}
+                onManageUsers={props.onManageUsers}
+                onShare={props.onShare}
+                onDownload={props.onDownload}
+                onToggleStar={props.onToggleStar}
+            />
+        );
+    };
+
     return (
         <div>
-            <div className="flex items-center gap-3 border-b border-gray-200 px-2 py-1 text-xs font-semibold text-gray-600">
+            <div className="flex h-12 items-center gap-3 border-b border-gray-200 px-2 text-sm font-medium text-gray-700">
                 <label className={props.touch ? 'flex h-11 w-11 shrink-0 items-center justify-center' : 'contents'}>
                     <input
                         type="checkbox"
@@ -140,80 +192,62 @@ export default function MainList(props: MainListProps) {
                     />
                 </label>
                 <span className="w-6 shrink-0" aria-hidden />
-                {HEADERS.map((h) => {
-                    const active = sort.column === h.column;
+                {HEADERS.filter((h) => view !== 'grid' || h.column === 'name').map((h) => {
+                    if (h.column === null) {
+                        return (
+                            <span key={h.label} className={h.className}>
+                                {h.label}
+                            </span>
+                        );
+                    }
+                    const column = h.column;
+                    const active = sort.column === column;
                     return (
                         <button
-                            key={h.column}
+                            key={column}
                             type="button"
                             className={`${h.className} ${props.touch ? 'min-h-11' : ''}`}
                             aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
-                            onClick={() => setSort(h.column)}
+                            onClick={() => setSort(column)}
                         >
-                            {h.label}
-                            {active && <span aria-hidden>{sort.direction === 'asc' ? ' ▲' : ' ▼'}</span>}
+                            <span className="inline-flex items-center gap-2">
+                                {h.label}
+                                {active && (
+                                    <span
+                                        aria-hidden
+                                        className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-100 text-blue-700"
+                                    >
+                                        {sort.direction === 'asc' ? '↑' : '↓'}
+                                    </span>
+                                )}
+                            </span>
                         </button>
                     );
                 })}
                 <span className="w-8 shrink-0" aria-hidden />
             </div>
-            <ul
-                className={
-                    view === 'grid'
-                        ? 'grid grid-cols-2 gap-3 p-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6'
-                        : 'divide-y divide-gray-200'
-                }
-            >
-                {sorted.map((item) => {
-                    const key = keyOf(item);
-                    const bi = browserItems?.get(key);
-                    return (
-                        <ItemView
-                            key={key}
-                            item={item}
-                            browserItem={bi}
-                            trashed={trashed}
-                            selected={isSelected(selection, key)}
-                            showCheckbox={showCheckbox}
-                            touch={props.touch}
-                            onLongPress={props.onLongPress}
-                            onToggleSelect={(i) => setSelection(toggle(selection, keyOf(i)))}
-                            onOpen={open}
-                            onContextMenu={props.onContextMenu}
-                            draggable={!trashed && canEditItem(item, bi)}
-                            onDragStart={onDragStart}
-                            dropActive={dropKey === key}
-                            onDragOverFolder={onDragOverFolder}
-                            onDragLeaveFolder={onDragLeaveFolder}
-                            onDropOnFolder={onDropOnFolder}
-                            thumbnailUrl={props.thumbnailUrl}
-                            sharedIndicator={props.sharedIndicator}
-                            starred={props.isStarred?.(item) ?? false}
-                            renaming={props.renamingKey === key}
-                            siblingNames={
-                                props.renamingKey === key
-                                    ? items
-                                          .filter((i) => keyOf(i) !== key && isFile(i) === isFile(item))
-                                          .map((i) => i.name)
-                                    : undefined
-                            }
-                            onRenameCommit={props.onRenameCommit}
-                            onRenameCancel={props.onRenameCancel}
-                            onOpenFolder={props.onOpenFolder}
-                            onViewFile={props.onViewFile}
-                            onRename={props.onRename}
-                            onDelete={props.onDelete}
-                            onRestore={props.onRestore}
-                            onDeletePermanently={props.onDeletePermanently}
-                            onToggleShortcut={props.onToggleShortcut}
-                            onManageUsers={props.onManageUsers}
-                            onShare={props.onShare}
-                            onDownload={props.onDownload}
-                            onToggleStar={props.onToggleStar}
-                        />
-                    );
-                })}
-            </ul>
+            {view === 'grid' ? (
+                <>
+                    {sorted.some((i) => !isFile(i)) && (
+                        <ul
+                            aria-label="Thư mục"
+                            className="grid grid-cols-1 gap-3 px-1 pt-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-6"
+                        >
+                            {sorted.filter((i) => !isFile(i)).map(renderItem)}
+                        </ul>
+                    )}
+                    {sorted.some(isFile) && (
+                        <ul
+                            aria-label="Tệp"
+                            className="grid grid-cols-1 gap-3 px-1 pt-6 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-6"
+                        >
+                            {sorted.filter(isFile).map(renderItem)}
+                        </ul>
+                    )}
+                </>
+            ) : (
+                <ul className="divide-y divide-gray-200 border-b border-gray-200">{sorted.map(renderItem)}</ul>
+            )}
         </div>
     );
 }

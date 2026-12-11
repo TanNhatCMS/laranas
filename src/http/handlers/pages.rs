@@ -7,11 +7,17 @@ use laravel::time::Timestamp;
 use crate::models::{Folder, User};
 use crate::services::file_requests::{FileRequestService, is_expired};
 
-/// GET / — trang chinh (Home + MainList). Chi user da dang nhap
+/// GET / — trang chu kieu Drive (thu muc va tep de xuat). Chi user da dang nhap
 /// (middleware `Authenticate` o route).
 #[laravel::auth::page(home)]
 pub async fn home(Authenticated(_user): Authenticated<User>) -> laravel::Result<Page> {
     Ok(inertia::render("Home", props! {}))
+}
+
+/// GET /my-drive — trinh duyet thu muc (Drive cua toi). `?folder=`, `?view=trash`
+/// va `?new=` do client doc.
+pub async fn my_drive(Authenticated(_user): Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render("MyDrive", props! {}))
 }
 
 /// GET /starred — muc da gan sao (du lieu qua POST /api/v1/starred).

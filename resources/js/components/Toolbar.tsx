@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { BrowserAction, SortColumn, SortState, ViewMode } from './browserTypes';
 import type { ExtraMenuItem } from './ContextMenu';
+import ViewToggle from './drive/ViewToggle';
 
 interface ToolbarProps {
     view: ViewMode;
@@ -26,6 +27,8 @@ interface ToolbarProps {
     onSortChange?: (column: SortColumn) => void;
     /** Filter controls placed inside the Narrow_Layout options menu. */
     filterMenu?: React.ReactNode;
+    /** Wide layout: the page header already shows the list/grid toggle. */
+    hideViewToggle?: boolean;
 }
 
 const SELECTION_BUTTONS: { action: BrowserAction; label: string }[] = [
@@ -55,6 +58,7 @@ export default function Toolbar({
     sort,
     onSortChange,
     filterMenu,
+    hideViewToggle = false,
 }: ToolbarProps) {
     const [optionsOpen, setOptionsOpen] = useState(false);
     if (narrow) {
@@ -211,19 +215,11 @@ export default function Toolbar({
                     ))}
                 </>
             )}
-            <div className="ml-auto flex overflow-hidden rounded border border-gray-300" role="group" aria-label="View">
-                {(['list', 'grid'] as const).map((v) => (
-                    <button
-                        key={v}
-                        type="button"
-                        aria-pressed={view === v}
-                        className={`px-3 py-1.5 text-sm ${view === v ? 'bg-blue-600 text-white' : 'bg-white hover:bg-gray-50'}`}
-                        onClick={() => onViewChange(v)}
-                    >
-                        {v === 'list' ? 'List' : 'Grid'}
-                    </button>
-                ))}
-            </div>
+            {!hideViewToggle && (
+                <div className="ml-auto">
+                    <ViewToggle view={view} onChange={onViewChange} />
+                </div>
+            )}
         </div>
     );
 }

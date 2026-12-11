@@ -25,7 +25,7 @@ describe('MainList sorting (Requirements 18.3, 18.4)', () => {
 
     it('keeps folders above files when sorting by size in both directions', () => {
         render(<MainList items={items} />);
-        const sizeHeader = screen.getByRole('button', { name: /Kích thước/ });
+        const sizeHeader = screen.getByRole('button', { name: /Kích cỡ tệp/ });
         fireEvent.click(sizeHeader);
         expect(sizeHeader.getAttribute('aria-sort')).toBe('ascending');
         expect(order().slice(2)).toEqual(['row-file-1', 'row-file-2']);
@@ -47,12 +47,12 @@ describe('MainList sorting (Requirements 18.3, 18.4)', () => {
 
     it('sorts by modified date and shows the direction indicator on the active header', () => {
         render(<MainList items={items} />);
-        const modified = screen.getByRole('button', { name: /Sửa đổi/ });
+        const modified = screen.getByRole('button', { name: /Ngày sửa đổi/ });
         fireEvent.click(modified);
         expect(order().slice(2)).toEqual(['row-file-2', 'row-file-1']);
-        expect(within(modified).getByText(/▲/)).toBeTruthy();
+        expect(within(modified).getByText(/↑/)).toBeTruthy();
         fireEvent.click(modified);
-        expect(within(modified).getByText(/▼/)).toBeTruthy();
+        expect(within(modified).getByText(/↓/)).toBeTruthy();
         expect(order().slice(2)).toEqual(['row-file-1', 'row-file-2']);
     });
 

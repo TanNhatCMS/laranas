@@ -1,16 +1,17 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiPost } from '../lib/api';
 import { itemKey, type ItemKey } from '../lib/browser/selection';
 import { nextStarState, setStar } from '../lib/browser/starShare';
-import type { FileItem, Item } from '../types/models';
+import type { FileItem, Item, SharedProps } from '../types/models';
 import { isFile } from '../types/models';
 import BrowserShell from './BrowserShell';
 import type { BrowserAction, BrowserItem } from './browserTypes';
 import type { EmptyStatePage } from './EmptyState';
 import { toBrowserItem } from './mainListTypes';
 import MobileNav from './MobileNav';
-import TopMenu from './TopMenu';
+import DriveLayout from './drive/DriveLayout';
+import InfoPanel, { toInfoItem, useInfoPanel } from './drive/InfoPanel';
 
 interface DriveViewPageProps {
     title: string;
@@ -33,7 +34,10 @@ export function extractItems(value: unknown): ServerItem[] {
 
 /** Shared body of the Starred, Recent and Shared-with-me pages: loads one list and shows it in BrowserShell. */
 export default function DriveViewPage({ title, endpoint, emptyPage, navKey }: DriveViewPageProps) {
+    const currentUserId = usePage<SharedProps>().props.auth.user?.id;
     const [items, setItems] = useState<ServerItem[]>([]);
+    const [infoOpen, setInfoOpen] = useInfoPanel();
+    const [selectedItem, setSelectedItem] = useState<Item | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -71,10 +75,10 @@ export default function DriveViewPage({ title, endpoint, emptyPage, navKey }: Dr
         }
     }
 
-    /** Folders open in the main browser; Home has no folder URL yet, so this goes to the root view. */
+    /** Folders open in Drive của tôi at that folder. */
     function openItem(item: Item) {
         if (isFile(item)) void viewFile(item);
-        else router.visit('/');
+        else router.visit(`/my-drive?folder=${item.id}`);
     }
 
     async function toggleStar(keys: readonly ItemKey[]) {
@@ -97,29 +101,44 @@ export default function DriveViewPage({ title, endpoint, emptyPage, navKey }: Dr
     }
 
     return (
-        <div className="min-h-screen bg-gray-50 pb-16 pt-16 md:pb-0">
-            <TopMenu />
-            <div className="mx-auto max-w-7xl px-4 py-4">
-                <main className="min-w-0 rounded-lg border border-gray-200 bg-white p-4">
-                    <h1 className="mb-3 text-lg font-semibold">{title}</h1>
-                    {error && <p className="mb-3 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-                    <BrowserShell
-                        items={items as Item[]}
-                        browserItems={browserItems}
-                        loading={loading}
-                        emptyPage={emptyPage}
-                        onAction={onAction}
-                        starredKeys={starredKeys}
-                        listProps={{
-                            isStarred: (item) => starredKeys.has(itemKey(item)),
-                            onToggleStar: (item) => void toggleStar([itemKey(item)]),
-                            onOpenFolder: openItem,
-                            onViewFile: (file) => void viewFile(file),
-                        }}
+        <DriveLayout
+            active={navKey}
+            infoPanel={
+                infoOpen ? (
+                    <InfoPanel
+                        item={selectedItem ? toInfoItem(selectedItem) : null}
+                        currentUserId={currentUserId}
+                        onClose={() => setInfoOpen(false)}
                     />
-                </main>
-            </div>
-            <MobileNav view={navKey} onViewChange={() => router.visit('/')} />
-        </div>
+                ) : undefined
+            }
+            mobileNav={
+                <MobileNav
+                    view={navKey}
+                    onViewChange={(v) => router.visit(v === 'trash' ? '/my-drive?view=trash' : '/my-drive')}
+                />
+            }
+        >
+            {error && <p className="mb-3 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+            <BrowserShell
+                infoOpen={infoOpen}
+                onInfoOpenChange={setInfoOpen}
+                onSelectedItemChange={setSelectedItem}
+                title={<h1 className="text-2xl font-normal text-gray-800">{title}</h1>}
+                items={items as Item[]}
+                browserItems={browserItems}
+                loading={loading}
+                emptyPage={emptyPage}
+                onAction={onAction}
+                starredKeys={starredKeys}
+                listProps={{
+                    currentUserId,
+                    isStarred: (item) => starredKeys.has(itemKey(item)),
+                    onToggleStar: (item) => void toggleStar([itemKey(item)]),
+                    onOpenFolder: openItem,
+                    onViewFile: (file) => void viewFile(file),
+                }}
+            />
+        </DriveLayout>
     );
 }

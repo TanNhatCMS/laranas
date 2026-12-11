@@ -57,6 +57,8 @@ export interface FileItem {
     type: string;
     updated_at: string;
     upload_by: string;
+    /** Uploader id (owner column shows "tôi" for the signed-in user). */
+    user_id?: number;
     deleted_at?: string | null;
     /** Days left before the trash purge (trash listing only). */
     days_remaining?: number;

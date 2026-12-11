@@ -45,3 +45,11 @@ fn filters_parse_dates_and_reject_bad_input() {
     assert!(SearchFilters::from_body(&serde_json::json!({ "date_from": "yesterday" })).is_err());
     assert!(SearchFilters::from_body(&serde_json::json!({})).unwrap().is_empty());
 }
+
+#[test]
+fn extension_categories_are_accepted_as_types() {
+    let filters =
+        SearchFilters::from_body(&serde_json::json!({ "type": ["spreadsheet", "pdf", "archive", "presentation"] }))
+            .unwrap();
+    assert_eq!(filters.types.len(), 4);
+}
