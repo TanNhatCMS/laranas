@@ -82,6 +82,13 @@ describe('suggestions', () => {
         expect(files).toHaveLength(10);
         expect(files[0].id).toBe(100);
     });
+
+    it('keeps every loaded file when expanded and says whether there is more', () => {
+        const items = Array.from({ length: 12 }, (_, i) => file(i + 100, `f${i}.pdf`));
+        expect(suggestions(items, true).files).toHaveLength(12);
+        expect(suggestions(items).more).toBe(true);
+        expect(suggestions(items.slice(0, 10)).more).toBe(false);
+    });
 });
 
 describe('shortDate', () => {
@@ -187,6 +194,28 @@ describe('Home page', () => {
         await waitFor(() => expect(screen.queryByText('Hóa đơn.pdf')).toBeNull());
         expect(screen.getByText('Khác.pdf')).toBeTruthy();
         expect(JSON.parse(window.localStorage.getItem('laranas.hiddenSuggestions') ?? '[]')).toEqual(['file:5']);
+    });
+
+    it('"Xem thêm" shows more files in place and "Ẩn bớt" hides them again', async () => {
+        const many = Array.from({ length: 12 }, (_, i) => file(i + 100, `Tệp ${i}.pdf`));
+        respond({ '/api/v1/recent': { items: { data: many } } });
+        render(<Home />);
+        await waitFor(() => expect(screen.getByText('Tệp 0.pdf')).toBeTruthy());
+        expect(screen.queryByText('Tệp 11.pdf')).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Xem thêm' }));
+        expect(screen.getByText('Tệp 11.pdf')).toBeTruthy();
+        expect(window.location.pathname).not.toBe('/recent');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Ẩn bớt' }));
+        expect(screen.queryByText('Tệp 11.pdf')).toBeNull();
+    });
+
+    it('has no "Xem thêm" when every suggested file already shows', async () => {
+        respond({ '/api/v1/recent': { items: { data: [file(7, 'Biên bản.pdf')] } } });
+        render(<Home />);
+        await waitFor(() => expect(screen.getByText('Biên bản.pdf')).toBeTruthy());
+        expect(screen.queryByRole('button', { name: 'Xem thêm' })).toBeNull();
     });
 
     it('searches everything when the page opens with ?q=', async () => {

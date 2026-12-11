@@ -57,11 +57,19 @@ export function isFileEntry(entry: DriveEntry): boolean {
     return entry.item_type ? entry.item_type === 'file' : entry.size !== undefined;
 }
 
-/** Splits recent items into suggested folders and files, most recently updated first. */
-export function suggestions(items: DriveEntry[]): { folders: DriveEntry[]; files: DriveEntry[] } {
+/**
+ * Splits recent items into suggested folders and files, most recently updated first.
+ * `expanded` ("Xem thêm") keeps every loaded file; `more` says whether that shows anything extra.
+ */
+export function suggestions(
+    items: DriveEntry[],
+    expanded = false,
+): { folders: DriveEntry[]; files: DriveEntry[]; more: boolean } {
+    const files = items.filter(isFileEntry);
     return {
         folders: items.filter((i) => !isFileEntry(i)).slice(0, SUGGESTED_FOLDERS),
-        files: items.filter(isFileEntry).slice(0, SUGGESTED_FILES),
+        files: expanded ? files : files.slice(0, SUGGESTED_FILES),
+        more: files.length > SUGGESTED_FILES,
     };
 }
 
@@ -141,6 +149,7 @@ export default function Home() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [layout, setLayout] = useState<'list' | 'grid'>('list');
+    const [expanded, setExpanded] = useState(false);
     const [selectedKey, setSelectedKey] = useState<string | null>(null);
     const [infoOpen, setInfoOpen, toggleInfo] = useInfoPanel();
     const [notice, setNotice] = useState('');
@@ -204,14 +213,17 @@ export default function Home() {
     }, [load, submitted]);
 
     const searching = submitted !== '';
-    const { folders, files } = useMemo(
+    const { folders, files, more } = useMemo(
         () =>
             searching
-                ? { folders: items.filter((i) => !isFileEntry(i)), files: items.filter(isFileEntry) }
-                : suggestions(items.filter((i) => !hidden.has(keyOf(i)))),
+                ? { folders: items.filter((i) => !isFileEntry(i)), files: items.filter(isFileEntry), more: false }
+                : suggestions(
+                      items.filter((i) => !hidden.has(keyOf(i))),
+                      expanded,
+                  ),
         // keyOf only reads the entry.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [items, searching, hidden],
+        [items, searching, hidden, expanded],
     );
 
     const thumbnailUrl = useThumbnails(files as unknown as FileItem[], !loading);
@@ -705,9 +717,16 @@ export default function Home() {
                         )}
                         {!searching && files.length > 0 && (
                             <div className="mt-4 flex gap-2">
-                                <Link href="/recent">
-                                    <Button type="link">Xem thêm</Button>
-                                </Link>
+                                {more && (
+                                    <Button
+                                        type={expanded ? 'default' : 'link'}
+                                        shape={expanded ? 'round' : undefined}
+                                        aria-expanded={expanded}
+                                        onClick={() => setExpanded((v) => !v)}
+                                    >
+                                        {expanded ? 'Ẩn bớt' : 'Xem thêm'}
+                                    </Button>
+                                )}
                                 <Link href="/shared-with-me">
                                     <Button type="link" icon={<TeamOutlined />}>
                                         Được chia sẻ với tôi
