@@ -94,13 +94,15 @@ export function toInfoItem(item: {
 
 /** Open state of the details panel, kept across pages like Drive does. */
 export function useInfoPanel(): [boolean, (open: boolean) => void, () => void] {
-    const [open, setOpenState] = useState(() => {
+    // Read after mount: the server has no localStorage, and the first render must match its HTML.
+    const [open, setOpenState] = useState(false);
+    useEffect(() => {
         try {
-            return typeof window !== 'undefined' && window.localStorage.getItem(STORAGE_KEY) === 'open';
+            setOpenState(window.localStorage.getItem(STORAGE_KEY) === 'open');
         } catch {
-            return false;
+            // Storage may be unavailable (private mode); the panel starts closed.
         }
-    });
+    }, []);
     const setOpen = useCallback((next: boolean) => {
         setOpenState(next);
         try {

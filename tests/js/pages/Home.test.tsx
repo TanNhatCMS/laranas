@@ -19,7 +19,7 @@ vi.mock('@inertiajs/react', () => ({
     router: { visit: vi.fn() },
     usePage: () => ({
         props: { auth: { user: { id: 1, name: 'An', username: 'an' }, role: 'member' } },
-        url: '/',
+        url: window.location.pathname + window.location.search,
     }),
 }));
 vi.mock('@/lib/api', () => ({ apiPost, convertBytes: (n: number) => `${n} B` }));

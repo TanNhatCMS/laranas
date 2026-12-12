@@ -18,6 +18,7 @@
         "prepare": "git config core.hooksPath .githooks || true"
     },
     "dependencies": {
+        "@ant-design/cssinjs": "~2.1.2",
         "@ant-design/icons": "^6.3.4",
         "@inertiajs/react": "^3.8.0",
         "@inertiajs/vite": "^3.8.0",

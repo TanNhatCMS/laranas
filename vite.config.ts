@@ -23,10 +23,19 @@ export default defineConfig({
             // The Rust server uses HTTP by default.
             detectTls: false,
         }),
-        inertia(),
+        // The file name gives bootstrap/ssr/app.js, where the server and `bun run ssr` look for the bundle.
+        inertia({ ssr: 'resources/js/ssr/app.tsx' }),
         react(),
         tailwindcss(),
         wgslVitePlugin(),
+        {
+            // `build:ssr` only: one bundle, so the SSR server loads one file at boot instead of antd's thousands of
+            // ESM modules, and no CommonJS dependency (e.g. @emotion/hash) reaches Node's ESM loader with the wrong
+            // default export. The dev server keeps Vite's own SSR externals.
+            name: 'laranas:ssr-bundle',
+            apply: 'build',
+            config: () => ({ ssr: { noExternal: true } }),
+        },
     ]),
     server: {
         host: 'localhost',

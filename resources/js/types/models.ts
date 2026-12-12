@@ -77,6 +77,7 @@ export interface SharedProps {
     name: string;
     auth: { user: User | null; role: GlobalRole };
     status?: string | null;
+    csp_nonce?: string | null;
     [key: string]: unknown;
 }
 

@@ -17,6 +17,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             name => laravel::config().app.name.clone(),
             auth => json!({ "user": user.map(|u| crate::http::serialize::user_json(&u)), "role": role }),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
+            // The SSR bundle stamps antd's server-rendered <style> tags with it (resources/js/ssr.tsx).
+            csp_nonce => laravel::view::csp_nonce(),
         })
     }
 

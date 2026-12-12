@@ -81,9 +81,9 @@ function listOf(value: unknown): DriveEntry[] {
     return [];
 }
 
-function readQuery(): string {
-    if (typeof window === 'undefined') return '';
-    return new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+/** `?q=` of the Inertia page URL, which the server and the browser both know, so SSR and hydration agree. */
+function queryOf(url: string): string {
+    return new URL(url, 'http://localhost').searchParams.get('q')?.trim() ?? '';
 }
 
 function folderHref(id: number | null | undefined): string {
@@ -141,10 +141,10 @@ function CollapsibleSection({ title, extra, children }: { title: string; extra?:
 }
 
 export default function Home() {
-    const { auth } = usePage<SharedProps>().props;
-    const me = auth.user;
-    const [query, setQuery] = useState(readQuery);
-    const [submitted, setSubmitted] = useState(readQuery);
+    const { props, url } = usePage<SharedProps>();
+    const me = props.auth.user;
+    const [query, setQuery] = useState(() => queryOf(url));
+    const [submitted, setSubmitted] = useState(() => queryOf(url));
     const [items, setItems] = useState<DriveEntry[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -153,7 +153,9 @@ export default function Home() {
     const [selectedKey, setSelectedKey] = useState<string | null>(null);
     const [infoOpen, setInfoOpen, toggleInfo] = useInfoPanel();
     const [notice, setNotice] = useState('');
-    const [hidden, setHidden] = useState<Set<string>>(readHidden);
+    // Read after mount: the server has no localStorage, and the first render must match its HTML.
+    const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+    useEffect(() => setHidden(readHidden()), []);
     const [menuAt, setMenuAt] = useState<{ x: number; y: number; key: string } | null>(null);
     const [renameTarget, setRenameTarget] = useState<DriveEntry | null>(null);
     const [renameValue, setRenameValue] = useState('');
