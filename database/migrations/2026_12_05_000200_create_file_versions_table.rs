@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Phien ban file (Req 7). `size` la string giong `files.size`. `storage_path`
 // la object rieng, tach khoi file song.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("file_versions", |table| {
             table.id();

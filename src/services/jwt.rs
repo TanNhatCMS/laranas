@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::config::JwtConfig;
 use crate::http::serialize;
 use crate::models::{JwtBlacklist, RefreshToken, User};
+use crate::services::role_policy::GlobalRole;
 
 /// `iss` co dinh — goc jwt-auth lay URL app, ban nay khong co token PHP
 /// cu nao can tuong thich nen dung ten app (xem `.bangiao/thay-doi-jwt.md` §8.3).
@@ -97,10 +98,17 @@ fn check_secret_len(config: &JwtConfig) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Cap 1 token voi loai + sid + `exp` chi dinh (`iat = nbf = now`,
+/// Cap 1 token voi loai + sid + `exp` chi dinh (`iat = nbf = now`, `now` do caller truyen
+/// de `exp - iat` khong lech khi giay chuyen giua 2 lan doc dong ho,
 /// `jti` uuid v4 moi moi lan). Ham thap nhat, dung chung cho ca 2 loai.
-pub fn issue_token(config: &JwtConfig, user: &User, typ: &str, sid: &str, exp_epoch: u64) -> laravel::Result<String> {
-    let now = now_epoch();
+pub fn issue_token(
+    config: &JwtConfig,
+    user: &User,
+    typ: &str,
+    sid: &str,
+    now: u64,
+    exp_epoch: u64,
+) -> laravel::Result<String> {
     let claims = JwtClaims {
         iss: ISSUER.to_string(),
         sub: user.id.to_string(),
@@ -122,12 +130,13 @@ pub fn issue_token(config: &JwtConfig, user: &User, typ: &str, sid: &str, exp_ep
 pub fn issue_pair(config: &JwtConfig, user: &User) -> laravel::Result<(String, String, String)> {
     let now = now_epoch();
     let sid = uuid::Uuid::new_v4().to_string();
-    let access = issue_token(config, user, TOKEN_TYPE_ACCESS, &sid, now + config.ttl.as_secs())?;
+    let access = issue_token(config, user, TOKEN_TYPE_ACCESS, &sid, now, now + config.ttl.as_secs())?;
     let refresh = issue_token(
         config,
         user,
         TOKEN_TYPE_REFRESH,
         &sid,
+        now,
         now + config.refresh_ttl.as_secs(),
     )?;
     Ok((access, refresh, sid))
@@ -143,8 +152,8 @@ pub fn issue_rotated_pair(
     refresh_expires_at: u64,
 ) -> laravel::Result<(String, String)> {
     let now = now_epoch();
-    let access = issue_token(config, user, TOKEN_TYPE_ACCESS, sid, now + config.ttl.as_secs())?;
-    let refresh = issue_token(config, user, TOKEN_TYPE_REFRESH, sid, refresh_expires_at)?;
+    let access = issue_token(config, user, TOKEN_TYPE_ACCESS, sid, now, now + config.ttl.as_secs())?;
+    let refresh = issue_token(config, user, TOKEN_TYPE_REFRESH, sid, now, refresh_expires_at)?;
     Ok((access, refresh))
 }
 
@@ -299,6 +308,7 @@ pub fn respond_with_token_pair(
     access: String,
     refresh: String,
     config: &JwtConfig,
+    role: GlobalRole,
     status: u16,
 ) -> Response {
     Json(json!({
@@ -306,6 +316,7 @@ pub fn respond_with_token_pair(
         "access_token": access,
         "refresh_token": refresh,
         "token_type": "bearer",
+        "role": role.as_str(),
         "expires_in": config.ttl.as_secs(),
         "data": { "user": serialize::user_json(user) },
     }))

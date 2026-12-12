@@ -7,11 +7,17 @@ use laravel::time::Timestamp;
 use crate::models::{Folder, User};
 use crate::services::file_requests::{FileRequestService, is_expired};
 
-/// GET / — trang chinh (Home + MainList). Chi user da dang nhap
+/// GET / — trang chu kieu Drive (thu muc va tep de xuat). Chi user da dang nhap
 /// (middleware `Authenticate` o route).
 #[laravel::auth::page(home)]
 pub async fn home(Authenticated(_user): Authenticated<User>) -> laravel::Result<Page> {
     Ok(inertia::render("Home", props! {}))
+}
+
+/// GET /my-drive — trinh duyet thu muc (Drive cua toi). `?folder=`, `?view=trash`
+/// va `?new=` do client doc.
+pub async fn my_drive(Authenticated(_user): Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render("MyDrive", props! {}))
 }
 
 /// GET /starred — muc da gan sao (du lieu qua POST /api/v1/starred).
@@ -59,6 +65,17 @@ pub async fn show_login() -> Page {
 /// non-admin o API register).
 pub async fn show_register() -> Page {
     inertia::render("Register", props! {})
+}
+
+/// GET /admin/disks — quan ly o dia (chi admin; non-admin ve `/`).
+pub async fn admin_disks(request: Request) -> laravel::Result<Response> {
+    let user: Option<User> = request.user().await?;
+    match user {
+        Some(user) if user.has_role("admin").await.unwrap_or(false) => {
+            Ok(inertia::render("AdminDisks", props! {}).into_response())
+        }
+        _ => Ok(laravel::http::Redirect::to("/").into_response()),
+    }
 }
 
 /// GET /user-manager — quan ly user (chi admin; non-admin ve `/`).

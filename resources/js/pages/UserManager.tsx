@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Spinner from '../components/Spinner';
 import TopMenu from '../components/TopMenu';
 import { apiPost } from '../lib/api';
-import type { Folder, User } from '../types/models';
+import type { Folder, GlobalRole, User } from '../types/models';
 
 interface UserRow extends User {
     created_at?: string;
@@ -79,6 +79,22 @@ export default function UserManager() {
         }
     }
 
+    async function changeRole(user: UserRow, role: GlobalRole) {
+        setError('');
+        setMessage('');
+        try {
+            const res = await apiPost('/api/v1/admin/users/set-role', { user_id: user.id, role });
+            if (res.success) {
+                setMessage('Đã đổi vai trò.');
+                await load();
+            } else {
+                setError(res.message ?? 'Không đổi được vai trò.');
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Không đổi được vai trò.');
+        }
+    }
+
     async function deleteUser(user: UserRow) {
         if (!window.confirm(`Xóa người dùng "${user.name}" (${user.username})?`)) return;
         try {
@@ -144,6 +160,7 @@ export default function UserManager() {
                                     <th className="px-3 py-2">ID</th>
                                     <th className="px-3 py-2">Họ tên</th>
                                     <th className="px-3 py-2">Username</th>
+                                    <th className="px-3 py-2">Vai trò</th>
                                     <th className="px-3 py-2">Thao tác</th>
                                 </tr>
                             </thead>
@@ -153,6 +170,18 @@ export default function UserManager() {
                                         <td className="px-3 py-2">{u.id}</td>
                                         <td className="px-3 py-2">{u.name}</td>
                                         <td className="px-3 py-2">{u.username}</td>
+                                        <td className="px-3 py-2">
+                                            <select
+                                                aria-label={`Vai trò của ${u.username}`}
+                                                value={u.role ?? 'member'}
+                                                onChange={(e) => void changeRole(u, e.target.value as GlobalRole)}
+                                                className="rounded-md border border-gray-300 px-2 py-1 text-sm"
+                                            >
+                                                <option value="member">Thành viên</option>
+                                                <option value="manager">Quản lý</option>
+                                                <option value="admin">Admin</option>
+                                            </select>
+                                        </td>
                                         <td className="px-3 py-2">
                                             <div className="flex gap-2">
                                                 <button
@@ -182,7 +211,7 @@ export default function UserManager() {
                                 ))}
                                 {filtered.length === 0 && (
                                     <tr>
-                                        <td colSpan={4} className="px-3 py-6 text-center text-gray-500">
+                                        <td colSpan={5} className="px-3 py-6 text-center text-gray-500">
                                             Không có người dùng nào.
                                         </td>
                                     </tr>

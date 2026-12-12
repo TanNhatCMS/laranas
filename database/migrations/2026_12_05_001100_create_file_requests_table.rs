@@ -1,7 +1,7 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // File request: chi luu SHA-256 hex cua token (`token_hash`), giong share_links.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("file_requests", |table| {
             table.id();

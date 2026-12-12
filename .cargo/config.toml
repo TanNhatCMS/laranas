@@ -1,4 +1,6 @@
 include = [{ path = "config.local.toml", optional = true }]
 
+# Build inside the project (`target/`, gitignored). A build dir shared across projects in the
+# cargo cache let the dev server and other builds overwrite each other's incremental state.
 [build]
-build-dir = "{cargo-cache-home}/build/laravel-rust"
+build-dir = "{workspace-root}/target"

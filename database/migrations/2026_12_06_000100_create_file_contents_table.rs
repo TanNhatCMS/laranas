@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Chi muc noi dung van ban cua file txt/pdf/docx (Req 13.3). `content` la van
 // ban da bo dau + lowercase de tim kiem khong phan biet dau. Xoa file -> xoa
 // hang chi muc (cascade).
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("file_contents", |table| {
             table

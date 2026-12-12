@@ -10,7 +10,7 @@ use laravel::stream::TryStreamExt;
 use serde_json::json;
 
 use crate::config::UploadConfig;
-use crate::http::handlers::common::{check_folder_permission, required_id};
+use crate::http::handlers::common::{base_version, check_folder_permission, claim_file, required_id};
 use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, FileShortcut, Folder, User};
@@ -18,6 +18,8 @@ use crate::services::activity_log::{
     ACTION_CREATED, ACTION_DELETED, ACTION_DOWNLOADED, ACTION_MOVED, ACTION_RENAMED, ACTION_RESTORED, ACTION_UPDATED,
     ActivityLogService,
 };
+use crate::services::changes::{ChangeAction, Changes};
+use crate::services::file_disk;
 use crate::services::file_versions::{FileVersion, FileVersionService, VersionError};
 use crate::services::quota::{self, QuotaService};
 use crate::services::thumbnails::{ThumbnailImage, ThumbnailService};
@@ -37,6 +39,8 @@ pub struct UploadInput {
     name: Option<String>,
     path: Option<String>,
     size: Option<String>,
+    /// Optimistic lock khi upload ghi de file trung ten (409 neu lech).
+    base_version: Option<i64>,
     #[serde(default)]
     files: Vec<UploadedFile>,
 }
@@ -197,12 +201,23 @@ pub async fn store(
                 {
                     return Ok(respond::forbidden(messages::permission_denied()));
                 }
+                if let Err(conflict) = claim_file(existing.id, input.base_version).await? {
+                    return Ok(conflict);
+                }
                 let bytes = upload.bytes().await?;
                 let limit = upload_config.max_file_versions;
                 let replaced = match FileVersionService::replace(&existing, bytes.into(), user.id, limit).await {
                     Ok(file) => file,
                     Err(err) => return version_error_response(err),
                 };
+                Changes::record_file(
+                    Some(user.id),
+                    ChangeAction::Updated,
+                    replaced.id,
+                    replaced.folder_id,
+                    None,
+                )
+                .await?;
                 if replaced.file_type == "image" {
                     ThumbnailJob::queue_for(replaced.id).await;
                 }
@@ -214,8 +229,13 @@ pub async fn store(
                 continue;
             }
 
-            let stored_name = storage_service::unique_name(original).await?;
-            let path = storage_service::store_upload(upload, &stored_name).await?;
+            let placed = match file_disk::store_new_upload(folder_id, upload, original).await {
+                Ok(placed) => placed,
+                Err(err) => return file_disk::reject(err),
+            };
+            let disk_id = placed.disk_id;
+            let stored_name = placed.stored_name;
+            let path = placed.path;
             let file_type = crate::models::determine_file_type(&mime);
             let name = input.name.clone().unwrap_or(stored_name);
             let size = upload.size().to_string();
@@ -230,6 +250,7 @@ pub async fn store(
                     size: size,
                     folder_id: folder_id,
                     user_id: user_id,
+                    disk_id: disk_id,
                 })
                 .await
             })
@@ -241,6 +262,7 @@ pub async fn store(
             }
             ContentIndexJob::queue_for(file.id).await;
             ActivityLogService::record_file(&user, ACTION_CREATED, file.id, None).await;
+            Changes::record_file(Some(user.id), ChangeAction::Created, file.id, file.folder_id, None).await?;
             let perms = file.file_permissions(&user).await?;
             files_json.push(serialize::file_json(&file, &perms, &user.name));
         }
@@ -273,6 +295,7 @@ pub async fn store(
         })
         .await?;
         ActivityLogService::record_file(&user, ACTION_CREATED, file.id, None).await;
+        Changes::record_file(Some(user.id), ChangeAction::Created, file.id, file.folder_id, None).await?;
         let perms = file.file_permissions(&user).await?;
         files_json.push(serialize::file_json(&file, &perms, &user.name));
     }
@@ -365,6 +388,9 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
             "URL (https://domain.com)",
         )));
     }
+    if let Err(conflict) = claim_file(id, base_version(&body)).await? {
+        return Ok(conflict);
+    }
 
     db::table("files")
         .filter(col("id").eq(id))
@@ -389,6 +415,14 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
         let props = json!({ "from_folder_id": old_folder, "to_folder_id": target_folder });
         ActivityLogService::record_file(&user, ACTION_MOVED, id, Some(props)).await;
     }
+    let (action, previous) = if target_folder != old_folder {
+        (ChangeAction::Moved, Some(old_folder))
+    } else if file.name != old_name {
+        (ChangeAction::Renamed, None)
+    } else {
+        (ChangeAction::Updated, None)
+    };
+    Changes::record_file(Some(user.id), action, id, target_folder, previous).await?;
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     Ok(respond::message_with_data(
@@ -412,26 +446,35 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     }
 
     if file.is_trashed() {
-        let path = file.path.clone();
+        if file.file_type != "link"
+            && let Err(err) = file_disk::ensure_online(&file).await
+        {
+            return file_disk::reject(err);
+        }
         let file_type = file.file_type.clone();
         let version_paths = db::transaction(async |_tx| {
             QuotaService::release_file(&file).await?;
-            let paths = FileVersionService::detach_all(file.id).await?;
+            let paths = FileVersionService::detach_all_on(&file).await?;
+            ThumbnailService::forget_media(&[file.id]).await?;
             file.force_delete().await?;
             Ok(paths)
         })
         .await?;
-        FileVersionService::delete_objects(&version_paths).await;
+        FileVersionService::delete_objects_of(&version_paths).await;
         ThumbnailService::delete(file.id).await;
         ActivityLogService::record_file(&user, ACTION_DELETED, file.id, Some(json!({ "permanent": true }))).await;
-        if file_type != "link"
-            && let Some(path) = path
-        {
-            storage_service::delete_object(&path).await?;
+        Changes::record_file(Some(user.id), ChangeAction::Deleted, file.id, file.folder_id, None).await?;
+        if file_type != "link" && file.path.is_some() {
+            storage_service::delete_object_for_file(&file).await?;
         }
     } else {
+        file.version = match claim_file(file.id, base_version(&body)).await? {
+            Ok(version) => version,
+            Err(conflict) => return Ok(conflict),
+        };
         file.soft_delete().await?;
         ActivityLogService::record_file(&user, ACTION_DELETED, file.id, None).await;
+        Changes::record_file(Some(user.id), ChangeAction::Trashed, file.id, file.folder_id, None).await?;
     }
 
     let perms = file.file_permissions(&user).await?;
@@ -461,8 +504,13 @@ pub async fn restore(Authenticated(user): Authenticated<User>, request: Request)
     {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
+    file.version = match claim_file(file.id, base_version(&body)).await? {
+        Ok(version) => version,
+        Err(conflict) => return Ok(conflict),
+    };
     file.restore().await?;
     ActivityLogService::record_file(&user, ACTION_RESTORED, file.id, None).await;
+    Changes::record_file(Some(user.id), ChangeAction::Restored, file.id, file.folder_id, None).await?;
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     Ok(respond::ok_msg(
@@ -483,25 +531,29 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     if let Some(err) = check_folder_permission(&user, file.folder_id, "delete", false).await? {
         return Ok(err);
     }
-    let path = file.path.clone();
+    if file.file_type != "link"
+        && let Err(err) = file_disk::ensure_online(&file).await
+    {
+        return file_disk::reject(err);
+    }
     let file_type = file.file_type.clone();
     let perms = file.file_permissions(&user).await?;
     let upload_by = file.upload_by_name().await?;
     let value = serialize::file_json(&file, &perms, &upload_by);
     let version_paths = db::transaction(async |_tx| {
         QuotaService::release_file(&file).await?;
-        let paths = FileVersionService::detach_all(file.id).await?;
+        let paths = FileVersionService::detach_all_on(&file).await?;
+        ThumbnailService::forget_media(&[file.id]).await?;
         file.force_delete().await?;
         Ok(paths)
     })
     .await?;
-    FileVersionService::delete_objects(&version_paths).await;
+    FileVersionService::delete_objects_of(&version_paths).await;
     ThumbnailService::delete(file.id).await;
     ActivityLogService::record_file(&user, ACTION_DELETED, file.id, Some(json!({ "permanent": true }))).await;
-    if file_type != "link"
-        && let Some(path) = path
-    {
-        storage_service::delete_object(&path).await?;
+    Changes::record_file(Some(user.id), ChangeAction::Deleted, file.id, file.folder_id, None).await?;
+    if file_type != "link" && file.path.is_some() {
+        storage_service::delete_object_for_file(&file).await?;
     }
     Ok(respond::message_with_data("File deleted!", json!({ "file": value })))
 }
@@ -562,16 +614,33 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
     let decoded = String::from_utf8(decoded).map_err(|_| laravel::abort(404))?;
     let storage_path = format!("files/{decoded}");
 
-    if !storage::exists(&storage_path).await? {
-        return Ok(respond::not_found("Không tìm thấy tập tin").into_response());
+    // Duong dan la duy nhat tren moi disk; file chua co hang (hoac file cu) doc o Default_Disk.
+    let disk_id = File::query()
+        .filter(File::path.eq(storage_path.clone()))
+        .first()
+        .await?
+        .and_then(|file| file.disk_id);
+    let disk = match file_disk::disk_for(disk_id).await {
+        Ok(disk) => disk,
+        Err(err) => return file_disk::reject(err),
+    };
+    // File thieu la `Ok(false)`; `Err` la backend hong (S3 khong ket noi duoc...) -> 503, khong 500.
+    match disk.exists(&storage_path).await {
+        Ok(true) => {}
+        Ok(false) => return Ok(respond::not_found("Không tìm thấy tập tin").into_response()),
+        Err(err) => return storage_unreachable(&storage_path, err),
     }
-    let mime = storage::mime_type(&storage_path)
+    let mime = disk
+        .mime_type(&storage_path)
         .await
         .ok()
         .flatten()
         .unwrap_or_else(|| "application/octet-stream".to_string());
     let filename = decoded.rsplit('/').next().unwrap_or(&decoded).to_string();
-    let mut file = storage::read_stream(&storage_path).await?;
+    let mut file = match disk.read_stream(&storage_path).await {
+        Ok(file) => file,
+        Err(err) => return storage_unreachable(&storage_path, err),
+    };
     let streamed = Streamed::channel(async move |sender| {
         while let Some(chunk) = file.stream.try_next().await? {
             sender.send(chunk).await?;
@@ -581,6 +650,11 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
     .content_type(mime)
     .with_header("content-disposition", format!("filename={filename}"));
     Ok(streamed.into_response())
+}
+
+fn storage_unreachable(path: &str, err: laravel::Error) -> laravel::Result<Response> {
+    tracing::warn!(path, error = %err, "storage backend unreachable");
+    file_disk::reject(storage_service::StorageError::Offline)
 }
 
 /// POST /api/v1/file/set-shortcut — them/xoa file khoi shortcut.
@@ -643,6 +717,7 @@ fn version_error_response(err: VersionError) -> laravel::Result<Response> {
             409,
             "Nội dung phiên bản không còn khớp với mã băm đã lưu.",
         )),
+        VersionError::Storage(err) => file_disk::reject(err),
         VersionError::Db(err) => Err(err),
     }
 }
@@ -705,11 +780,22 @@ pub async fn restore_version(
     if let Some(err) = check_folder_permission(&user, file.folder_id, "update", false).await? {
         return Ok(err);
     }
+    if let Err(conflict) = claim_file(file.id, base_version(&body)).await? {
+        return Ok(conflict);
+    }
     let restored =
         match FileVersionService::restore(&file, version_number, user.id, upload_config.max_file_versions).await {
             Ok(file) => file,
             Err(err) => return version_error_response(err),
         };
+    Changes::record_file(
+        Some(user.id),
+        ChangeAction::Updated,
+        restored.id,
+        restored.folder_id,
+        None,
+    )
+    .await?;
     let perms = restored.file_permissions(&user).await?;
     let upload_by = restored.upload_by_name().await?;
     Ok(respond::ok_msg(

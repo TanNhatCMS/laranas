@@ -10,11 +10,12 @@
 //! overwrite:
 //! - at most `limit` versions remain;
 //! - the remaining versions are exactly the newest `min(n, limit)` numbers;
-//! - every version older than that has no row and no stored object, while the
-//!   remaining ones still have their stored object.
+//! - the remaining versions still read back to their recorded hash, and every
+//!   blob's `ref_count` equals its `version_chunks` rows (pruned versions gave
+//!   their chunk references back).
 
 use app::models::File;
-use app::services::file_versions::{FileVersionService, version_storage_path};
+use app::services::file_versions::{FileVersionService, hash_content};
 use laravel::db;
 use laravel::storage::{self, Bytes};
 use proptest::prelude::*;
@@ -144,12 +145,8 @@ async fn check_case(c: &Case) -> Result<(), String> {
         // Version numbers 1..=n were created; the newest min(n, limit) must remain.
         let kept = n.min(c.limit);
         let oldest_kept = (n - kept + 1) as i64;
-        let remaining: Vec<i64> = FileVersionService::list(file_id)
-            .await
-            .map_err(e)?
-            .iter()
-            .map(|v| v.version_number)
-            .collect();
+        let versions = FileVersionService::list(file_id).await.map_err(e)?;
+        let remaining: Vec<i64> = versions.iter().map(|v| v.version_number).collect();
         let expected: Vec<i64> = (oldest_kept..=n as i64).rev().collect();
         if remaining.len() > c.limit {
             return Err(format!(
@@ -161,15 +158,27 @@ async fn check_case(c: &Case) -> Result<(), String> {
         if remaining != expected {
             return Err(format!("after #{n}: remaining {remaining:?}, expected {expected:?}"));
         }
-        for number in 1..=n as i64 {
-            let path = version_storage_path(file_id, number);
-            let exists = storage::exists(&path).await.map_err(e)?;
-            let should_exist = number >= oldest_kept;
-            if exists != should_exist {
+        for version in &versions {
+            let stored = FileVersionService::content(None, version)
+                .await
+                .map_err(|err| format!("after #{n}: version {}: {err:?}", version.version_number))?;
+            if hash_content(&stored) != version.content_hash {
                 return Err(format!(
-                    "after #{n}: version {number} stored object exists={exists}, expected {should_exist}"
+                    "after #{n}: version {} content changed",
+                    version.version_number
                 ));
             }
+        }
+        let drifted = db::query!(
+            "SELECT COUNT(*) FROM blobs b WHERE b.ref_count <> \
+             (SELECT COUNT(*) FROM version_chunks c WHERE c.chunk_hash = b.hash)"
+        )
+        .scalar::<i64>()
+        .await
+        .map_err(e)?
+        .unwrap_or(0);
+        if drifted != 0 {
+            return Err(format!("after #{n}: {drifted} blobs have a drifted ref_count"));
         }
     }
     Ok(())

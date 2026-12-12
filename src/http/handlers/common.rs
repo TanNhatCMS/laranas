@@ -2,7 +2,21 @@ use laravel::prelude::*;
 
 use crate::http::{respond, validate};
 use crate::models::{Folder, User};
+use crate::services::changes::Changes;
 use crate::services::messages;
+
+/// Tang `files.version` truoc khi sua file; `base` lech -> 409
+/// (`respond::version_conflict`). Tra version moi.
+pub async fn claim_file(file_id: u64, base: Option<i64>) -> laravel::Result<Result<i64, Response>> {
+    Ok(Changes::claim_file(file_id, base)
+        .await?
+        .map_err(|conflict| respond::version_conflict(conflict.current_version)))
+}
+
+/// `base_version` tuy chon trong body cua thao tac sua file.
+pub fn base_version(body: &serde_json::Value) -> Option<i64> {
+    validate::as_i64(body, "base_version")
+}
 
 /// Port `BaseAPIController::checkPermissionFolder` (goc):
 /// admin toan cuc pass; folder khong ton tai -> 404; folder admin pass;

@@ -143,7 +143,12 @@ async fn check_case(c: &Case) -> Result<(), String> {
         if version.version_number != expected_versions as i64 {
             return Err(format!("replace {n}: version_number {}", version.version_number));
         }
-        let stored = storage::get(&version.storage_path).await.map_err(e)?;
+        if !version.chunked || version.storage_path.is_some() {
+            return Err(format!("replace {n}: version is not stored as chunks"));
+        }
+        let stored = FileVersionService::content(None, version)
+            .await
+            .map_err(|err| format!("replace {n}: {err:?}"))?;
         if stored.as_ref() != prior.as_slice() {
             return Err(format!(
                 "replace {n}: version content differs from the pre-replace content"

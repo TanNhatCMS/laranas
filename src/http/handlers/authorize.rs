@@ -148,7 +148,7 @@ pub async fn list_user_in_folder(Authenticated(_admin): Authenticated<User>, req
     Ok(respond::ok(serialize::members_json(&members)))
 }
 
-/// POST /api/v1/admin/folder/home — cay folder de quy tu parent_id=1, moi node
+/// POST /api/v1/admin/folder/home — cay folder de quy tu con cua Home (`Folder::home_id`), moi node
 /// co `childrens` (giu nguyen ten field goc, sai chinh ta).
 pub async fn folders_home(Authenticated(admin): Authenticated<User>, _request: Request) -> respond::ApiResult {
     let all = Folder::query()
@@ -161,7 +161,12 @@ pub async fn folders_home(Authenticated(admin): Authenticated<User>, _request: R
         by_parent.entry(folder.folder_id).or_default().push(folder);
     }
     let mut trees = Vec::new();
-    for folder in by_parent.get(&Some(1)).cloned().unwrap_or_default() {
+    let home_id = Folder::home_id().await?;
+    for folder in home_id
+        .and_then(|id| by_parent.get(&Some(id)))
+        .cloned()
+        .unwrap_or_default()
+    {
         trees.push(home_node(folder, &by_parent, &admin).await?);
     }
     Ok(respond::ok_msg("Folders home.", json!(trees)))

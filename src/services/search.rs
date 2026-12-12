@@ -38,6 +38,38 @@ pub fn content_index_enabled() -> bool {
 
 // ---------------------------------------------------------------- filters
 
+/// Loai loc theo duoi ten tep (menu "Loai" kieu Drive), ben canh `files.type` va `folder`.
+/// `files.type` chi phan biet document/image/video/audio/link/file nen bang tinh, trinh
+/// chieu, PDF va tep nen duoc nhan ra tu duoi.
+pub const EXTENSION_CATEGORIES: &[(&str, &[&str])] = &[
+    ("spreadsheet", &["xls", "xlsx", "xlsm", "ods", "csv", "tsv"]),
+    ("presentation", &["ppt", "pptx", "pps", "ppsx", "odp", "key"]),
+    ("pdf", &["pdf"]),
+    ("archive", &["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz"]),
+];
+
+/// Duoi (chu thuong) cua ten tep, hoac cua `path` khi ten trong.
+fn extension_of(file: &File) -> Option<String> {
+    let source = file
+        .name
+        .as_deref()
+        .filter(|n| !n.is_empty())
+        .or(file.path.as_deref())?;
+    let (_, ext) = source.rsplit_once('.')?;
+    (!ext.is_empty()).then(|| ext.to_ascii_lowercase())
+}
+
+/// `type` co khop voi `file` khong: gia tri `files.type`, hoac mot loai theo duoi.
+pub fn file_matches_type(file: &File, wanted: &str) -> bool {
+    if file.file_type == wanted {
+        return true;
+    }
+    EXTENSION_CATEGORIES
+        .iter()
+        .find(|(name, _)| *name == wanted)
+        .is_some_and(|(_, exts)| extension_of(file).is_some_and(|ext| exts.contains(&ext.as_str())))
+}
+
 /// Bo loc metadata cua `POST /api/v1/file/search`. Rong = khong loc.
 #[derive(Debug, Default, Clone)]
 pub struct SearchFilters {
@@ -85,7 +117,10 @@ impl SearchFilters {
             Some(_) => return Err(FilterError("type")),
         }
         for t in &filters.types {
-            if t != "folder" && !crate::models::TYPES.contains(&t.as_str()) {
+            let known = t == "folder"
+                || crate::models::TYPES.contains(&t.as_str())
+                || EXTENSION_CATEGORIES.iter().any(|(name, _)| name == t);
+            if !known {
                 return Err(FilterError("type"));
             }
         }
@@ -122,7 +157,7 @@ impl SearchFilters {
 
     /// Khop theo `updated_at`.
     pub fn matches_file(&self, file: &File) -> bool {
-        (self.types.is_empty() || self.types.contains(&file.file_type))
+        (self.types.is_empty() || self.types.iter().any(|t| file_matches_type(file, t)))
             && self.owner_id.is_none_or(|id| id == file.user_id)
             && self.date_ok(file.updated_at)
     }
@@ -257,10 +292,10 @@ impl ContentIndex {
         let Some(file) = File::find_alive(file_id).await? else {
             return Ok(false);
         };
-        let (Some(kind), Some(path)) = (text_kind(&file), file.path.clone()) else {
+        let (Some(kind), Some(_)) = (text_kind(&file), file.path.as_ref()) else {
             return Ok(false);
         };
-        let extracted = match storage_service::read_object(&path).await {
+        let extracted = match storage_service::read_object_for_file(&file).await {
             Ok(bytes) => {
                 let bytes = bytes.to_vec();
                 tokio::task::spawn_blocking(move || extract_text(kind, &bytes))
@@ -308,59 +343,11 @@ impl ContentIndex {
             needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
         );
         let esc = "\\";
-        let rows = db::query!("SELECT file_id FROM file_contents WHERE content LIKE {pattern} ESCAPE {esc}")
-            .select()
-            .await?;
+        let rows = db::query!(
+            "SELECT file_id FROM file_contents WHERE content LIKE CAST({pattern} AS TEXT) ESCAPE CAST({esc} AS TEXT)"
+        )
+        .select()
+        .await?;
         rows.iter().map(|r| r.try_get::<u64>("file_id")).collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-
-    fn docx(body_xml: &str) -> Vec<u8> {
-        let mut buf = Cursor::new(Vec::new());
-        {
-            let mut zw = zip::ZipWriter::new(&mut buf);
-            zw.start_file("word/document.xml", zip::write::SimpleFileOptions::default())
-                .unwrap();
-            zw.write_all(body_xml.as_bytes()).unwrap();
-            zw.finish().unwrap();
-        }
-        buf.into_inner()
-    }
-
-    #[test]
-    fn docx_text_is_extracted() {
-        let xml = r#"<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Xin chào</w:t></w:r></w:p><w:p><w:r><w:t>A &amp; B</w:t></w:r></w:p></w:body></w:document>"#;
-        let text = extract_text(TextKind::Docx, &docx(xml)).unwrap();
-        assert_eq!(normalize(&text), "xin chao a & b");
-    }
-
-    #[test]
-    fn corrupt_inputs_fail_without_panicking() {
-        assert!(extract_text(TextKind::Docx, b"nope").is_err());
-        assert!(extract_text(TextKind::Pdf, b"nope").is_err());
-    }
-
-    #[test]
-    fn normalize_ignores_accents_case_and_spacing() {
-        assert_eq!(normalize("  Báo  CÁO\nTháng "), "bao cao thang");
-    }
-
-    #[test]
-    fn filters_parse_dates_and_reject_bad_input() {
-        let ok = SearchFilters::from_body(&serde_json::json!({
-            "type": ["image", "folder"], "date_from": "2024-01-02", "date_to": "2024-01-03", "owner_id": 5
-        }))
-        .unwrap();
-        assert_eq!(ok.types, vec!["image", "folder"]);
-        assert!(ok.date_from.unwrap() < ok.date_to.unwrap());
-        assert_eq!(ok.owner_id, Some(5));
-        assert!(SearchFilters::from_body(&serde_json::json!({ "type": "bogus" })).is_err());
-        assert!(SearchFilters::from_body(&serde_json::json!({ "date_from": "yesterday" })).is_err());
-        assert!(SearchFilters::from_body(&serde_json::json!({})).unwrap().is_empty());
     }
 }

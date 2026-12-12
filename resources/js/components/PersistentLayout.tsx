@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import AntdProvider from './AntdProvider';
 import TransferProvider from './TransferProvider';
 import TransferWidget from './TransferWidget';
 
@@ -8,9 +9,11 @@ import TransferWidget from './TransferWidget';
  */
 export default function PersistentLayout({ children }: { children?: ReactNode }) {
     return (
-        <TransferProvider>
-            {children}
-            <TransferWidget />
-        </TransferProvider>
+        <AntdProvider>
+            <TransferProvider>
+                {children}
+                <TransferWidget />
+            </TransferProvider>
+        </AntdProvider>
     );
 }

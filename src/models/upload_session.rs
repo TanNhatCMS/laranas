@@ -1,5 +1,7 @@
-use laravel::model::model;
-use laravel::time::Timestamp;
+use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::time::{Timestamp, ToSpan};
+
+use crate::models::{Folder, User};
 
 /// Phien upload chia manh (Req 11). `status`: `in_progress` | `completed` |
 /// `expired`. `last_activity_at` la moc de quet het han 24 gio.
@@ -15,4 +17,35 @@ pub struct UploadSession {
     pub last_activity_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    #[belongs_to]
+    pub user: BelongsTo<User>,
+    #[belongs_to]
+    pub folder: BelongsTo<Folder>,
+}
+
+/// Default: `in_progress` session for a 1 KiB file in 512-byte parts.
+#[factory(UploadSession)]
+pub struct UploadSessionFactory;
+
+impl UploadSessionFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<UploadSession> {
+        create!(UploadSession {
+            user: User::factory(),
+            folder: Folder::factory(),
+            file_name: format!("{}.bin", fake.unique().slug()),
+            declared_size: 1024i64,
+            part_size: 512i64,
+            status: "in_progress".to_string(),
+            last_activity_at: laravel::now(),
+        })
+    }
+
+    pub fn completed(self) -> Self {
+        self.state(|session, _| session.status("completed"))
+    }
+
+    /// Inactive for more than the 24 h window, status set to `expired`.
+    pub fn expired(self) -> Self {
+        self.state(|session, _| session.status("expired").last_activity_at(laravel::now() - 25.hours()))
+    }
 }

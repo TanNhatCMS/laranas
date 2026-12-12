@@ -30,6 +30,7 @@ import MainList from './MainList';
 import type { ComponentProps } from 'react';
 import Spinner from './Spinner';
 import Toolbar from './Toolbar';
+import ViewToggle, { DetailsButton, viewShortcut } from './drive/ViewToggle';
 
 interface BrowserShellProps {
     items: Item[];
@@ -91,6 +92,21 @@ interface BrowserShellProps {
     onPreviewChange?: (fileId: number | null) => void;
     /** Signed URL to display or download a file. */
     resolveFileUrl?: (file: FileItem) => Promise<string | null>;
+    /**
+     * Page title (Drive style). When set, a header row shows it with the list/grid toggle and the details
+     * button on the right, and the toolbar drops its own toggle.
+     */
+    title?: React.ReactNode;
+    /** Shown between the header row and the toolbar (filter chips, create forms). */
+    subheader?: React.ReactNode;
+    /**
+     * Details panel owned by the page (InfoPanel). When `onInfoOpenChange` is set, the ⓘ button toggles it, the
+     * Details action opens it, and the legacy DetailsPanel overlay is not used.
+     */
+    infoOpen?: boolean;
+    onInfoOpenChange?: (open: boolean) => void;
+    /** The single selected item, or `null` (none or several), for the page's details panel. */
+    onSelectedItemChange?: (item: Item | null) => void;
 }
 
 export default function BrowserShell({
@@ -120,6 +136,11 @@ export default function BrowserShell({
     onPreviewChange,
     resolveFileUrl,
     filterMenu,
+    title,
+    subheader,
+    infoOpen = false,
+    onInfoOpenChange,
+    onSelectedItemChange,
 }: BrowserShellProps) {
     const [view, setView] = useState<ViewMode>(() => readViewMode());
     const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
@@ -202,14 +223,39 @@ export default function BrowserShell({
         writeViewMode(v);
     }, []);
 
+    const infoOpenRef = useRef(infoOpen);
+    infoOpenRef.current = infoOpen;
+    // Alt+V then L or G switches the layout, Alt+V then D the details panel, as the tooltips say.
+    useEffect(() => {
+        let pending = false;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (isTextFieldTarget(document.activeElement)) return;
+            const result = viewShortcut(event, pending);
+            if (result.pending || result.view || result.details) event.preventDefault();
+            pending = result.pending;
+            if (result.view) changeView(result.view);
+            if (result.details) onInfoOpenChange?.(!infoOpenRef.current);
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [changeView, onInfoOpenChange]);
+
     const runAction = useCallback(
         (action: BrowserAction) => {
             if (action === 'delete') setConfirmDelete(selection.keys);
-            else if (action === 'details') setDetailsItem(items.find((i) => itemKey(i) === selection.keys[0]) ?? null);
-            else onAction(action, selection.keys);
+            else if (action === 'details') {
+                if (onInfoOpenChange) onInfoOpenChange(true);
+                else setDetailsItem(items.find((i) => itemKey(i) === selection.keys[0]) ?? null);
+            } else onAction(action, selection.keys);
         },
-        [items, onAction, selection.keys],
+        [items, onAction, onInfoOpenChange, selection.keys],
     );
+
+    const selectedItem =
+        selection.keys.length === 1 ? (items.find((i) => itemKey(i) === selection.keys[0]) ?? null) : null;
+    useEffect(() => {
+        onSelectedItemChange?.(selectedItem);
+    }, [selectedItem, onSelectedItemChange]);
 
     const startSelecting = useCallback((item: Item) => {
         setSelectMode(true);
@@ -316,8 +362,23 @@ export default function BrowserShell({
                 onExternalDrop?.(e.dataTransfer);
             }}
         >
+            {title !== undefined && !previewing && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">{title}</div>
+                    {!narrow && (
+                        <div className="flex items-center gap-2">
+                            <ViewToggle view={view} onChange={changeView} />
+                            {onInfoOpenChange && (
+                                <DetailsButton active={infoOpen} onClick={() => onInfoOpenChange(!infoOpen)} />
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+            {!previewing && subheader}
             {!previewing && (
                 <Toolbar
+                    hideViewToggle={title !== undefined}
                     view={view}
                     onViewChange={changeView}
                     onUpload={onUpload}

@@ -1,0 +1,169 @@
+use laravel::auth::Authenticated;
+use laravel::inertia::{self, props};
+use laravel::pagination::Paginator;
+use laravel::prelude::*;
+use serde_json::{Value, json};
+use spatie_query_builder::{AllowedFilter, AllowedInclude, AllowedSort, Config, QueryBuilder, Value as QueryValue};
+
+use super::service::{into_response, listing_request, page_params, run};
+use crate::http::respond;
+use crate::http::serialize::{share_link_json, user_json};
+use crate::models::{ShareLink, User};
+use crate::services::messages;
+use crate::services::role_policy::{GlobalRole, RolePolicy};
+
+fn listing_config() -> Config {
+    crate::modules::query_listing::runtime_config()
+}
+
+/// `fields` allowlist is deliberately empty (F3): model queries select every column, so any
+/// `fields[...]` parameter is rejected and sensitive columns are dropped by the serializers.
+fn user_listing(request: &Request) -> Result<QueryBuilder<User>, spatie_query_builder::Error> {
+    let query = listing_request(request)?;
+    Ok(QueryBuilder::new(User::query(), query)
+        .config(listing_config())
+        .allowed_filters([
+            AllowedFilter::partial("name", User::name),
+            AllowedFilter::partial("username", User::username),
+            AllowedFilter::exact("id").parse_strings_as::<i64>(),
+        ])
+        .allowed_sorts([
+            AllowedSort::field("id"),
+            AllowedSort::field("name"),
+            AllowedSort::field("username"),
+            AllowedSort::field("created_at"),
+        ])
+        .default_sort("-created_at")
+        .default_sort("id"))
+}
+
+fn revoked_filter() -> AllowedFilter<ShareLink> {
+    AllowedFilter::callback("revoked", |query, value: &QueryValue| {
+        let revoked = match value {
+            QueryValue::Bool(flag) => *flag,
+            QueryValue::String(text) => matches!(text.as_str(), "1" | "true"),
+            _ => false,
+        };
+        Ok(if revoked {
+            query.filter(ShareLink::revoked_at.is_not_null())
+        } else {
+            query.filter(ShareLink::revoked_at.is_null())
+        })
+    })
+}
+
+fn share_link_sorts() -> [AllowedSort<ShareLink>; 3] {
+    [
+        AllowedSort::field("id"),
+        AllowedSort::field("created_at"),
+        AllowedSort::field("expires_at"),
+    ]
+}
+
+/// The scope is applied to `base` before the request, so a filter can only narrow it.
+/// `with_created_by` is the manager-only filter that the member endpoint must not offer.
+fn share_link_listing(
+    base: laravel::db::Builder<ShareLink>,
+    request: &Request,
+    manager: bool,
+) -> Result<QueryBuilder<ShareLink>, spatie_query_builder::Error> {
+    let query = listing_request(request)?;
+    let mut filters = vec![
+        AllowedFilter::exact("shareable_type"),
+        AllowedFilter::exact("role"),
+        AllowedFilter::exact("block_download"),
+        revoked_filter(),
+    ];
+    let mut builder = QueryBuilder::new(base, query)
+        .config(listing_config())
+        .allowed_sorts(share_link_sorts())
+        .default_sort("-created_at")
+        .default_sort("id");
+    if manager {
+        filters.push(AllowedFilter::exact("created_by").parse_strings_as::<i64>());
+        builder = builder.allowed_includes([AllowedInclude::callback("creator", |query| {
+            Ok(query.with(ShareLink::creator))
+        })]);
+    }
+    Ok(builder.allowed_filters(filters))
+}
+
+fn share_link_item(link: &ShareLink) -> Value {
+    let mut value = share_link_json(link);
+    if let Some(creator) = link.creator.try_loaded() {
+        value["creator"] = user_json(creator);
+    }
+    value
+}
+
+fn envelope<M>(key: &str, page: &Paginator<M>, map: impl Fn(&M) -> Value) -> Response {
+    let items: Vec<Value> = page.items().iter().map(map).collect();
+    let paginator = Paginator::new(items, page.total(), page.per_page(), page.current_page());
+    respond::ok(json!({ key: paginator }))
+}
+
+/// GET /api/v1/admin/users — admin only. The `/admin` group already has `require_admin`;
+/// the handler re-checks so it does not depend on how the route is mounted.
+pub async fn admin_users(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    if !user.has_role("admin").await? {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    let params = page_params(&request);
+    let builder = match user_listing(&request) {
+        Ok(builder) => builder,
+        Err(error) => return into_response(error),
+    };
+    match run(builder, params).await {
+        Ok(page) => Ok(envelope("users", &page, user_json)),
+        Err(error) => into_response(error),
+    }
+}
+
+/// GET /api/v1/manager/share-links — read-only view of every share link.
+pub async fn manager_share_links(Authenticated(_user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    list_share_links(ShareLink::query(), &request, true).await
+}
+
+/// GET /api/v1/share-links — only the caller's own links.
+pub async fn member_share_links(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let scoped = ShareLink::query().filter(ShareLink::created_by.eq(user.id));
+    list_share_links(scoped, &request, false).await
+}
+
+async fn list_share_links(
+    base: laravel::db::Builder<ShareLink>,
+    request: &Request,
+    manager: bool,
+) -> respond::ApiResult {
+    let params = page_params(request);
+    let builder = match share_link_listing(base, request, manager) {
+        Ok(builder) => builder,
+        Err(error) => return into_response(error),
+    };
+    match run(builder, params).await {
+        Ok(page) => Ok(envelope("share_links", &page, share_link_item)),
+        Err(error) => into_response(error),
+    }
+}
+
+/// GET /share-links — page for any signed-in user (`Authenticate` at the mount).
+pub async fn member_share_links_page(Authenticated(_user): Authenticated<User>) -> laravel::Result<Response> {
+    Ok(inertia::render("member/ShareLinks", props! {}).into_response())
+}
+
+/// GET /manager/share-links — manager or admin; others go to `/`.
+pub async fn manager_share_links_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
+    match RolePolicy::role_of(user.id).await? {
+        GlobalRole::Manager | GlobalRole::Admin => Ok(inertia::render("manager/ShareLinks", props! {}).into_response()),
+        GlobalRole::Member => Ok(laravel::http::Redirect::to("/").into_response()),
+    }
+}
+
+/// GET /admin/users — admin only; others go to `/`.
+pub async fn admin_users_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
+    if user.has_role("admin").await? {
+        Ok(inertia::render("admin/Users", props! {}).into_response())
+    } else {
+        Ok(laravel::http::Redirect::to("/").into_response())
+    }
+}

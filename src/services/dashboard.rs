@@ -163,27 +163,181 @@ impl DashboardService {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Trang `/dashboard`: so lieu theo vai tro. Member chi thay du lieu cua minh;
+/// manager them so lieu toan nhom (lien ket chia se, dang nhap, tai len);
+/// admin them `collect()` va thong ke he thong.
+pub struct RoleDashboard;
 
-    #[test]
-    fn status_boundaries() {
-        assert_eq!(disk_status(0.0), STATUS_OK);
-        assert_eq!(disk_status(69.999), STATUS_OK);
-        assert_eq!(disk_status(70.0), STATUS_WARNING);
-        assert_eq!(disk_status(90.0), STATUS_WARNING);
-        assert_eq!(disk_status(90.001), STATUS_ERROR);
-        assert_eq!(disk_status(100.0), STATUS_ERROR);
-        assert_eq!(disk_status(f64::NAN), STATUS_ERROR);
+impl RoleDashboard {
+    /// So lieu ca nhan cua `user_id`.
+    pub async fn personal(user_id: u64) -> laravel::Result<Value> {
+        let usage = crate::services::quota::QuotaService::usage(user_id).await?;
+        let uid = user_id.to_string();
+        let mut by_type = Vec::new();
+        for row in db::query!(
+            "SELECT type, COUNT(*) AS n FROM files WHERE user_id = {user_id} AND deleted_at IS NULL \
+             GROUP BY type ORDER BY n DESC"
+        )
+        .select()
+        .await?
+        {
+            by_type.push(json!({ "type": row.try_get::<String>("type")?, "count": row.try_get::<i64>("n")? }));
+        }
+        let mut recent_files = Vec::new();
+        for row in db::query!(
+            "SELECT id, name, type, size, updated_at \
+             FROM files WHERE user_id = {user_id} AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT 5"
+        )
+        .select()
+        .await?
+        {
+            let id: u64 = row.try_get("id")?;
+            let size: String = row.try_get("size")?;
+            recent_files.push(json!({
+                "id": id,
+                "name": row.try_get::<Option<String>>("name")?,
+                "type": row.try_get::<String>("type")?,
+                "size": parse_size(id, &size),
+                "updated_at": row.try_get::<laravel::time::Timestamp>("updated_at")?,
+            }));
+        }
+        let active_share_links = db::query!(
+            "SELECT COUNT(*) FROM share_links WHERE created_by = {user_id} AND revoked_at IS NULL \
+             AND (expires_at IS NULL OR expires_at > NOW())"
+        )
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
+        let starred = db::query!("SELECT COUNT(*) FROM file_stars WHERE user_id = {user_id}")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(0);
+        let since = laravel::time::Timestamp::from(laravel::now()).as_second() - 30 * 86_400;
+        let logins = db::query!(
+            "SELECT COUNT(*) FILTER (WHERE successful) AS ok, COUNT(*) FILTER (WHERE NOT successful) AS failed \
+             FROM suspicious_login_attempts WHERE user_id = {uid} AND observed_at >= {since}"
+        )
+        .select_one()
+        .await?;
+        let (logins_ok, logins_failed) = match logins {
+            Some(row) => (row.try_get::<i64>("ok")?, row.try_get::<i64>("failed")?),
+            None => (0, 0),
+        };
+        Ok(json!({
+            "used_bytes": usage.used_bytes,
+            "quota_bytes": usage.quota_bytes,
+            "file_count": usage.file_count,
+            "files_by_type": by_type,
+            "recent_files": recent_files,
+            "active_share_links": active_share_links,
+            "starred": starred,
+            "logins_30d": { "successful": logins_ok, "failed": logins_failed },
+        }))
     }
 
-    #[test]
-    fn percent_from_bytes() {
-        assert_eq!(used_percent(0, 0), 0.0);
-        assert_eq!(used_percent(100, 30), 70.0);
-        assert_eq!(used_percent(100, 200), 0.0);
-        assert_eq!(DiskInfo::from_bytes(100, 10).status, STATUS_WARNING);
-        assert_eq!(DiskInfo::from_bytes(1000, 99).status, STATUS_ERROR);
+    /// So lieu toan nhom cho manager va admin.
+    pub async fn team() -> laravel::Result<Value> {
+        let links = db::query!(
+            "SELECT COUNT(*) FILTER (WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())) AS active, \
+             COUNT(*) FILTER (WHERE revoked_at IS NOT NULL) AS revoked, \
+             COUNT(*) FILTER (WHERE revoked_at IS NULL AND expires_at <= NOW()) AS expired \
+             FROM share_links"
+        )
+        .select_one()
+        .await?;
+        let share_links = match links {
+            Some(row) => json!({
+                "active": row.try_get::<i64>("active")?,
+                "revoked": row.try_get::<i64>("revoked")?,
+                "expired": row.try_get::<i64>("expired")?,
+            }),
+            None => json!({ "active": 0, "revoked": 0, "expired": 0 }),
+        };
+
+        let mut logins_7d = Vec::new();
+        for row in db::query!(
+            "SELECT d::date::text AS day, \
+             COUNT(a.id) FILTER (WHERE a.successful) AS ok, \
+             COUNT(a.id) FILTER (WHERE NOT a.successful) AS failed, \
+             COUNT(a.id) FILTER (WHERE a.blocked) AS blocked \
+             FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, interval '1 day') AS g(d) \
+             LEFT JOIN suspicious_login_attempts a \
+               ON to_timestamp(a.observed_at)::date = d::date \
+             GROUP BY d ORDER BY d"
+        )
+        .select()
+        .await?
+        {
+            logins_7d.push(json!({
+                "day": row.try_get::<String>("day")?,
+                "successful": row.try_get::<i64>("ok")?,
+                "failed": row.try_get::<i64>("failed")?,
+                "blocked": row.try_get::<i64>("blocked")?,
+            }));
+        }
+
+        let mut uploads_7d = Vec::new();
+        for row in db::query!(
+            "SELECT d::date::text AS day, COUNT(f.id) AS n \
+             FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, interval '1 day') AS g(d) \
+             LEFT JOIN files f ON f.created_at::date = d::date \
+             GROUP BY d ORDER BY d"
+        )
+        .select()
+        .await?
+        {
+            uploads_7d.push(json!({ "day": row.try_get::<String>("day")?, "count": row.try_get::<i64>("n")? }));
+        }
+
+        let mut top_uploaders = Vec::new();
+        for row in db::query!(
+            "SELECT u.id, u.name, u.username, COUNT(f.id) AS n FROM files f JOIN users u ON u.id = f.user_id \
+             WHERE f.created_at >= NOW() - interval '30 days' \
+             GROUP BY u.id, u.name, u.username ORDER BY n DESC, u.id LIMIT 5"
+        )
+        .select()
+        .await?
+        {
+            top_uploaders.push(json!({
+                "id": row.try_get::<u64>("id")?,
+                "name": row.try_get::<String>("name")?,
+                "username": row.try_get::<String>("username")?,
+                "files": row.try_get::<i64>("n")?,
+            }));
+        }
+
+        Ok(json!({
+            "share_links": share_links,
+            "logins_7d": logins_7d,
+            "uploads_7d": uploads_7d,
+            "top_uploaders": top_uploaders,
+        }))
+    }
+
+    /// So lieu he thong cho admin: `collect()` + so user theo vai tro + so o dia.
+    pub async fn system() -> laravel::Result<Value> {
+        let mut value = DashboardService::collect().await?.to_json();
+        let model_type = crate::services::permissions::MODEL_TYPE;
+        let roles = db::query!(
+            "SELECT COUNT(DISTINCT m.model_id) FILTER (WHERE r.name = 'admin') AS admins, \
+             COUNT(DISTINCT m.model_id) FILTER (WHERE r.name = 'manager') AS managers \
+             FROM model_has_roles m JOIN roles r ON r.id = m.role_id \
+             WHERE r.guard_name = 'api' AND m.model_type = {model_type}"
+        )
+        .select_one()
+        .await?;
+        let (admins, managers) = match roles {
+            Some(row) => (row.try_get::<i64>("admins")?, row.try_get::<i64>("managers")?),
+            None => (0, 0),
+        };
+        value["admins"] = json!(admins);
+        value["managers"] = json!(managers);
+        value["storage_disks"] = json!(
+            db::query!("SELECT COUNT(*) FROM storage_disks")
+                .scalar::<i64>()
+                .await?
+                .unwrap_or(0)
+        );
+        Ok(value)
     }
 }

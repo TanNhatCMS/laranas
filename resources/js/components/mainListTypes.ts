@@ -54,6 +54,8 @@ export interface ItemViewProps extends ItemHandlers {
     sharedIndicator?: (item: Item) => boolean;
     /** True when the current user has starred the item (row menu shows Bỏ sao). */
     starred?: boolean;
+    /** Signed-in user's id: their files show "tôi" as owner. */
+    currentUserId?: number;
     /** Inline rename: the row or tile shows a name editor while true. */
     renaming?: boolean;
     siblingNames?: readonly string[];

@@ -4,7 +4,7 @@
  * The endpoint takes the whole file in one multipart request (`token` + `files[]`), so every
  * transfer has exactly one part and no server session. HTTP 413 and 410 get fixed messages.
  */
-import { xsrfToken, type ApiEnvelope } from '../api';
+import { isCsrfFailure, PAGE_EXPIRED_MESSAGE, xsrfToken, type ApiEnvelope } from '../api';
 import type { InitRequest, InitResponse, SessionInfo, UploadTransport } from './uploadQueue';
 
 export const FILE_REQUEST_UPLOAD_PATH = '/api/v1/file-requests/upload';
@@ -62,6 +62,10 @@ export function createFileRequestTransport(
                 body: form,
                 signal,
             });
+            if (isCsrfFailure(res)) {
+                options.onRejected?.(res.status);
+                throw new Error(PAGE_EXPIRED_MESSAGE);
+            }
             const json = (await res.json().catch(() => ({}))) as ApiEnvelope;
             if (!res.ok || json.success === false) {
                 options.onRejected?.(res.status);

@@ -1,18 +1,85 @@
+use laravel::config::filesystems::Filesystems;
 use laravel::foundation::ApplicationBuilder;
-use laravel::http::middleware::{LimitUploads, PreventRequestForgery};
+use laravel::http::middleware::{LimitUploads, PreventRequestForgery, TokenMismatch};
+use laravel::model::Model;
+use laravel::prelude::Redirect;
 use laravel::{Application, inertia, model};
+use spatie_medialibrary::{DefaultPathGenerator, MediaLibrary};
 
 use crate::config::UploadConfig;
 use crate::http::guards::AuthFailure;
 use crate::http::middleware::{BearerSkipsForgery, HandleInertiaRequests};
 use crate::http::respond;
-use crate::models::User;
+use crate::models::{File, User, thumbnail_collection};
 use crate::routes;
+use crate::services::activity_log::LOG_NAME;
+use crate::services::disk_registry::{FrameworkDisks, boot_disks};
+use crate::services::messages;
+
+/// Thoi gian giu nhat ky hoat dong (ngay) cho `activitylog:clean`, khi
+/// `ACTIVITYLOG_CLEAN_AFTER_DAYS` khong dat.
+const ACTIVITY_CLEAN_AFTER_DAYS: u32 = 3650;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        // Provider chi nap `PermissionConfig` (teams=false) truoc `schema::migrate`;
+        // khong goi `spatie_permission::migrate`, khong dang ky migration nhung.
+        .with_providers(|providers| {
+            providers.add(spatie_permission::service_provider::<User, spatie_permission::Role>());
+            // Medialibrary chi luu thumbnail (collection `thumbnail` cua File).
+            providers.add(spatie_medialibrary::service_provider());
+            // Chi dung duong ghi; bang `activity_log` do migration cua LaraNAS so huu.
+            providers.add(spatie_activitylog::service_provider().without_migrations());
+            providers.add(crate::modules::response_cache::provider());
+            providers.add(crate::modules::query_listing::provider());
+            providers.add(crate::modules::suspicious_login::provider());
+            providers.add(crate::modules::missing_pages::provider());
+            providers.add(crate::modules::health::provider());
+            providers.add(crate::modules::csp::provider());
+        })
+        .with_config(|config, env| {
+            // Mac dinh cua medialibrary (disk `public`, queue `media`) khong
+            // hop LaraNAS: thumbnail nam tren FILESYSTEM_DISK nhu truoc, job
+            // don file media chay tren queue `default` cua worker hien co.
+            let mut media = config.section::<spatie_medialibrary::Config>().clone();
+            if env.get::<String>("MEDIA_DISK").is_none() {
+                media.disk = config.section::<Filesystems>().default.clone();
+            }
+            if env.get::<String>("MEDIA_QUEUE").is_none() {
+                media.queue_name = "default".into();
+            }
+            config.set(media);
+
+            // Log drive, mac dinh giu 3650 ngay (`activitylog:clean`); bang mac dinh `activity_log`.
+            let mut activity = config.section::<spatie_activitylog::Config>().clone();
+            activity.default_log_name = Some(LOG_NAME.into());
+            activity.clean_after_days = env
+                .get::<u32>("ACTIVITYLOG_CLEAN_AFTER_DAYS")
+                .filter(|days| *days > 0)
+                .unwrap_or(ACTIVITY_CLEAN_AFTER_DAYS);
+            config.set(activity);
+
+            // Chay sau default cua provider (thu tu: provider, roi configure).
+            crate::modules::response_cache::configure(config, env);
+            crate::modules::query_listing::configure(config, env);
+            crate::modules::suspicious_login::configure(config, env);
+            crate::modules::missing_pages::configure(config, env);
+            crate::modules::health::configure(config, env);
+            crate::modules::csp::configure(config, env);
+        })
+        .with_services(|app| {
+            app.instance(FrameworkDisks::default());
+            crate::modules::url_signing::register(app);
+            app.singleton(|app| async move {
+                let mut library = MediaLibrary::from_config(app.config());
+                library
+                    .path_generator(DefaultPathGenerator { prefix: "media".into() })
+                    .register_collection(File::META.morph, thumbnail_collection());
+                Ok(library)
+            });
+        })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
@@ -42,12 +109,20 @@ pub fn configure() -> ApplicationBuilder {
             // wrapper vao cuoi nhom `web` (van sau `StartSession`, truoc
             // handler).
             middleware.remove::<PreventRequestForgery>();
+            crate::modules::csp::install(middleware, config);
+            crate::modules::missing_pages::install(middleware, config);
             middleware.web(|web| {
                 web.append(LimitUploads::megabytes(upload_mb));
+                // Phai dung TRUOC inertia: chi lop ngoai moi thay HTML da render.
+                web.append(crate::modules::response_cache::CachePublic::new());
                 web.append(inertia::middleware(HandleInertiaRequests));
                 web.append(BearerSkipsForgery::new());
+                web.append(crate::modules::suspicious_login::device_cookie());
             });
         })
+        // Sau moi provider boot (ke ca migration cua refresh_database): tao
+        // Default_Disk neu can va nap Storage_Disk dang bat (Req 7.1, 7.2).
+        .booted(boot_disks)
         .with_errors(|errors, _| {
             // 401 cua guard (`AuthFailure`) tren `/api/v1/*` -> envelope
             // `{success:false, message:...}` (vong 401-envelope,
@@ -60,6 +135,21 @@ pub fn configure() -> ApplicationBuilder {
                     return None;
                 }
                 Some(respond::fail(status.as_u16(), error.message()))
+            });
+            // CSRF het han: chi Inertia duoc redirect back (303) kem flash
+            // `status`; con lai de framework tra 403 + `X-CSRF-Error`.
+            errors.render(|_: &TokenMismatch, request, _| {
+                request.header("X-Inertia")?;
+                Some(Redirect::back().status(303).with("status", messages::page_expired()))
+            });
+            // 405 tren `/api/*` luon la JSON, ke ca khi khong gui `Accept`
+            // (route API nam trong nhom web nen framework tra trang HTML).
+            errors.respond(|response, _error, request| {
+                let path = request.path();
+                if response.status().as_u16() == 405 && (path == "/api" || path.starts_with("/api/")) {
+                    return respond::message_only("Method Not Allowed").with_status(405);
+                }
+                response
             });
         })
 }

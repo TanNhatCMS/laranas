@@ -1,25 +1,26 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
-
-// Vitest runs only the new UI tests (`bun run test:ui`). The two legacy files import from
-// `bun:test` and stay on `bun test` (`bun run test`).
-const exclude = ['**/node_modules/**', 'resources/js/lib/api.test.ts', 'resources/js/types/models.test.ts'];
-
+// Frontend tests live in tests/js and import app code through the `@` alias (resources/js).
+const alias = { '@': fileURLToPath(new URL('./resources/js', import.meta.url)) };
+const exclude = ['**/node_modules/**'];
 export default defineConfig({
     test: {
         projects: [
             {
+                resolve: { alias },
                 test: {
                     name: 'node',
                     environment: 'node',
-                    include: ['resources/js/**/*.test.ts'],
+                    include: ['tests/js/**/*.test.ts'],
                     exclude,
                 },
             },
             {
+                resolve: { alias },
                 test: {
                     name: 'jsdom',
                     environment: 'jsdom',
-                    include: ['resources/js/**/*.test.tsx'],
+                    include: ['tests/js/**/*.test.tsx'],
                     exclude,
                 },
             },

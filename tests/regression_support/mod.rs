@@ -43,10 +43,12 @@ where
         .enable_all()
         .build()
         .unwrap()
-        .block_on(app.scope(async move || {
+        // Boxed: in debug builds the test future is large enough to overflow the
+        // 2 MB test thread stack on Windows when it sits on the stack.
+        .block_on(Box::pin(app.scope(async move || {
             let _disk = laravel::storage::fake("local").expect("fake local disk");
-            body(handle).await;
-        }));
+            Box::pin(body(handle)).await;
+        })));
 }
 
 pub async fn make_user(username: &str) -> User {

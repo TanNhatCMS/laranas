@@ -29,6 +29,25 @@ pub struct Members {
 }
 
 impl Folder {
+    /// Name the seeder gives the top-level folder.
+    pub const HOME_NAME: &'static str = "Home";
+
+    /// The Home folder: the live root (folder_id IS NULL) named Home, lowest id first.
+    /// Shared drive roots and other folders always have a parent, so they never match.
+    /// Production seeds it as id 1, but nothing else may assume that.
+    pub async fn home() -> laravel::Result<Option<Self>> {
+        Self::query()
+            .filter(Self::deleted_at.is_null() & Self::folder_id.is_null() & Self::name.eq(Self::HOME_NAME))
+            .order_by(Self::id)
+            .first()
+            .await
+    }
+
+    /// Id of the Home folder (see `home`).
+    pub async fn home_id() -> laravel::Result<Option<u64>> {
+        Ok(Self::home().await?.map(|home| home.id))
+    }
+
     pub async fn find_alive(id: u64) -> laravel::Result<Option<Self>> {
         Self::query()
             .filter(Self::deleted_at.is_null() & Self::id.eq(id))
@@ -299,7 +318,7 @@ impl Folder {
         Ok(self.display_breadcrumb().await?.join("/"))
     }
 
-    /// Tat ca folder con cua `parent_id` (mac dinh 1 — folder goc), moi
+    /// Tat ca folder con cua `parent_id` (Home: `Folder::home_id()`), moi
     /// node kem `childrens` de quy. Dung cho `foldersHome`.
     pub async fn get_all_children(parent_id: u64) -> laravel::Result<Vec<Self>> {
         Self::children_alive(parent_id).await
@@ -314,6 +333,35 @@ impl FolderFactory {
         create!(Folder {
             name: fake.unique().name(),
             folder_id: None::<u64>,
+        })
+    }
+}
+
+impl FolderFactory {
+    /// Home folder: top of the tree, no parent. Tests must not assume its id is 1.
+    pub fn root(self) -> Self {
+        self.state(|folder, _| folder.name("Home").folder_id(None::<u64>))
+    }
+
+    pub fn child_of(self, parent: &Folder) -> Self {
+        let parent_id = parent.id;
+        self.state(move |folder, _| folder.folder_id(Some(parent_id)))
+    }
+
+    pub fn trashed(self) -> Self {
+        self.state(|folder, _| folder.deleted_at(laravel::now()))
+    }
+
+    /// Like a folder made through the API: creates the `Folder.{id}.*` roles and
+    /// permissions and makes `author` its folder admin.
+    pub fn authored(self, author: &User) -> Self {
+        let author = author.clone();
+        self.after_creating(move |folder| {
+            let author = author.clone();
+            async move {
+                folder.init_authored_folder().await?;
+                folder.assign_roles_to_user(&author, "admin").await
+            }
         })
     }
 }

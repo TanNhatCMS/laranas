@@ -135,7 +135,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     // Best-effort cleanup of every object the case created.
     let mut paths = vec![live_path];
     if let Ok(versions) = FileVersionService::list(file_id).await {
-        paths.extend(versions.into_iter().map(|v| v.storage_path));
+        paths.extend(versions.into_iter().filter_map(|v| v.storage_path));
     }
     FileVersionService::delete_objects(&paths).await;
     result
@@ -191,7 +191,8 @@ async fn run_case(c: &Case, file_id: u64, user_id: u64, live_path: &str) -> Resu
     if newest.size != current_content.len().to_string() {
         return Err(format!("new version size {} != {}", newest.size, current_content.len()));
     }
-    if hash_content(&live_bytes(&newest.storage_path).await?) != newest.content_hash {
+    let stored = FileVersionService::content(None, newest).await.map_err(ve)?;
+    if hash_content(&stored) != newest.content_hash {
         return Err("stored bytes of the new version do not match its hash".into());
     }
 

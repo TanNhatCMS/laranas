@@ -73,6 +73,8 @@ fn application() -> laravel::Application {
             ("DB_CONNECTION", "primary"),
             ("DATABASE_URL", url.as_str()),
             ("JWT_SECRET", "share-link-access-test-secret-0123456789abc"),
+            ("APP_URL", "http://localhost"),
+            ("URL_SIGNER_KEY", "test-url-signer-key-0123456789abcdefghij"),
         ]))
         .refresh_database()
         .create()

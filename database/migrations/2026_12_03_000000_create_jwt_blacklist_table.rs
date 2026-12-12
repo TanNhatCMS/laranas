@@ -1,4 +1,4 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Blacklist JWT (logout/refresh thu hồi token) — xem ke-hoach-jwt §3.4.
 // Dat trong DB thay vi Redis: Redis tren VM chay `--save '' --appendonly
@@ -8,7 +8,7 @@ use laravel::db::AnyTransaction;
 // `expires_at` = `iat + JWT_REFRESH_TTL` cho MOI row (ca logout lan
 // refresh): sau moc nay token cu khong dung duoc o dau nua (het `exp` tu
 // lau + het cua so refresh) nen row co the xoa an toan (lazy cleanup).
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("jwt_blacklist", |table| {
             table.id();

@@ -857,8 +857,8 @@ async fn login_post_without_xsrf_succeeds(app: Application) -> laravel::Result<(
 async fn session_post_without_xsrf_is_rejected_when_cross_site(app: Application) -> laravel::Result<()> {
     let user = make_user("alice").await?;
     // Gia lap request cross-site: Sec-Fetch-Site khong phai same-origin
-    // thi CSRF phai doi token -> 419. (Test client mac dinh danh dau
-    // same-origin nen phai set header nay moi kiem duoc duong 419.)
+    // thi CSRF phai doi token -> 403 + X-CSRF-Error. (Test client mac dinh
+    // danh dau same-origin nen phai set header nay moi kiem duoc duong nay.)
     let res = app
         .post("/api/v1/auth/my-folder")
         .acting_as(&user)
@@ -867,9 +867,14 @@ async fn session_post_without_xsrf_is_rejected_when_cross_site(app: Application)
         .await;
     assert_eq!(
         res.status(),
-        419,
-        "session POST cross-site khong XSRF phai 419, body: {}",
+        403,
+        "session POST cross-site khong XSRF phai 403, body: {}",
         res.text()
+    );
+    assert_eq!(
+        res.header("x-csrf-error").unwrap_or_default(),
+        "token-mismatch",
+        "thieu header X-CSRF-Error"
     );
     Ok(())
 }

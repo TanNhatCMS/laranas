@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Gan sao (Req 9.1). Unique (user, type, id) lam cho star/unstar idempotent.
 // `starrable_type` = "file" | "folder" (morph, khong co FK).
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("file_stars", |table| {
             table.id();

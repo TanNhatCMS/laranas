@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Share link (Req 6). Chi luu SHA-256 hex cua token (`token_hash`), KHONG luu
 // token tho. `revoked_at` NULL = con hieu luc (thu hoi khong xoa row de giu
 // dau vet). `shareable_type` = "file" | "folder" (morph, khong co FK).
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("share_links", |table| {
             table.id();

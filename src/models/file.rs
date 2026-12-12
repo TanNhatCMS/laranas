@@ -1,9 +1,10 @@
 use laravel::db::{self, col, values};
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, IntoCreate, Model, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::User;
+use crate::models::{Folder, StorageDisk, User};
 use crate::services::permissions::FolderPermissions;
+use spatie_medialibrary::{Collection, HasMedia, ModelRef};
 
 pub const TYPES: [&str; 6] = ["link", "document", "image", "video", "audio", "file"];
 pub const IMAGE_MIME: [&str; 6] = [
@@ -62,9 +63,19 @@ pub struct File {
     pub size: String,
     pub folder_id: u64,
     pub user_id: u64,
+    pub disk_id: Option<u64>,
+    /// Etag cho optimistic lock: tang moi lan file doi (`services::changes`).
+    #[default]
+    pub version: i64,
+    /// SHA-256 cua noi dung hien tai (NULL voi file cu chua tinh).
+    pub checksum_sha256: Option<String>,
     pub deleted_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    #[belongs_to]
+    pub folder: BelongsTo<Folder>,
+    #[belongs_to]
+    pub user: BelongsTo<User>,
 }
 
 impl File {
@@ -159,6 +170,32 @@ impl File {
     }
 }
 
+/// Media collection holding the file's generated thumbnail (one PNG).
+pub const THUMBNAIL_COLLECTION: &str = "thumbnail";
+
+pub fn thumbnail_collection() -> Collection {
+    Collection::new(THUMBNAIL_COLLECTION).single_file()
+}
+
+impl File {
+    /// Media owner of file `id`; the media key is `i64`, so ids above `i64::MAX` are rejected.
+    pub fn media_owner_for(id: u64) -> spatie_medialibrary::Result<ModelRef> {
+        let key = i64::try_from(id)
+            .map_err(|_| spatie_medialibrary::Error::Invalid(format!("file id {id} does not fit a media owner key")))?;
+        Ok(ModelRef::new(Self::META.morph, key))
+    }
+}
+
+impl HasMedia for File {
+    fn media_owner(&self) -> spatie_medialibrary::Result<ModelRef> {
+        Self::media_owner_for(self.id)
+    }
+
+    fn media_collections(&self) -> Vec<Collection> {
+        vec![thumbnail_collection()]
+    }
+}
+
 #[factory(File)]
 pub struct FileFactory;
 
@@ -169,8 +206,31 @@ impl FileFactory {
             path: Some(fake.url()),
             file_type: fake.pick(&TYPES).to_string(),
             size: fake.number(0..100000).to_string(),
-            folder_id: 1,
-            user_id: 1,
+            folder: Folder::factory(),
+            user: User::factory(),
         })
+    }
+
+    /// Image file with a `.png` name.
+    pub fn image(self) -> Self {
+        self.state(|file, fake| {
+            file.file_type("image")
+                .name(Some(format!("{}.png", fake.unique().slug())))
+        })
+    }
+
+    /// Object path on the disk. The default is a fake URL, which no disk can store.
+    pub fn with_path(self, path: impl Into<String>) -> Self {
+        let path = path.into();
+        self.state(move |file, _| file.path(Some(path.clone())))
+    }
+
+    pub fn trashed(self) -> Self {
+        self.state(|file, _| file.deleted_at(laravel::now()))
+    }
+
+    pub fn on_disk(self, disk: &StorageDisk) -> Self {
+        let disk_id = disk.id;
+        self.state(move |file, _| file.disk_id(Some(disk_id)))
     }
 }

@@ -10,11 +10,11 @@
 //! object, or an unsupported (SVG) path. Then:
 //! - `generate` reports the failure as an error (the job logs it / records it
 //!   in `failed_jobs`), except for SVG, which is skipped with `Ok`;
-//! - no thumbnail object is written;
+//! - no thumbnail object or `thumbnail` media row is written;
 //! - `load_or_placeholder` still answers with a type-icon SVG placeholder;
 //! - the file record and its source object are unchanged (upload intact).
 
-use app::models::File;
+use app::models::{File, THUMBNAIL_COLLECTION};
 use app::services::thumbnails::{ThumbnailService, thumbnail_path};
 use laravel::db;
 use laravel::storage::{self, Bytes};
@@ -155,6 +155,17 @@ async fn check_case(c: &Source) -> Result<(), String> {
     // No thumbnail object was produced.
     if storage::get(&thumbnail_path(file_id)).await.is_ok() {
         return Err("a thumbnail object exists after a failed generation".into());
+    }
+    let library = laravel::resolve::<spatie_medialibrary::MediaLibrary>()
+        .await
+        .map_err(e)?;
+    let owner = File::media_owner_for(file_id).map_err(|err| err.to_string())?;
+    if library
+        .has_media(&owner, THUMBNAIL_COLLECTION)
+        .await
+        .map_err(|err| err.to_string())?
+    {
+        return Err("a thumbnail media row exists after a failed generation".into());
     }
 
     // The upload record is intact.

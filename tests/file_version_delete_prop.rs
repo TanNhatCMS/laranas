@@ -5,11 +5,12 @@
 //! overwrites it `versions` times via `FileVersionService::replace`, then runs the
 //! permanent-delete sequence used by the handlers (`detach_all` inside a
 //! transaction together with `force_delete`, then `delete_objects`). Afterwards
-//! no `file_versions` row and no stored version object may remain, while another
-//! file's versions are untouched.
+//! no `file_versions` row remains, every blob's `ref_count` still equals its
+//! `version_chunks` rows (chunks shared with another file keep their reference)
+//! and another file's versions are untouched.
 
 use app::models::File;
-use app::services::file_versions::{FileVersionService, version_storage_path};
+use app::services::file_versions::{FileVersion, FileVersionService};
 use laravel::db;
 use laravel::storage::{self, Bytes};
 use proptest::prelude::*;
@@ -144,9 +145,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
         return Err("expected at least one version before delete".into());
     }
     for v in &target_before {
-        if !storage::exists(&v.storage_path).await.map_err(e)? {
-            return Err(format!("version {} object missing before delete", v.version_number));
-        }
+        readable(v).await?;
     }
 
     // Permanent-delete sequence, as in the files handler.
@@ -160,12 +159,9 @@ async fn check_case(c: &Case) -> Result<(), String> {
     .map_err(e)?;
     FileVersionService::delete_objects(&paths).await;
 
-    if paths.len() != target_before.len() {
-        return Err(format!(
-            "detach_all returned {} paths, expected {}",
-            paths.len(),
-            target_before.len()
-        ));
+    // Versions live in the chunk store: there is no per-version object to delete.
+    if !paths.is_empty() {
+        return Err(format!("detach_all returned object paths {paths:?}"));
     }
     let rows = db::query!("SELECT COUNT(*) FROM file_versions WHERE file_id = {target}")
         .scalar::<i64>()
@@ -175,14 +171,30 @@ async fn check_case(c: &Case) -> Result<(), String> {
     if rows != 0 {
         return Err(format!("{rows} version rows remain"));
     }
-    for v in &target_before {
-        if storage::exists(&v.storage_path).await.map_err(e)? {
-            return Err(format!("stored object of version {} remains", v.version_number));
-        }
-        let by_number = version_storage_path(target, v.version_number);
-        if storage::exists(&by_number).await.map_err(e)? {
-            return Err(format!("object {by_number} remains"));
-        }
+    let chunk_rows = db::query!(
+        "SELECT COUNT(*) FROM version_chunks c JOIN file_versions v ON v.id = c.file_version_id \
+         WHERE v.file_id = {target}"
+    )
+    .scalar::<i64>()
+    .await
+    .map_err(e)?
+    .unwrap_or(0);
+    if chunk_rows != 0 {
+        return Err(format!("{chunk_rows} manifest rows remain"));
+    }
+    let drifted = db::query!(
+        "SELECT COUNT(*) FROM blobs b WHERE b.ref_count <> \
+         (SELECT COUNT(*) FROM version_chunks c WHERE c.chunk_hash = b.hash) \
+         OR (b.ref_count = 0) <> (b.orphaned_at IS NOT NULL)"
+    )
+    .scalar::<i64>()
+    .await
+    .map_err(e)?
+    .unwrap_or(0);
+    if drifted != 0 {
+        return Err(format!(
+            "{drifted} blobs have a ref_count that does not match their manifests"
+        ));
     }
 
     // Other files are unaffected.
@@ -191,11 +203,16 @@ async fn check_case(c: &Case) -> Result<(), String> {
         return Err("another file's versions changed".into());
     }
     for v in &other_after {
-        if !storage::exists(&v.storage_path).await.map_err(e)? {
-            return Err("another file's version object was removed".into());
-        }
+        readable(v).await?;
     }
     Ok(())
+}
+
+async fn readable(version: &FileVersion) -> Result<(), String> {
+    FileVersionService::content(None, version)
+        .await
+        .map(|_| ())
+        .map_err(|err| format!("version {} is not readable: {err:?}", version.version_number))
 }
 
 // Feature: laranas-drive-parity, Property 16: Permanent file deletion removes all versions
