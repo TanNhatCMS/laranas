@@ -223,6 +223,7 @@ impl FileVersionService {
         let hash = hash_content(&current);
         let size_text = current.len().to_string();
         let new_size_text = next_size.to_string();
+        let next_hash = hash_content(&next);
 
         // Blob moi mo coi cho toi khi `retain`: neu transaction loi, GC don.
         let chunks = Self::store_chunks(disk_id, &current).await?;
@@ -240,8 +241,10 @@ impl FileVersionService {
             let now: Timestamp = laravel::now().into();
             db::table("files")
                 .filter(col("id").eq(file_id))
-                .update(values! { size: new_size_text.clone(), updated_at: now })
+                .update(values! { size: new_size_text.clone(), checksum_sha256: next_hash.clone(), updated_at: now })
                 .await?;
+            // Noi dung song doi: manifest cu (neu co) khong con dung.
+            Self::release_current_manifest(file_id).await?;
             let pruned = Self::prune_rows(file_id, account, limit).await?;
             file_disk::put(disk_id, live_path, next.clone())
                 .await
@@ -281,6 +284,26 @@ impl FileVersionService {
         ChunkStore::retain(&hashes)
             .await
             .map_err(|err| laravel::Error::msg(err.to_string()))
+    }
+
+    /// Bo manifest cua noi dung hien tai (`file_chunks`) va tra tham chieu
+    /// blob cua no. Goi trong transaction cua thao tac doi noi dung / xoa file.
+    pub async fn release_current_manifest(file_id: u64) -> laravel::Result<()> {
+        let rows = db::query!("SELECT chunk_hash FROM file_chunks WHERE file_id = {file_id}")
+            .select()
+            .await?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let hashes = rows
+            .iter()
+            .map(|row| row.try_get::<String>("chunk_hash"))
+            .collect::<laravel::Result<Vec<_>>>()?;
+        ChunkStore::release(&hashes).await?;
+        db::query!("DELETE FROM file_chunks WHERE file_id = {file_id}")
+            .update()
+            .await?;
+        Ok(())
     }
 
     async fn chunk_hashes(version_id: u64) -> laravel::Result<Vec<String>> {
@@ -368,7 +391,9 @@ impl FileVersionService {
         Ok(report)
     }
 
-    async fn convert_to_chunks(disk_id: Option<u64>, version: &FileVersion) -> Result<(), VersionError> {
+    /// Chuyen mot phien ban kieu cu sang chunk (dung cho backfill va khi client
+    /// hoi manifest cua phien ban chua chuyen).
+    pub async fn convert_to_chunks(disk_id: Option<u64>, version: &FileVersion) -> Result<(), VersionError> {
         let bytes = Self::content(disk_id, version).await?;
         if hash_content(&bytes) != version.content_hash {
             return Err(VersionError::HashMismatch);
@@ -403,6 +428,7 @@ impl FileVersionService {
         for version in Self::list(file_id).await? {
             paths.extend(Self::release(&version).await?);
         }
+        Self::release_current_manifest(file_id).await?;
         db::query!("DELETE FROM file_versions WHERE file_id = {file_id}")
             .update()
             .await?;

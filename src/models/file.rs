@@ -67,6 +67,8 @@ pub struct File {
     /// Etag cho optimistic lock: tang moi lan file doi (`services::changes`).
     #[default]
     pub version: i64,
+    /// SHA-256 cua noi dung hien tai (NULL voi file cu chua tinh).
+    pub checksum_sha256: Option<String>,
     pub deleted_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

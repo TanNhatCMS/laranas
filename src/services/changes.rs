@@ -195,7 +195,7 @@ impl Changes {
 
     /// Folder (ke ca trong thung rac) ma user co quyen `read`; `None` = admin
     /// toan cuc, doc tat ca.
-    async fn readable_folders(user: &User) -> laravel::Result<Option<HashSet<u64>>> {
+    pub async fn readable_folders(user: &User) -> laravel::Result<Option<HashSet<u64>>> {
         if user.has_role("admin").await? {
             return Ok(None);
         }

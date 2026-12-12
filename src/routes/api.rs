@@ -5,8 +5,9 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, admin_disks, auth, authorize, change_cursors, changes, comments, dashboard, drive, file_requests, files,
-    folders, quota, share_links, shared_drives, uploads, user_roles,
+    activity, admin_disks, auth, authorize, change_cursors, changes, chunk_negotiations, chunks, comments, dashboard,
+    drive, file_commits, file_manifests, file_requests, files, folders, quota, share_links, shared_drives, uploads,
+    user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -134,6 +135,13 @@ pub fn routes(route: &mut Router) {
         route.post("/activity", activity::feed);
         route.post("/changes", changes::index);
         route.post("/changes/cursor", change_cursors::show);
+        // Delta upload (P4). Chunk la byte tho, toi da 8 MiB > `LimitBody` 2 MiB.
+        route.post("/chunk-negotiations", chunk_negotiations::store);
+        route.put("/chunks", chunks::store).middleware(LimitBody::megabytes(9));
+        route.post("/chunks", chunks::store).middleware(LimitBody::megabytes(9));
+        route.post("/chunks/show", chunks::show);
+        route.post("/file-commits", file_commits::store);
+        route.post("/files/manifest", file_manifests::show);
         route.post("/share-links/create", share_links::create);
         route.post("/share-links/list", share_links::list);
         route.post("/share-links/revoke", share_links::revoke);
