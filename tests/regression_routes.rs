@@ -383,6 +383,7 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
                 "size",
                 "folder_id",
                 "user_id",
+                "version",
                 "deleted_at",
                 "created_at",
                 "updated_at",

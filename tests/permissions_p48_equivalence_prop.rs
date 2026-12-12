@@ -79,7 +79,18 @@ struct Model {
     assigned: BTreeSet<(usize, &'static str)>,
 }
 
+/// Roles `app::seeders::roles` creates in every test database (`seed_once` in `app::testing`).
+const SEEDED_ROLES: &[&str] = &["admin", "manager"];
+
 impl Model {
+    /// The state of a fresh test database: only the seeded global roles.
+    fn seeded() -> Self {
+        Self {
+            roles: SEEDED_ROLES.iter().copied().collect(),
+            ..Self::default()
+        }
+    }
+
     fn apply(&mut self, op: &Op) {
         match *op {
             Op::EnsureRole(r) => {
@@ -138,7 +149,7 @@ async fn run_case(ops: &[Op]) -> Result<(), String> {
         ids.push(user.id);
     }
 
-    let mut model = Model::default();
+    let mut model = Model::seeded();
     for op in ops {
         match *op {
             Op::EnsureRole(r) => drop(permissions::ensure_role(ROLES[r]).await.map_err(e)?),
