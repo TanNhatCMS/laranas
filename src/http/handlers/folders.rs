@@ -10,6 +10,7 @@ use crate::models::{File, Folder, FolderShortcut, User};
 use crate::services::activity_log::{
     ACTION_CREATED, ACTION_DELETED, ACTION_MOVED, ACTION_RENAMED, ACTION_RESTORED, ActivityLogService,
 };
+use crate::services::changes::{ChangeAction, Changes};
 use crate::services::file_versions::FileVersionService;
 use crate::services::messages;
 use crate::services::quota::QuotaService;
@@ -171,6 +172,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     user.assign_role(&format!("Folder.{}.admin", folder.id)).await?;
     folder.assign_role_after_create(&parent_folder).await?;
     ActivityLogService::record_folder(&user, ACTION_CREATED, folder.id, None).await;
+    Changes::record_folder(Some(user.id), ChangeAction::Created, folder.id).await?;
 
     let perms = folder.folder_permission(&user).await?;
     let folder_json = serialize::folder_json(&folder, &perms);
@@ -241,6 +243,14 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
         let props = json!({ "from_folder_id": old_parent, "to_folder_id": folder.folder_id });
         ActivityLogService::record_folder(&user, ACTION_MOVED, id, Some(props)).await;
     }
+    let action = if folder.folder_id != old_parent {
+        ChangeAction::Moved
+    } else if folder.name != old_name {
+        ChangeAction::Renamed
+    } else {
+        ChangeAction::Updated
+    };
+    Changes::record_folder(Some(user.id), action, id).await?;
     let perms = folder.folder_permission(&user).await?;
     Ok(respond::message_with_data(
         "Đã chỉnh sửa thư mục!",
@@ -266,11 +276,13 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
         folder.delete_files_in_storage().await?;
         force_delete_with_quota(&folder).await?;
         ActivityLogService::record_folder(&user, ACTION_DELETED, folder.id, Some(json!({ "permanent": true }))).await;
+        Changes::record_folder(Some(user.id), ChangeAction::Deleted, folder.id).await?;
         messages::deleted_permanently("Thư mục")
     } else {
         folder.soft_delete().await?;
         folder.delete_children().await?;
         ActivityLogService::record_folder(&user, ACTION_DELETED, folder.id, None).await;
+        Changes::record_folder(Some(user.id), ChangeAction::Trashed, folder.id).await?;
         messages::deleted("Thư mục")
     };
 
@@ -325,6 +337,7 @@ pub async fn restore(Authenticated(user): Authenticated<User>, request: Request)
     folder.restore().await?;
     folder.restore_children().await?;
     ActivityLogService::record_folder(&user, ACTION_RESTORED, folder.id, None).await;
+    Changes::record_folder(Some(user.id), ChangeAction::Restored, folder.id).await?;
 
     Ok(respond::ok_msg(
         "Thư mục đã được khôi phục!",
@@ -347,6 +360,7 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     folder.delete_files_in_storage().await?;
     force_delete_with_quota(&folder).await?;
     ActivityLogService::record_folder(&user, ACTION_DELETED, folder.id, Some(json!({ "permanent": true }))).await;
+    Changes::record_folder(Some(user.id), ChangeAction::Deleted, folder.id).await?;
     Ok(respond::message_with_data(
         messages::deleted_permanently("Thư mục"),
         json!({ "folder": { "id": folder.id, "name": folder.name } }),

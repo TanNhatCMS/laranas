@@ -20,6 +20,7 @@ use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, User};
 use crate::services::activity_log::{ACTION_CREATED, ACTION_UPDATED, ActivityLogService};
+use crate::services::changes::{ChangeAction, Changes};
 use crate::services::file_disk;
 use crate::services::file_versions::VersionError;
 use crate::services::messages;
@@ -222,9 +223,16 @@ pub async fn complete(
         Err(err) => return upload_error_response(err),
     };
     let replaced = matches!(completed, Completed::Replaced(_));
-    let file = completed.file();
+    let mut file = completed.file().clone();
     let action = if replaced { ACTION_UPDATED } else { ACTION_CREATED };
     ActivityLogService::record_file(&user, action, file.id, None).await;
+    let change = if replaced {
+        file.version = Changes::claim_file(file.id, None).await?.unwrap_or(file.version);
+        ChangeAction::Updated
+    } else {
+        ChangeAction::Created
+    };
+    Changes::record_file(Some(user.id), change, file.id, file.folder_id, None).await?;
     if file.file_type == "image" {
         ThumbnailJob::queue_for(file.id).await;
     }
@@ -233,6 +241,6 @@ pub async fn complete(
     let upload_by = file.upload_by_name().await?;
     Ok(respond::ok_msg(
         "Tải lên thành công!",
-        json!({ "file": serialize::file_json(file, &perms, &upload_by), "replaced": replaced }),
+        json!({ "file": serialize::file_json(&file, &perms, &upload_by), "replaced": replaced }),
     ))
 }

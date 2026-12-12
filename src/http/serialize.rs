@@ -64,6 +64,7 @@ pub fn file_json(file: &File, perms: &FolderPermissions, upload_by: &str) -> Val
         "size": size,
         "folder_id": file.folder_id,
         "user_id": file.user_id,
+        "version": file.version,
         "deleted_at": file.deleted_at,
         "created_at": file.created_at,
         "updated_at": file.updated_at,

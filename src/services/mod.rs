@@ -1,5 +1,6 @@
 pub mod accents;
 pub mod activity_log;
+pub mod changes;
 pub mod chunk_store;
 pub mod comments;
 pub mod dashboard;

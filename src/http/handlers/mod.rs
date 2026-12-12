@@ -2,6 +2,8 @@ pub mod activity;
 pub mod admin_disks;
 pub mod auth;
 pub mod authorize;
+pub mod change_cursors;
+pub mod changes;
 pub mod comments;
 pub mod common;
 pub mod dashboard;

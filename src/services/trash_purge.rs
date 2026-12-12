@@ -13,6 +13,7 @@ use laravel::db;
 use laravel::time::{Timestamp, ToSpan};
 
 use crate::models::{File, Folder};
+use crate::services::changes::{ChangeAction, Changes};
 use crate::services::file_disk;
 use crate::services::file_versions::FileVersionService;
 use crate::services::quota::QuotaService;
@@ -149,6 +150,7 @@ impl TrashPurger {
         .await?;
         FileVersionService::delete_objects_of(&version_paths).await;
         ThumbnailService::delete(file.id).await;
+        Changes::record_file(None, ChangeAction::Deleted, file.id, file.folder_id, None).await?;
         if file_type != "link" && file.path.is_some() {
             storage_service::delete_object_for_file(&file).await?;
         }
@@ -182,6 +184,7 @@ impl TrashPurger {
         .await?;
         FileVersionService::delete_objects_of(&version_paths).await;
         ThumbnailService::delete_many(&file_ids).await;
+        Changes::record_folder(None, ChangeAction::Deleted, folder.id).await?;
         Ok(())
     }
 }

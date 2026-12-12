@@ -5,8 +5,8 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, admin_disks, auth, authorize, comments, dashboard, drive, file_requests, files, folders, quota,
-    share_links, shared_drives, uploads, user_roles,
+    activity, admin_disks, auth, authorize, change_cursors, changes, comments, dashboard, drive, file_requests, files,
+    folders, quota, share_links, shared_drives, uploads, user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -132,6 +132,8 @@ pub fn routes(route: &mut Router) {
         route.post("/comments", comments::index);
         route.post("/comments/create", comments::store);
         route.post("/activity", activity::feed);
+        route.post("/changes", changes::index);
+        route.post("/changes/cursor", change_cursors::show);
         route.post("/share-links/create", share_links::create);
         route.post("/share-links/list", share_links::list);
         route.post("/share-links/revoke", share_links::revoke);

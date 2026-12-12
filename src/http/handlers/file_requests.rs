@@ -16,6 +16,7 @@ use crate::http::{respond, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, Folder, User};
 use crate::services::activity_log::{ACTION_CREATED, ACTION_SHARED, ActivityLogService};
+use crate::services::changes::{ChangeAction, Changes};
 use crate::services::file_disk;
 use crate::services::file_requests::{CreateError, FileRequestService, UploadDecision, decide, is_expired};
 use crate::services::messages;
@@ -175,6 +176,7 @@ pub async fn upload(Valid(input): Valid<PublicUploadInput>) -> respond::ApiResul
             ThumbnailJob::queue_for(file.id).await;
         }
         ContentIndexJob::queue_for(file.id).await;
+        Changes::record_file(None, ChangeAction::Created, file.id, file.folder_id, None).await?;
         ActivityLogService::record(
             None,
             ACTION_CREATED,

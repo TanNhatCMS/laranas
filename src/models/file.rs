@@ -64,6 +64,9 @@ pub struct File {
     pub folder_id: u64,
     pub user_id: u64,
     pub disk_id: Option<u64>,
+    /// Etag cho optimistic lock: tang moi lan file doi (`services::changes`).
+    #[default]
+    pub version: i64,
     pub deleted_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
