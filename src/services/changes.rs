@@ -15,7 +15,7 @@ use laravel::db;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::User;
+use crate::models::{Folder, User};
 use crate::services::permissions;
 
 /// So dong toi da moi lan doc.
@@ -51,6 +51,8 @@ pub struct Change {
     pub id: u64,
     pub folder_id: u64,
     pub previous_folder_id: Option<u64>,
+    /// Cha cua folder thay doi (NULL voi file).
+    pub parent_folder_id: Option<u64>,
     pub item_type: String,
     pub item_id: u64,
     pub action: String,
@@ -65,11 +67,23 @@ pub struct VersionConflict {
     pub current_version: i64,
 }
 
+struct NewChange<'a> {
+    actor_id: Option<u64>,
+    action: ChangeAction,
+    item_type: &'a str,
+    item_id: u64,
+    folder_id: u64,
+    previous_folder_id: Option<u64>,
+    parent_folder_id: Option<u64>,
+    version: Option<i64>,
+}
+
 fn row_to_change(row: &db::Row) -> laravel::Result<Change> {
     Ok(Change {
         id: row.try_get("id")?,
         folder_id: row.try_get("folder_id")?,
         previous_folder_id: row.try_get("previous_folder_id")?,
+        parent_folder_id: row.try_get("parent_folder_id")?,
         item_type: row.try_get("item_type")?,
         item_id: row.try_get("item_id")?,
         action: row.try_get("action")?,
@@ -120,36 +134,57 @@ impl Changes {
         let version = db::query!("SELECT version FROM files WHERE id = {file_id}")
             .scalar::<i64>()
             .await?;
-        Self::insert(
+        Self::insert(NewChange {
             actor_id,
             action,
-            "file",
-            file_id,
+            item_type: "file",
+            item_id: file_id,
             folder_id,
             previous_folder_id,
+            parent_folder_id: None,
             version,
-        )
+        })
         .await
     }
 
-    pub async fn record_folder(actor_id: Option<u64>, action: ChangeAction, folder_id: u64) -> laravel::Result<u64> {
-        Self::insert(actor_id, action, "folder", folder_id, folder_id, None, None).await
-    }
-
-    async fn insert(
+    /// Ghi thay doi cua folder. `folder.folder_id` (cha hien tai) de nguoi xem
+    /// folder cha cung thay; `previous_parent` la cha cu khi di chuyen.
+    pub async fn record_folder(
         actor_id: Option<u64>,
         action: ChangeAction,
-        item_type: &str,
-        item_id: u64,
-        folder_id: u64,
-        previous_folder_id: Option<u64>,
-        version: Option<i64>,
+        folder: &Folder,
+        previous_parent: Option<u64>,
     ) -> laravel::Result<u64> {
+        Self::insert(NewChange {
+            actor_id,
+            action,
+            item_type: "folder",
+            item_id: folder.id,
+            folder_id: folder.id,
+            previous_folder_id: previous_parent,
+            parent_folder_id: folder.folder_id,
+            version: None,
+        })
+        .await
+    }
+
+    async fn insert(change: NewChange<'_>) -> laravel::Result<u64> {
+        let NewChange {
+            actor_id,
+            action,
+            item_type,
+            item_id,
+            folder_id,
+            previous_folder_id,
+            parent_folder_id,
+            version,
+        } = change;
         let action = action.as_str();
         let id = db::query!(
-            "INSERT INTO changes (folder_id, previous_folder_id, item_type, item_id, action, version, actor_id) \
-             VALUES ({folder_id}, {previous_folder_id}, {item_type}, {item_id}, {action}, {version}, {actor_id}) \
-             RETURNING id"
+            "INSERT INTO changes \
+             (folder_id, previous_folder_id, parent_folder_id, item_type, item_id, action, version, actor_id) \
+             VALUES ({folder_id}, {previous_folder_id}, {parent_folder_id}, {item_type}, {item_id}, {action}, \
+             {version}, {actor_id}) RETURNING id"
         )
         .scalar::<i64>()
         .await?
@@ -172,7 +207,7 @@ impl Changes {
         let limit = limit.clamp(1, MAX_CHANGES);
         let rows = match Self::readable_folders(user).await? {
             None => db::query!(
-                "SELECT id, folder_id, previous_folder_id, item_type, item_id, action, version, actor_id, created_at \
+                "SELECT id, folder_id, previous_folder_id, parent_folder_id, item_type, item_id, action, version, actor_id, created_at \
                      FROM changes WHERE id > {cursor} ORDER BY id LIMIT {limit}"
             )
             .select()
@@ -181,9 +216,10 @@ impl Changes {
             Some(folders) => {
                 let folders: Vec<u64> = folders.into_iter().collect();
                 db::query!(
-                    "SELECT id, folder_id, previous_folder_id, item_type, item_id, action, version, actor_id, created_at \
+                    "SELECT id, folder_id, previous_folder_id, parent_folder_id, item_type, item_id, action, version, actor_id, created_at \
                      FROM changes WHERE id > {cursor} \
-                     AND (folder_id IN ({...folders}) OR previous_folder_id IN ({...folders})) \
+                     AND (folder_id IN ({...folders}) OR previous_folder_id IN ({...folders}) \
+                     OR parent_folder_id IN ({...folders})) \
                      ORDER BY id LIMIT {limit}"
                 )
                 .select()

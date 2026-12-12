@@ -11,6 +11,7 @@ import ShareDialog from '../components/ShareDialog';
 import VersionHistory from '../components/VersionHistory';
 import PermissionDialog from '../components/PermissionDialog';
 import UploadMenu from '../components/UploadMenu';
+import { useChangeFeed } from '../components/useChangeFeed';
 import { useUploadFlow } from '../components/useUploadFlow';
 import { fromFileList } from '../lib/browser/uploadFlow';
 import TrashList from './TrashList';
@@ -525,6 +526,8 @@ export default function MyDrive({ onShare }: MyDriveProps = {}) {
         existingNames: allItems.map((i) => i.name),
         onTransferCompleted: () => void refreshRef.current(),
     });
+    // Another tab, device or user changed this folder: reload it.
+    useChangeFeed(view === 'main' && current ? current.id : null, () => void refreshRef.current());
 
     const [infoOpen, setInfoOpen] = useInfoPanel();
     const [selectedItem, setSelectedItem] = useState<Item | null>(null);

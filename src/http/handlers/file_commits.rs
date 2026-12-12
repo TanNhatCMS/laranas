@@ -25,6 +25,7 @@ pub(crate) fn sync_error_response(err: SyncError) -> respond::ApiResult {
         SyncError::Invalid(message) => Ok(respond::bad_request(message)),
         SyncError::NotFound => Ok(respond::not_found(messages::not_found("Tập tin hoặc chunk"))),
         SyncError::NameTaken => Ok(respond::bad_request(messages::unique("Name"))),
+        SyncError::TooLarge => Ok(respond::fail(413, "Tập tin quá lớn cho tải lên delta.")),
         SyncError::QuotaExceeded(exceeded) => Ok(respond::quota_exceeded(exceeded.used_bytes, exceeded.quota_bytes)),
         SyncError::MissingChunks(missing) => Ok(fail_with(
             400,

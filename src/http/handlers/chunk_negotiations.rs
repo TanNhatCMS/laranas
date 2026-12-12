@@ -10,7 +10,7 @@ use crate::services::messages;
 use crate::services::sync_commits::{ChunkRef, NegotiationInput, SyncCommits};
 
 /// POST /api/v1/chunk-negotiations — `{folder_id, file_id?, name, size,
-/// checksum_sha256, base_version?, chunks:[{hash, size}]}`. Tra
+/// checksum_sha256?, base_version?, chunks:[{hash, size}]}` (toi da 64 MiB). Tra
 /// `{negotiation_id, missing:[hash], expires_at}`: client chi gui bytes cua
 /// cac hash trong `missing` (`PUT /api/v1/chunks?hash=`) roi goi
 /// `POST /api/v1/file-commits`.
@@ -24,9 +24,6 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     };
     let Some(size) = validate::as_i64(&body, "size").filter(|size| *size >= 0) else {
         return Ok(respond::bad_request(messages::required("size")));
-    };
-    let Some(checksum) = validate::as_str(&body, "checksum_sha256") else {
-        return Ok(respond::bad_request(messages::required("checksum_sha256")));
     };
     let Some(items) = body.get("chunks").and_then(|chunks| chunks.as_array()) else {
         return Ok(respond::bad_request(messages::required("chunks")));
@@ -42,7 +39,9 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         });
     }
     let file_id = validate::as_u64(&body, "file_id");
-    let permission = if file_id.is_some() { "update" } else { "create" };
+    // Trung ten thi ghi de file do: can them quyen `update`, nhu upload thuong.
+    let replaces = file_id.is_some() || SyncCommits::existing_named(folder_id, name).await?.is_some();
+    let permission = if replaces { "update" } else { "create" };
     if let Some(err) = check_folder_permission(&user, folder_id, permission, false).await? {
         return Ok(err);
     }
@@ -52,7 +51,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         file_id,
         name: name.to_string(),
         size,
-        checksum_sha256: checksum.to_string(),
+        checksum_sha256: validate::as_str(&body, "checksum_sha256").map(str::to_string),
         base_version: validate::as_i64(&body, "base_version"),
         chunks,
     };

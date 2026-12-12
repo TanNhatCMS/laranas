@@ -294,3 +294,90 @@ async fn changes_are_paged_by_cursor(app: Application) -> laravel::Result<()> {
     assert_eq!(rest["data"]["next_cursor"], second["data"]["next_cursor"]);
     Ok(())
 }
+
+#[laravel::test]
+async fn folder_changes_name_the_parent_folder(app: Application) -> laravel::Result<()> {
+    let admin = support::user_with_role("admin").await?;
+    let parent = folder_with_roles().await?;
+    let other = folder_with_roles().await?;
+
+    let created = app
+        .post("/api/v1/folders/create")
+        .acting_as(&admin)
+        .json(json!({ "name": "Child", "id": parent.id }))
+        .await;
+    created.assert_ok();
+    let child = created.json()["data"]["folder"]["id"].as_u64().expect("folder id");
+    app.post("/api/v1/folders/update")
+        .acting_as(&admin)
+        .json(json!({ "id": child, "name": "Child", "folder_id": other.id }))
+        .await
+        .assert_ok();
+
+    let rows: Vec<(String, Option<u64>, Option<u64>)> = db::query!(
+        "SELECT action, parent_folder_id, previous_folder_id FROM changes WHERE item_type = 'folder' AND item_id = {child} ORDER BY id"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|row| {
+        (
+            row.try_get::<String>("action").unwrap(),
+            row.try_get::<Option<u64>>("parent_folder_id").unwrap(),
+            row.try_get::<Option<u64>>("previous_folder_id").unwrap(),
+        )
+    })
+    .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("created".to_string(), Some(parent.id), None),
+            ("moved".to_string(), Some(other.id), Some(parent.id)),
+        ]
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_long_poll_waits_for_a_change_and_returns_at_once_when_there_is_one(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let admin = support::user_with_role("admin").await?;
+    let folder = folder_with_roles().await?;
+    let file = file_in(&folder, &admin).await?;
+    let cursor = app
+        .post("/api/v1/changes/cursor")
+        .acting_as(&admin)
+        .json(json!({}))
+        .await
+        .json()["data"]["cursor"]
+        .as_u64()
+        .expect("cursor");
+
+    let started = std::time::Instant::now();
+    let empty = app
+        .post("/api/v1/changes")
+        .acting_as(&admin)
+        .json(json!({ "cursor": cursor, "wait": 1 }))
+        .await
+        .json();
+    assert_eq!(empty["data"]["changes"], json!([]));
+    assert!(
+        started.elapsed() >= std::time::Duration::from_millis(900),
+        "the request waited"
+    );
+
+    rename(&app, &admin, &file, "waited.png", 1).await.assert_ok();
+    let started = std::time::Instant::now();
+    let found = app
+        .post("/api/v1/changes")
+        .acting_as(&admin)
+        .json(json!({ "cursor": cursor, "wait": 25 }))
+        .await
+        .json();
+    assert_eq!(found["data"]["changes"][0]["action"], json!("renamed"));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "a change returns at once"
+    );
+    Ok(())
+}

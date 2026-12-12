@@ -8,7 +8,9 @@
 //!   file / phien ban trong folder ho co quyen `read`). Chunk chi nguoi khac co
 //!   van bi bao thieu: client phai gui bytes (chung minh so huu); blob da co thi
 //!   bytes bi bo, khong luu them. Tai chunk ve cung theo luat do.
-//! - Commit ghep chunk thanh noi dung, kiem `checksum_sha256`, roi di qua
+//! - Ten da co trong folder ma client khong gui `file_id`: ghi de file do (nhu
+//!   upload thuong); can quyen `update`, handler kiem qua `existing_named`.
+//! - Commit ghep chunk thanh noi dung, kiem `checksum_sha256` (neu client gui), roi di qua
 //!   `FileVersionService::replace` (ban cu thanh phien ban) hoac tao file moi;
 //!   sau do ghi manifest hien tai (`file_chunks`).
 use std::collections::HashSet;
@@ -32,6 +34,9 @@ use crate::services::upload_sessions::file_type_for_name;
 /// Negotiation het han sau 24 gio.
 pub const NEGOTIATION_TTL_HOURS: i64 = 24;
 
+/// Commit ghep noi dung trong bo nho: file lon hon di qua upload session.
+pub const DELTA_MAX_BYTES: i64 = 64 * 1024 * 1024;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChunkRef {
     pub hash: String,
@@ -44,7 +49,7 @@ pub struct NegotiationInput {
     pub file_id: Option<u64>,
     pub name: String,
     pub size: i64,
-    pub checksum_sha256: String,
+    pub checksum_sha256: Option<String>,
     pub base_version: Option<i64>,
     pub chunks: Vec<ChunkRef>,
 }
@@ -57,7 +62,7 @@ pub struct Negotiation {
     pub file_id: Option<u64>,
     pub name: String,
     pub size: i64,
-    pub checksum_sha256: String,
+    pub checksum_sha256: Option<String>,
     pub base_version: Option<i64>,
     pub expires_at: Timestamp,
 }
@@ -95,6 +100,8 @@ pub enum SyncError {
     NotFound,
     /// Ten da co trong folder (400, nhu upload thuong).
     NameTaken,
+    /// Lon hon `DELTA_MAX_BYTES` (413).
+    TooLarge,
     QuotaExceeded(QuotaExceeded),
     /// Con chunk chua gui (400, kem danh sach).
     MissingChunks(Vec<String>),
@@ -134,9 +141,9 @@ impl From<StorageError> for SyncError {
 }
 
 /// Kiem manifest client gui: hash hop le, moi chunk 1..=`MAX_CHUNK_BYTES`,
-/// tong bang `size`, `checksum_sha256` la hash hop le.
-pub fn validate_manifest(size: i64, checksum: &str, chunks: &[ChunkRef]) -> Result<(), String> {
-    if !is_valid_hash(checksum) {
+/// tong bang `size`, `checksum_sha256` (neu co) la hash hop le.
+pub fn validate_manifest(size: i64, checksum: Option<&str>, chunks: &[ChunkRef]) -> Result<(), String> {
+    if checksum.is_some_and(|checksum| !is_valid_hash(checksum)) {
         return Err("checksum_sha256 phải là SHA-256 dạng hex thường.".to_string());
     }
     let mut total: i64 = 0;
@@ -223,7 +230,16 @@ impl SyncCommits {
     /// Tao negotiation; tra no kem cac hash phai gui (khong lap, theo thu tu).
     /// Quyen tren folder / file do handler kiem truoc.
     pub async fn negotiate(user: &User, input: NegotiationInput) -> Result<(Negotiation, Vec<String>), SyncError> {
-        validate_manifest(input.size, &input.checksum_sha256, &input.chunks).map_err(SyncError::Invalid)?;
+        validate_manifest(input.size, input.checksum_sha256.as_deref(), &input.chunks).map_err(SyncError::Invalid)?;
+        if input.size > DELTA_MAX_BYTES {
+            return Err(SyncError::TooLarge);
+        }
+        let mut input = input;
+        if input.file_id.is_none() {
+            input.file_id = Self::existing_named(input.folder_id, &input.name)
+                .await?
+                .map(|file| file.id);
+        }
         let growth = match input.file_id {
             Some(file_id) => {
                 let file = File::find_alive(file_id).await?.ok_or(SyncError::NotFound)?;
@@ -287,6 +303,14 @@ impl SyncCommits {
         .await?;
         let negotiation = Self::find(id, user.id).await?.ok_or(SyncError::NotFound)?;
         Ok((negotiation, missing))
+    }
+
+    /// File con song ten `name` trong folder: upload trung ten ghi de no.
+    pub async fn existing_named(folder_id: u64, name: &str) -> laravel::Result<Option<File>> {
+        File::query()
+            .filter(File::deleted_at.is_null() & File::name.eq(name.to_string()) & File::folder_id.eq(folder_id))
+            .first()
+            .await
     }
 
     /// Negotiation con han cua user.
@@ -366,7 +390,11 @@ impl SyncCommits {
         for hash in &hashes {
             content.extend_from_slice(&ChunkStore::get(hash).await?);
         }
-        if hash_content(&content) != negotiation.checksum_sha256 {
+        if negotiation
+            .checksum_sha256
+            .as_ref()
+            .is_some_and(|checksum| *checksum != hash_content(&content))
+        {
             return Err(SyncError::Invalid(
                 "checksum_sha256 không khớp nội dung đã ghép.".to_string(),
             ));

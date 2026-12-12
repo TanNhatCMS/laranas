@@ -371,3 +371,80 @@ fn conflict_copies_keep_the_extension() {
     assert_eq!(conflict_name("README", at), "README (bản xung đột 2026-12-12 10-30-00)");
     assert_eq!(conflict_name(".env", at), ".env (bản xung đột 2026-12-12 10-30-00)");
 }
+
+#[laravel::test]
+async fn uploading_a_taken_name_replaces_that_file(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let admin = support::user_with_role("admin").await?;
+    let folder = folder_with_roles().await?;
+    let file = upload_new(&app, &admin, &folder, "plan.txt", &["draft"]).await;
+
+    // No file_id and no checksum, as the web client sends it.
+    let negotiation = negotiate(
+        &app,
+        &admin,
+        json!({
+            "folder_id": folder.id,
+            "name": "plan.txt",
+            "size": 5,
+            "chunks": [{ "hash": hash_content(b"final"), "size": 5 }],
+        }),
+    )
+    .await;
+    put_chunk(&app, &admin, "final").await.assert_ok();
+    let response = commit(&app, &admin, &negotiation, json!({})).await;
+
+    response.assert_ok();
+    assert_eq!(response.json()["data"]["outcome"], json!("updated"));
+    assert_eq!(response.json()["data"]["file"]["id"], json!(file.id));
+    let file = File::find_alive(file.id).await?.expect("file");
+    assert_eq!(live_content(&file).await, "final");
+    Ok(())
+}
+
+#[laravel::test]
+async fn replacing_by_name_needs_update_permission(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let admin = support::user_with_role("admin").await?;
+    let creator = support::user_with_role("member").await?;
+    let folder = folder_with_roles().await?;
+    // A role that may create in the folder but not update.
+    let role = permissions::ensure_role(&format!("creator-only-{}", folder.id)).await?;
+    let create = permissions::ensure_permission(&format!("Folder.{}.create", folder.id)).await?;
+    permissions::give_permission_to_role(role, create).await?;
+    permissions::assign_role(creator.id, &format!("creator-only-{}", folder.id)).await?;
+    upload_new(&app, &admin, &folder, "locked.txt", &["original"]).await;
+
+    app.post("/api/v1/chunk-negotiations")
+        .acting_as(&creator)
+        .json(with(
+            manifest(&["mine"]),
+            json!({ "folder_id": folder.id, "name": "locked.txt" }),
+        ))
+        .await
+        .assert_forbidden();
+    app.post("/api/v1/chunk-negotiations")
+        .acting_as(&creator)
+        .json(with(
+            manifest(&["mine"]),
+            json!({ "folder_id": folder.id, "name": "fresh.txt" }),
+        ))
+        .await
+        .assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn delta_uploads_are_capped_at_64_mib(app: Application) -> laravel::Result<()> {
+    let admin = support::user_with_role("admin").await?;
+    let folder = folder_with_roles().await?;
+    let chunk = json!({ "hash": hash_content(b"x"), "size": 8 * 1024 * 1024 });
+    let chunks: Vec<Value> = (0..9).map(|_| chunk.clone()).collect();
+
+    app.post("/api/v1/chunk-negotiations")
+        .acting_as(&admin)
+        .json(json!({ "folder_id": folder.id, "name": "big.bin", "size": 9 * 8 * 1024 * 1024, "chunks": chunks }))
+        .await
+        .assert_status(413);
+    Ok(())
+}

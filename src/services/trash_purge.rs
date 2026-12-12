@@ -184,7 +184,7 @@ impl TrashPurger {
         .await?;
         FileVersionService::delete_objects_of(&version_paths).await;
         ThumbnailService::delete_many(&file_ids).await;
-        Changes::record_folder(None, ChangeAction::Deleted, folder.id).await?;
+        Changes::record_folder(None, ChangeAction::Deleted, &folder, None).await?;
         Ok(())
     }
 }

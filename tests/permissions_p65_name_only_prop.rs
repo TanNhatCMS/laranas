@@ -44,6 +44,10 @@ const PLACEMENT_RULES_CONSTRAINTS: &str = "2026_12_11_000300_add_constraints_to_
 const FILE_VERSIONS: &str = "2026_12_05_000200_create_file_versions_table";
 const SYNC_COLUMNS: &str = "2026_12_12_000300_add_sync_columns_to_files_table";
 const NULLABLE_VERSION_PATH: &str = "2026_12_12_000400_make_file_version_storage_path_nullable";
+const CHANGES: &str = "2026_12_12_000500_create_changes_table";
+const CHANGES_PARENT: &str = "2026_12_12_000800_add_parent_folder_id_to_changes_table";
+const NEGOTIATIONS: &str = "2026_12_12_000600_create_chunk_negotiations_table";
+const NEGOTIATION_CHECKSUM: &str = "2026_12_12_000900_make_negotiation_checksum_nullable";
 
 const PERMISSION_TABLES: &[&str] = &[
     "roles",
@@ -133,6 +137,12 @@ async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], c
     }
     if recorded[index(FILE_VERSIONS)].0 {
         recorded[index(NULLABLE_VERSION_PATH)].0 = true;
+    }
+    if recorded[index(CHANGES)].0 {
+        recorded[index(CHANGES_PARENT)].0 = true;
+    }
+    if recorded[index(NEGOTIATIONS)].0 {
+        recorded[index(NEGOTIATION_CHECKSUM)].0 = true;
     }
 
     // Creates the `migrations` table and nothing else.
@@ -263,6 +273,10 @@ async fn run_cases() {
         FILE_VERSIONS,
         SYNC_COLUMNS,
         NULLABLE_VERSION_PATH,
+        CHANGES,
+        CHANGES_PARENT,
+        NEGOTIATIONS,
+        NEGOTIATION_CHECKSUM,
     ] {
         assert!(names.contains(&required), "`{required}` must be registered");
     }
