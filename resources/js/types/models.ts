@@ -13,6 +13,8 @@ export interface User {
     username: string;
     name: string;
     id: number;
+    /** Chi co trong `admin/list-user`. */
+    role?: GlobalRole;
     app_list_folders?: Folder[];
 }
 
@@ -55,6 +57,8 @@ export interface FileItem {
     type: string;
     updated_at: string;
     upload_by: string;
+    /** Uploader id (owner column shows "tôi" for the signed-in user). */
+    user_id?: number;
     deleted_at?: string | null;
     /** Days left before the trash purge (trash listing only). */
     days_remaining?: number;
@@ -67,9 +71,72 @@ export function isFile(item: Item): item is FileItem {
     return 'size' in item;
 }
 
+export type GlobalRole = 'member' | 'manager' | 'admin';
+
 export interface SharedProps {
     name: string;
-    auth: { user: User | null };
+    auth: { user: User | null; role: GlobalRole };
     status?: string | null;
     [key: string]: unknown;
+}
+
+export type DiskDriver = 'local' | 's3';
+export type DiskHealthStatus = 'online' | 'degraded' | 'offline';
+export type DiskUsageLevel = 'ok' | 'yellow' | 'red';
+
+export interface DiskUsageInfo {
+    total: number | null;
+    free: number | null;
+    used: number;
+    files_count: number;
+}
+
+export interface DiskConfigPublic {
+    mount_path?: string;
+    bucket?: string;
+    region?: string;
+    endpoint?: string | null;
+    path_style?: boolean;
+    public_url?: string | null;
+    access_key?: string | null;
+    has_secret?: boolean;
+    credentials_from_env?: boolean;
+}
+
+export interface StorageDisk {
+    id: number;
+    name: string;
+    driver: DiskDriver;
+    is_default: boolean;
+    is_enabled: boolean;
+    read_only: boolean;
+    health: { status: DiskHealthStatus; message: string | null; checked_at: string | null };
+    config?: DiskConfigPublic | null;
+    usage?: DiskUsageInfo;
+}
+
+export interface DiskRescanReport {
+    orphan_db: { id: number; path: string }[];
+    orphan_disk: string[];
+}
+
+export interface DiskMigration {
+    id: number;
+    source_disk_id: number;
+    target_disk_id: number;
+    status: string;
+    total_files: number;
+    moved_files: number;
+    failed_files: number;
+    bytes_moved: number;
+    started_at: string | null;
+    finished_at: string | null;
+    created_at: string | null;
+}
+
+export interface PlacementRule {
+    id: number;
+    folder_id: number | null;
+    shared_drive_id: number | null;
+    disk_id: number;
 }

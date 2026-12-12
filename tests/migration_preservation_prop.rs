@@ -23,8 +23,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyConnection, DatabaseManager, Migrations};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Connection, DatabaseManager, Migrations};
+use laravel_database::db::migrations::MigrationsInternals;
 use laravel_database::db::migrations::Migrator;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -410,7 +411,7 @@ fn seeded_statements() -> Vec<String> {
 
 type Snapshot = BTreeMap<&'static str, Vec<String>>;
 
-async fn snapshot(db: &AnyConnection) -> Snapshot {
+async fn snapshot(db: &Connection) -> Snapshot {
     let mut out = Snapshot::new();
     for (table, columns) in TABLES {
         let select: Vec<String> = columns
@@ -455,7 +456,7 @@ fn split(all: &Migrations) -> (Migrations, Migrations) {
     (Migrations::__new(1, false, old), Migrations::__new(2, false, new))
 }
 
-async fn check_case(db: &AnyConnection, all: &Migrations, statements: &[String]) -> Result<(), String> {
+async fn check_case(db: &Connection, all: &Migrations, statements: &[String]) -> Result<(), String> {
     let (old, _) = split(all);
     let before_migrator = Migrator {
         connection: db.clone(),
@@ -465,6 +466,22 @@ async fn check_case(db: &AnyConnection, all: &Migrations, statements: &[String])
         .migrate(|_| {})
         .await
         .map_err(|e| format!("old migrations failed: {e:?}"))?;
+
+    // Existing databases already have `model_has_roles.created_at` (the old
+    // hand-written migration created it); the library schema built by the
+    // 2024_07_18 migration does not, and a later forward-only migration adds
+    // it. Restore the legacy shape so the seeded rows model an existing DB.
+    let has_created_at = db
+        .schema()
+        .has_column("model_has_roles", "created_at")
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    if !has_created_at {
+        db.query("ALTER TABLE model_has_roles ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+            .statement()
+            .await
+            .map_err(|e| format!("legacy created_at column failed: {e:?}"))?;
+    }
 
     for sql in statements {
         db.query(AssertSqlSafe(sql.clone()))
@@ -596,22 +613,53 @@ async fn run_postgres(cases: Vec<Vec<String>>) {
     }
 }
 
-#[tokio::test]
-async fn sqlite_random_rows_are_preserved() {
-    run_sqlite(generated_cases()).await;
+/// The 2024_07_18 migration calls `spatie_permission::migrate`, which reads
+/// `PermissionConfig` from the application config, so every case runs inside
+/// a booted application scope (`PERMISSION_TEAMS=false`, spatie provider
+/// registered by `app::testing::configure()`). The scope's own database is a
+/// throwaway SQLite file that is never queried; the cases use their own
+/// connections.
+fn in_application<F>(run: F)
+where
+    F: AsyncFnOnce(),
+{
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/migration-preservation");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let scope_db = dir.join(format!("scope-{}.sqlite", uuid::Uuid::new_v4()));
+    let url = format!("sqlite://{}", scope_db.to_string_lossy().replace('\\', "/"));
+    let app = app::testing::configure()
+        .with_envs([
+            ("DB_CONNECTION", "primary"),
+            ("DATABASE_URL", url.as_str()),
+            ("JWT_SECRET", "migration-preservation-test-secret-0123456789"),
+            ("PERMISSION_TEAMS", "false"),
+        ])
+        .create();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(app.scope(async || run().await));
 }
 
-#[tokio::test]
-async fn sqlite_seeded_rows_are_preserved() {
-    run_sqlite(vec![seeded_statements()]).await;
+#[test]
+fn sqlite_random_rows_are_preserved() {
+    let cases = generated_cases();
+    in_application(async || run_sqlite(cases).await);
 }
 
-#[tokio::test]
-async fn postgres_random_rows_are_preserved() {
-    run_postgres(generated_cases()).await;
+#[test]
+fn sqlite_seeded_rows_are_preserved() {
+    in_application(async || run_sqlite(vec![seeded_statements()]).await);
 }
 
-#[tokio::test]
-async fn postgres_seeded_rows_are_preserved() {
-    run_postgres(vec![seeded_statements()]).await;
+#[test]
+fn postgres_random_rows_are_preserved() {
+    let cases = generated_cases();
+    in_application(async || run_postgres(cases).await);
+}
+
+#[test]
+fn postgres_seeded_rows_are_preserved() {
+    in_application(async || run_postgres(vec![seeded_statements()]).await);
 }

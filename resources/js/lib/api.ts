@@ -17,6 +17,15 @@ export function xsrfToken(): string {
     return match ? decodeURIComponent(match[1]) : '';
 }
 
+export const CSRF_ERROR_HEADER = 'x-csrf-error';
+export const CSRF_MISMATCH_VALUE = 'token-mismatch';
+export const PAGE_EXPIRED_MESSAGE = 'Trang đã hết hạn. Vui lòng thử lại.';
+
+/** CSRF failure = 403 carrying the mismatch header; any other 403 is authorization-denied. */
+export function isCsrfFailure(response: Response): boolean {
+    return response.status === 403 && response.headers.get(CSRF_ERROR_HEADER) === CSRF_MISMATCH_VALUE;
+}
+
 export async function apiPost<T = unknown>(path: string, body: Record<string, unknown> = {}): Promise<ApiEnvelope<T>> {
     const res = await fetch(path, {
         method: 'POST',
@@ -27,6 +36,28 @@ export async function apiPost<T = unknown>(path: string, body: Record<string, un
             'X-XSRF-TOKEN': xsrfToken(),
         },
         body: JSON.stringify(body),
+    });
+    if (isCsrfFailure(res)) throw new Error(PAGE_EXPIRED_MESSAGE);
+    const json = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
+    if (!res.ok && !json.message) {
+        throw new Error(`HTTP ${res.status}`);
+    }
+    return json;
+}
+
+export async function apiGet<T = unknown>(
+    path: string,
+    params: Record<string, string | number | undefined> = {},
+): Promise<ApiEnvelope<T>> {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined && value !== '') query.set(key, String(value));
+    }
+    const qs = query.toString();
+    const res = await fetch(qs ? `${path}?${qs}` : path, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
     });
     const json = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
     if (!res.ok && !json.message) {
@@ -45,6 +76,7 @@ export async function apiUpload<T = unknown>(path: string, form: FormData): Prom
         },
         body: form,
     });
+    if (isCsrfFailure(res)) throw new Error(PAGE_EXPIRED_MESSAGE);
     const json = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
     if (!res.ok && !json.message) {
         throw new Error(`HTTP ${res.status}`);

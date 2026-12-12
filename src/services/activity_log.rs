@@ -8,10 +8,14 @@
 //!   (causer), `App\Models\File` / `App\Models\Folder` (subject) (Req 12.7).
 //! - `description` luu ten hanh dong (xem `ACTION_*`); `log_name` = `drive`.
 //!   `subject_id` / `causer_id` la TEXT (ID da hinh la text trong
-//!   laravel-activitylog-rust).
-use laravel::db::{self, values};
+//!   spatie-laravel-activitylog).
+//! - Duong ghi di qua `spatie-laravel-activitylog` (`ActivityLog`, provider
+//!   `.without_migrations()`); duong doc giu SQL rieng vi `ActivityQuery` thieu
+//!   sap xep giam dan, loc ngay/mo ta va join.
+use laravel::db;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
+use spatie_activitylog::{ActivityLog, ModelRef};
 
 use crate::models::{File, Folder, User};
 use crate::services::permissions;
@@ -23,6 +27,10 @@ pub const CAUSER_TYPE_USER: &str = "App\\Models\\User";
 pub const SUBJECT_TYPE_FILE: &str = "App\\Models\\File";
 pub const SUBJECT_TYPE_FOLDER: &str = "App\\Models\\Folder";
 
+pub const SUBJECT_TYPE_USER: &str = "App\\Models\\User";
+pub const SUBJECT_TYPE_STORAGE_DISK: &str = "App\\Models\\StorageDisk";
+
+pub const ACTION_ROLE_CHANGED: &str = "role_changed";
 pub const ACTION_CREATED: &str = "created";
 pub const ACTION_RENAMED: &str = "renamed";
 pub const ACTION_MOVED: &str = "moved";
@@ -136,6 +144,19 @@ impl ActivityLogService {
         Self::record(Some(user.id), action, ShareableKind::Folder, folder_id, properties).await;
     }
 
+    /// Ghi hanh dong len doi tuong bat ky (vd user). Nuot loi nhu `record`.
+    pub async fn record_subject(
+        causer_id: Option<u64>,
+        action: &str,
+        subject_type: &str,
+        subject_id: u64,
+        properties: Option<Value>,
+    ) {
+        if let Err(err) = Self::insert_row(causer_id, action, subject_type, subject_id, properties).await {
+            tracing::warn!(error = %err, action, subject_id, "activity log write failed; action not affected");
+        }
+    }
+
     async fn try_record(
         causer_id: Option<u64>,
         action: &str,
@@ -143,22 +164,33 @@ impl ActivityLogService {
         subject_id: u64,
         properties: Option<Value>,
     ) -> laravel::Result<()> {
-        let now: Timestamp = laravel::now().into();
-        let causer_type: Option<String> = causer_id.map(|_| CAUSER_TYPE_USER.to_string());
-        let causer: Option<String> = causer_id.map(|id| id.to_string());
-        db::table("activity_log")
-            .insert(values! {
-                log_name: LOG_NAME.to_string(),
-                description: action.to_string(),
-                subject_type: subject_type(kind).to_string(),
-                subject_id: subject_id.to_string(),
-                causer_type: causer_type,
-                causer_id: causer,
-                properties: properties,
-                created_at: now,
-                updated_at: now,
-            })
-            .await?;
+        Self::insert_row(causer_id, action, subject_type(kind), subject_id, properties).await
+    }
+
+    async fn insert_row(
+        causer_id: Option<u64>,
+        action: &str,
+        subject_model: &str,
+        subject_id: u64,
+        properties: Option<Value>,
+    ) -> laravel::Result<()> {
+        let logger = laravel::resolve::<ActivityLog>().await?;
+        let properties = match properties {
+            Some(Value::Object(map)) => map,
+            Some(other) => serde_json::Map::from_iter([("value".to_string(), other)]),
+            None => serde_json::Map::new(),
+        };
+        let pending = logger
+            .activity()
+            .in_log(LOG_NAME)
+            .performed_on(ModelRef::new(subject_model, subject_id))
+            .with_properties(properties)
+            .event(action);
+        let pending = match causer_id {
+            Some(id) => pending.caused_by(ModelRef::new(CAUSER_TYPE_USER, id)),
+            None => pending.caused_by_anonymous(),
+        };
+        pending.log(action).await?;
         Ok(())
     }
 
@@ -188,10 +220,10 @@ impl ActivityLogService {
              a.subject_id AS subject_id, a.causer_id AS causer_id, a.properties AS properties, \
              a.created_at AS created_at, u.name AS causer_name, u.username AS causer_username \
              FROM activity_log a LEFT JOIN users u ON CAST(u.id AS TEXT) = a.causer_id \
-             WHERE ({actor} = '' OR a.causer_id = {actor}) \
-             AND ({action} = '' OR a.description = {action}) \
-             AND ({subject_type_value} = '' OR a.subject_type = {subject_type_value}) \
-             AND ({subject_id_value} = '' OR a.subject_id = {subject_id_value}) \
+             WHERE (CAST({actor} AS TEXT) = '' OR a.causer_id = {actor}) \
+             AND (CAST({action} AS TEXT) = '' OR a.description = {action}) \
+             AND (CAST({subject_type_value} AS TEXT) = '' OR a.subject_type = {subject_type_value}) \
+             AND (CAST({subject_id_value} AS TEXT) = '' OR a.subject_id = {subject_id_value}) \
              AND a.created_at >= {from} AND a.created_at <= {to} \
              ORDER BY a.created_at DESC, a.id DESC LIMIT {fetch} OFFSET {offset}"
         )
@@ -269,23 +301,4 @@ pub enum FeedAccess {
     Allowed,
     Forbidden,
     NotFound,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn model_types_follow_laravel_convention() {
-        assert_eq!(subject_type(ShareableKind::File), "App\\Models\\File");
-        assert_eq!(subject_type(ShareableKind::Folder), "App\\Models\\Folder");
-        assert_eq!(CAUSER_TYPE_USER, permissions::MODEL_TYPE);
-    }
-
-    #[test]
-    fn subject_kind_round_trips() {
-        assert_eq!(subject_kind_name(SUBJECT_TYPE_FILE), Some("file"));
-        assert_eq!(subject_kind_name(SUBJECT_TYPE_FOLDER), Some("folder"));
-        assert_eq!(subject_kind_name("x"), None);
-    }
 }

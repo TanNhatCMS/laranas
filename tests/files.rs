@@ -422,3 +422,44 @@ async fn upload_20mib_succeeds_with_default_limit(app: Application) -> laravel::
     assert!(stored.is_some(), "file 20 MiB phai co trong DB sau upload");
     Ok(())
 }
+
+#[laravel::test]
+async fn viewing_a_file_on_an_unreachable_s3_disk_returns_503(app: Application) -> laravel::Result<()> {
+    use app::models::StorageDisk;
+    use app::services::disk_registry::encrypt_secret;
+    use app::services::{messages, storage as storage_service};
+    use base64::Engine;
+
+    let owner = User::factory().create().await?;
+    let root = Folder::factory().root().create().await?;
+    // Port 1 refuses connections, like a stopped RustFS/MinIO.
+    let secret = serde_json::to_value(encrypt_secret("secret").expect("encrypt"))?;
+    let disk = StorageDisk::factory()
+        .state(move |disk, _| {
+            disk.driver("s3").config(json!({
+                "bucket": "laranas",
+                "region": "us-east-1",
+                "endpoint": "http://127.0.0.1:1",
+                "path_style": true,
+                "access_key": "test",
+                "secret_key_encrypted": secret.clone(),
+            }))
+        })
+        .create()
+        .await?;
+    File::factory()
+        .for_(File::folder, &root)
+        .for_(File::user, &owner)
+        .on_disk(&disk)
+        .with_path("files/unreachable.png")
+        .create()
+        .await?;
+
+    let encoded = base64::engine::general_purpose::STANDARD.encode("unreachable.png");
+    let url = storage_service::temporary_file_url(&encoded, 5)?;
+    let path = &url[url.find("/view/").expect("signed /view/ url")..];
+    let res = app.get(path).await;
+    res.assert_status(503);
+    assert_eq!(res.json()["message"], messages::disk_offline());
+    Ok(())
+}

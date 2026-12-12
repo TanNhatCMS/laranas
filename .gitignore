@@ -23,3 +23,5 @@
 # Playwright
 /test-results
 /playwright-report
+# Temporary directories (spatie-temporary-directory scratch files)
+/storage/app/tmp

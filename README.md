@@ -23,6 +23,8 @@ File manager kiểu NAS, chạy trên disk S3 — quản lý file, thư mục, c
 - Tooling: Bun 1.4.5, `cargo test` / clippy / rustfmt.
 - CI: GitHub Actions — job Rust (fmt, clippy, test trên PostgreSQL) và job Frontend (bun: install, typecheck, check, build).
 
+Các crate Spatie bổ sung (responsecache, query-builder, suspicious-login, missing-page-redirector, health, image-optimizer, url-signer, temporary-directory, csp) đều khai báo `laravel-rust >=0.1.0, <1.0` (riêng `spatie-laravel-csp`: `>=0.1.4, <1.0`), nên không có xung đột khoảng phiên bản với `laravel-rust` 0.2.
+
 ## Yêu cầu
 
 - Rust 1.99+ (`rustup` toolchain stable mới nhất dùng được)
@@ -86,6 +88,56 @@ cargo run
 ```
 
 Để trống `REDIS_URL` là tắt Redis (không tự fallback về `127.0.0.1:6379`); session/cache/queue khi đó dùng database.
+
+### Image optimizer (tùy chọn)
+
+Thumbnail PNG được tối ưu qua `spatie-image-optimizer` bằng công cụ dòng lệnh bên ngoài. `Dockerfile` đã cài `optipng` và `pngquant` trong image runtime. Thiếu công cụ nào thì app ghi log và lưu thumbnail chưa tối ưu, không lỗi. Các công cụ còn lại chỉ cần khi mở rộng sang định dạng khác; cài thủ công nếu cần:
+
+| Công cụ | Định dạng | Cài đặt (Debian/Ubuntu) |
+| --- | --- | --- |
+| `jpegoptim` | JPEG | `apt-get install jpegoptim` |
+| `optipng` | PNG | `apt-get install optipng` (đã có trong Dockerfile) |
+| `pngquant` | PNG | `apt-get install pngquant` (đã có trong Dockerfile) |
+| `svgo` | SVG | `npm install -g svgo` |
+| `gifsicle` | GIF | `apt-get install gifsicle` |
+| `cwebp` | WebP | `apt-get install webp` |
+| `avifenc`, `avifdec` | AVIF | `apt-get install libavif-bin` |
+
+Biến môi trường: `IMAGE_OPTIMIZER_ENABLED`, `IMAGE_OPTIMIZER_TIMEOUT_SECONDS`, `IMAGE_OPTIMIZER_BINARY_PATH` (thư mục chứa các công cụ).
+
+## Module Spatie (`src/modules/`)
+
+Mỗi crate Spatie có một thư mục riêng trong `src/modules/`; `src/app.rs`, `src/console/mod.rs` và `src/routes/areas.rs` chỉ gọi các hàm module xuất ra (`provider`, `configure`, `schedule`, `install`, `routes`).
+
+- `response_cache` — middleware nhóm `web` đặt trước Inertia, chỉ cache `GET /login`, bỏ qua người đã đăng nhập và request có `X-Inertia`. Công khai.
+- `query_listing` — danh sách link chia sẻ (Member: của mình; Manager: tất cả, chỉ đọc) và người dùng (Admin), có filter/sort/include theo allowlist.
+- `suspicious_login` — đăng nhập đi qua monitor (cookie thiết bị, chấm điểm rủi ro, chặn khi `SUSPICIOUS_LOGIN_BLOCK_ON_HIGH`); job `suspicious-login:prune` chạy hằng ngày; lịch sử cho Member (của mình), Manager, Admin.
+- `missing_pages` — redirect URL cũ qua middleware toàn cục; `GET /api/v1/admin/redirect-rules` (Admin, chỉ đọc). `LEGACY_REDIRECTS` hiện **để trống**.
+- `health` — `GET /health` (công khai, chỉ trạng thái), `GET /health/json` (cần header `X-Secret-Token`), trang `/admin/health` (Admin). Luôn `only_on_failure=true`; check `crashed` được listener `health/crash.rs` gửi như check lỗi.
+- `image_optimizer` — tối ưu thumbnail PNG trong `ThumbnailService`; lỗi hoặc timeout thì giữ bản chưa tối ưu. Không có route.
+- `url_signing` — ký URL HMAC-SHA256; dùng cho link xem lại đăng nhập trong mail cảnh báo. **`APP_URL` và `URL_SIGNER_KEY` (≥32 ký tự) bắt buộc khi boot**; test tự dựng app phải đặt cả hai.
+- `temp_dir` — thư mục tạm tự xóa khi drop, gốc `TEMP_DIR_ROOT` (mặc định `storage/app/tmp`). Không có route.
+- `csp` — crate thứ chín (`spatie-laravel-csp`). Middleware toàn cục đầu tiên, chính sách `Basic` + `fonts.bunny.net` (style/font) + ảnh `blob:`/`data:`. `POST /csp-report` công khai, miễn CSRF, không ghi DB, chỉ ghi log; giới hạn `CSP_REPORT_RATE_LIMIT_PER_MINUTE` mỗi IP. Biến `CSP_REPORT_*` không khai báo thì mặc định `{APP_URL}/csp-report`; khai báo (kể cả rỗng) sẽ ghi đè, rỗng là tắt.
+
+Bốn khu vực:
+
+| Khu vực | Guard | Trang (`resources/js/pages/`) |
+| --- | --- | --- |
+| Public | không | `/login`, `/health`, `/health/json`, `POST /csp-report` |
+| Member | `JwtAuth` (API), `Authenticate` (trang) | `member/ShareLinks`, `member/LoginHistory` |
+| Manager | `require_manager_or_admin` (`/api/v1/manager/*`) | `manager/ShareLinks`, `manager/LoginAttempts` |
+| Admin | `require_admin` (`/api/v1/admin/*`) | `admin/Users`, `admin/LoginAttempts`, `admin/Health` |
+
+Bảng route đầy đủ nằm ở `src/routes/areas.rs`.
+
+Lưu ý khi triển khai:
+
+- Chạy `responsecache:clear` mỗi lần deploy đổi giao diện trang `/login` hoặc asset frontend, vì HTML `/login` được cache tối đa `RESPONSE_CACHE_LIFETIME_SECONDS`.
+- CSP: khi lần đầu bật, đặt `CSP_REPORT_ONLY=true` để chỉ báo cáo (không chặn), xem log `csp violation reported`, chỉnh chính sách rồi mới chuyển về `false`.
+- Nonce và cache: khi nonce CSP đang bật, `response_cache` không cache trang (nonce nằm trong HTML và header, cache sẽ phát lại nonce cũ). Không đặt cache ở reverse proxy cho HTML có nonce.
+- Reverse proxy nên giới hạn body của `POST /csp-report` (giới hạn mặc định của framework là 2 MB; handler từ chối trên 16 KiB bằng 413).
+- URL S3 presigned ở origin khác cần thêm `media-src`/`frame-src`/`connect-src` vào `EXTRA_SOURCES`.
+- Tiến trình bị chết giữa chừng có thể để lại thư mục trong `storage/app/tmp` (đã gitignore); xóa tay được khi không có request đang chạy.
 
 ## API
 

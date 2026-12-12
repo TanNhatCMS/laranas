@@ -1,9 +1,9 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
-use crate::http::handlers::{files, pages};
+use crate::http::handlers::{dashboard, files, pages};
 use crate::http::middleware::ForceJsonAccept;
-use crate::routes::api;
+use crate::routes::{api, areas};
 
 pub fn routes(route: &mut Router) {
     // API dang ky trong nhom `web` (co session) — xem ghi chu o api.rs.
@@ -24,22 +24,28 @@ pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", pages::show_login);
     });
+    areas::mount_public(route);
+    areas::mount_pages(route);
     route.get("/register", pages::show_register).middleware(Authenticate);
     route.get("/user-manager", pages::user_manager).middleware(Authenticate);
+    route.get("/admin/disks", pages::admin_disks).middleware(Authenticate);
     route.get("/", pages::home).middleware(Authenticate);
+    route.get("/dashboard", dashboard::redirect).middleware(Authenticate);
+    route.get("/my-drive", pages::my_drive).middleware(Authenticate);
     route.get("/starred", pages::starred).middleware(Authenticate);
     route.get("/recent", pages::recent).middleware(Authenticate);
     route
         .get("/shared-with-me", pages::shared_with_me)
         .middleware(Authenticate);
 
-    // Catch-all nhu Angular `/**` -> ve `/`, nhung rieng /api/* (ca tien to
-    // cu da chet lan /api/v1/*) tra 404 JSON de client khong nhan nham redirect.
-    route.fallback(async |request: Request| {
-        if request.path().starts_with("/api/") {
-            Err(laravel::abort(404))
-        } else {
-            Ok(laravel::http::Redirect::to("/").into_response())
+    // Catch-all nhu Angular `/**` -> ve `/`. LaraNAS khong dang ky nhom `.api(..)`
+    // nen fallback web nay nhan ca GET/HEAD duoi `/api`: tra JSON 404 cho cac
+    // URI do thay vi redirect. Request khac GET/HEAD khong chay fallback.
+    route.fallback(async |request: Request| -> Response {
+        let path = request.path();
+        if path == "/api" || path.starts_with("/api/") {
+            return Json(serde_json::json!({ "message": "Not Found" })).with_status(404);
         }
+        laravel::http::Redirect::to("/").into_response()
     });
 }

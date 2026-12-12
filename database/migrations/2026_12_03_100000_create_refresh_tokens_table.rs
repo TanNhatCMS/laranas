@@ -1,4 +1,4 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Refresh token (vong 2-token — xem ke-hoach-2token §3.5). Moi login /
 // register sinh 1 row; moi lan xoay vong thu hoi row cu + insert row moi
@@ -6,7 +6,7 @@ use laravel::db::AnyTransaction;
 //
 // Chi luu SHA-256 hex cua `jti` refresh token (`jti_hash`), KHONG luu
 // token tho, KHONG luu `jti` tho. `revoked_at` NULL = con hieu luc.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("refresh_tokens", |table| {
             table.id();

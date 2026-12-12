@@ -5,11 +5,13 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, auth, authorize, comments, dashboard, drive, file_requests, files, folders, quota, share_links,
-    shared_drives, uploads,
+    activity, admin_disks, auth, authorize, change_cursors, changes, chunk_negotiations, chunks, comments, dashboard,
+    drive, file_commits, file_manifests, file_requests, files, folders, quota, share_links, shared_drives, uploads,
+    user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
+use crate::routes::areas;
 
 /// Tat ca API goc deu POST, giu nguyen method + envelope
 /// `{success, message?, data?}` (ke-hoach §5). JWT 2-token (vong 2-token):
@@ -41,8 +43,9 @@ use crate::http::middleware::require_admin;
 /// `PreventRequestForgery` (xem `src/app.rs`). `.without_middleware`
 /// cua framework loai theo `TypeId` nen mien tru theo
 /// `PreventRequestForgery` la mien tru chet: wrapper van chay va tra
-/// 419 cho login tran (vong test JWT, `.bangiao/ket-qua-test-jwt.md`
-/// §1). Khong mien theo URI trong wrapper (phuong an (a)): danh sach
+/// 403 Token_Mismatch_Response (403 kem header
+/// `X-CSRF-Error: token-mismatch`) cho login tran (vong test JWT,
+/// `.bangiao/ket-qua-test-jwt.md` §1). Khong mien theo URI trong wrapper (phuong an (a)): danh sach
 /// URI dang chuoi se la ban sao thu hai cua danh sach route, de lech
 /// khi doi ten/duong dan, trong khi mien tru theo type gan ngay tren
 /// dinh nghia route.
@@ -130,9 +133,20 @@ pub fn routes(route: &mut Router) {
         route.post("/comments", comments::index);
         route.post("/comments/create", comments::store);
         route.post("/activity", activity::feed);
+        route.post("/changes", changes::index);
+        route.post("/changes/cursor", change_cursors::show);
+        // Delta upload (P4). Chunk la byte tho, toi da 8 MiB > `LimitBody` 2 MiB.
+        route.post("/chunk-negotiations", chunk_negotiations::store);
+        route.put("/chunks", chunks::store).middleware(LimitBody::megabytes(9));
+        route.post("/chunks", chunks::store).middleware(LimitBody::megabytes(9));
+        route.post("/chunks/show", chunks::show);
+        route.post("/file-commits", file_commits::store);
+        route.post("/files/manifest", file_manifests::show);
         route.post("/share-links/create", share_links::create);
         route.post("/share-links/list", share_links::list);
         route.post("/share-links/revoke", share_links::revoke);
+        areas::mount_api_member(route);
+        areas::mount_api_manager(route);
 
         route.prefix("/admin").middleware(require_admin).group(|route| {
             route.post("/folder/add-user", authorize::add_user_to_folder);
@@ -143,6 +157,7 @@ pub fn routes(route: &mut Router) {
             route.post("/list-folder-of-user", authorize::list_folders_of_user);
             route.post("/edit-user", auth::edit_user);
             route.post("/delete-user", auth::delete_user);
+            route.post("/users/set-role", user_roles::update);
             route.post("/quota/set", quota::set_quota);
             route.post("/quota/recalculate", quota::recalculate);
             route.post("/audit-log", activity::audit_log);
@@ -154,6 +169,20 @@ pub fn routes(route: &mut Router) {
             route.post("/shared-drives/change-role", shared_drives::change_role);
             route.post("/shared-drives/remove-member", shared_drives::remove_member);
             route.post("/shared-drives/quota/set", shared_drives::set_quota);
+            route.post("/disks", admin_disks::index);
+            route.post("/disks/create", admin_disks::store);
+            route.post("/disks/update", admin_disks::update);
+            route.post("/disks/delete", admin_disks::destroy);
+            route.post("/disks/default", admin_disks::set_default);
+            route.post("/disks/rescan", admin_disks::rescan);
+            route.post("/disks/usage", admin_disks::usage);
+            route.post("/disks/migrate", admin_disks::migrate);
+            route.post("/disks/migrations/list", admin_disks::migrations_show);
+            route.post("/disks/migrations/cancel", admin_disks::migrations_cancel);
+            route.post("/placement-rules", admin_disks::placement_rules_index);
+            route.post("/placement-rules/create", admin_disks::placement_rules_store);
+            route.post("/placement-rules/delete", admin_disks::placement_rules_destroy);
+            areas::mount_api_admin(route);
         });
     });
 }

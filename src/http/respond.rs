@@ -42,6 +42,17 @@ pub fn quota_exceeded(used_bytes: i64, quota_bytes: i64) -> Response {
     .with_status(413)
 }
 
+/// HTTP 409 khi `base_version` cua client khong con khop `files.version`
+/// (optimistic lock, `services::changes`).
+pub fn version_conflict(current_version: i64) -> Response {
+    Json(json!({
+        "success": false,
+        "message": "Tập tin đã bị thay đổi ở nơi khác. Hãy tải lại rồi thử lại.",
+        "data": { "current_version": current_version },
+    }))
+    .with_status(409)
+}
+
 pub fn bad_request(message: impl Into<String>) -> Response {
     fail(400, message)
 }

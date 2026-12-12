@@ -144,25 +144,30 @@ async fn old_api_login_route_returns_404(app: Application) -> laravel::Result<()
     Ok(())
 }
 
-/// Kiem chung 419 (ke-hoach-prefix-v1 §6.4 muc 3, Q5): `POST /api/v1/file`
+/// Kiem chung token mismatch (ke-hoach-prefix-v1 §6.4 muc 3, Q5): `POST /api/v1/file`
 /// khong token, khong XSRF, `Sec-Fetch-Site: cross-site`, khong `Accept`
-/// -> CSRF chay truoc `ForceJsonAccept` nen tra 419 dang HTML (luc do
-/// `Accept` chua bi ep). Test client mac dinh gui `sec-fetch-site:
-/// same-origin` nen phai override header nay (mau: `tests/jwt.rs`
-/// `session_post_without_xsrf_is_rejected_when_cross_site`).
+/// -> CSRF chay truoc `ForceJsonAccept` nen Framework tra 403 voi header
+/// `X-CSRF-Error: token-mismatch` (luc do `Accept` chua bi ep). Test client
+/// mac dinh gui `sec-fetch-site: same-origin` nen phai override header nay
+/// (mau: `tests/jwt.rs` `session_post_without_xsrf_is_rejected_when_cross_site`).
 #[laravel::test]
-async fn api_csrf_cross_site_without_accept_returns_419_html(app: Application) -> laravel::Result<()> {
+async fn api_csrf_cross_site_without_accept_returns_403_token_mismatch(app: Application) -> laravel::Result<()> {
     let res = app
         .post("/api/v1/file")
         .header("sec-fetch-site", "cross-site")
         .header("content-type", "application/json")
         .body(r#"{"id":1}"#)
         .await;
-    assert_eq!(res.status(), 419, "CSRF cross-site phai 419, body: {}", res.text());
+    assert_eq!(res.status(), 403, "CSRF cross-site phai 403, body: {}", res.text());
+    assert_eq!(
+        res.header("x-csrf-error").unwrap_or_default(),
+        "token-mismatch",
+        "thieu header X-CSRF-Error"
+    );
     let content_type = res.header("content-type").unwrap_or_default().to_string();
     assert!(
         content_type.contains("text/html"),
-        "419 khi thieu Accept phai render HTML, Content-Type thuc te: {content_type}, body: {}",
+        "token mismatch khi thieu Accept, Content-Type thuc te: {content_type}, body: {}",
         res.text()
     );
     Ok(())

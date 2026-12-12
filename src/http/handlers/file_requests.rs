@@ -16,11 +16,12 @@ use crate::http::{respond, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, Folder, User};
 use crate::services::activity_log::{ACTION_CREATED, ACTION_SHARED, ActivityLogService};
+use crate::services::changes::{ChangeAction, Changes};
+use crate::services::file_disk;
 use crate::services::file_requests::{CreateError, FileRequestService, UploadDecision, decide, is_expired};
 use crate::services::messages;
 use crate::services::quota::{self, QuotaService};
 use crate::services::share_links::ShareableKind;
-use crate::services::storage as storage_service;
 
 /// Thong diep chung cho token khong ton tai hoac folder dich khong con.
 fn invalid_request_link() -> Response {
@@ -147,8 +148,12 @@ pub async fn upload(Valid(input): Valid<PublicUploadInput>) -> respond::ApiResul
     for upload in &input.files {
         let mime = guess_mime(upload);
         let original = upload.client_name();
-        let stored_name = storage_service::unique_name(original).await?;
-        let path = storage_service::store_upload(upload, &stored_name).await?;
+        let placed = match file_disk::store_new_upload(folder_id, upload, original).await {
+            Ok(placed) => placed,
+            Err(err) => return file_disk::reject(err),
+        };
+        let disk_id = placed.disk_id;
+        let path = placed.path;
         let file_type = crate::models::determine_file_type(&mime);
         let name = free_name_in_folder(folder_id, original).await?;
         let size = upload.size().to_string();
@@ -162,6 +167,7 @@ pub async fn upload(Valid(input): Valid<PublicUploadInput>) -> respond::ApiResul
                 size: size,
                 folder_id: folder_id,
                 user_id: owner_id,
+                disk_id: disk_id,
             })
             .await
         })
@@ -170,6 +176,7 @@ pub async fn upload(Valid(input): Valid<PublicUploadInput>) -> respond::ApiResul
             ThumbnailJob::queue_for(file.id).await;
         }
         ContentIndexJob::queue_for(file.id).await;
+        Changes::record_file(None, ChangeAction::Created, file.id, file.folder_id, None).await?;
         ActivityLogService::record(
             None,
             ACTION_CREATED,

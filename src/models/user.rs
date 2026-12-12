@@ -5,7 +5,7 @@ use laravel::time::Timestamp;
 
 use crate::services::permissions;
 
-#[model]
+#[model(morph = "App\\Models\\User")]
 #[derive(Authenticatable)]
 pub struct User {
     pub id: u64,
@@ -62,5 +62,31 @@ impl UserFactory {
             password: "1234",
             remember_token: Some(RememberToken::from(fake.alphanumeric(10))),
         })
+    }
+}
+
+impl UserFactory {
+    /// Global role `admin` (needs the `roles` seeder; see src/testing.rs).
+    pub fn admin(self) -> Self {
+        self.with_role("admin")
+    }
+
+    pub fn manager(self) -> Self {
+        self.with_role("manager")
+    }
+
+    /// A member has neither global role (`member` is not stored, see `RolePolicy`).
+    pub fn member(self) -> Self {
+        self
+    }
+
+    /// Plain-text password (default is `1234`).
+    pub fn with_password(self, password: impl Into<String>) -> Self {
+        let password = password.into();
+        self.state(move |user, _| user.password(password.as_str()))
+    }
+
+    fn with_role(self, role: &'static str) -> Self {
+        self.after_creating(move |user| async move { permissions::assign_role(user.id, role).await })
     }
 }

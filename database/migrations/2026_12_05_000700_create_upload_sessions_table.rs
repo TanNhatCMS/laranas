@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Phien upload chia manh (chunked upload) — xem design.md "Data Models".
 // `status` in_progress | completed | expired; `last_activity_at` la moc de
 // quet het han 24h. `declared_size` la tong byte khai bao luc init.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("upload_sessions", |table| {
             table.id();
