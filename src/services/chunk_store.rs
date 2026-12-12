@@ -5,8 +5,9 @@
 //! - Ghi object TRUOC, hang DB sau: object mo coi (chua co hang) se duoc GC
 //!   don; hang khong bao gio tro toi object chua ghi.
 //! - `retain`/`release` doi `ref_count` va phai chay trong transaction cua
-//!   thao tac tao/xoa `version_chunks`. Ve 0 thi dat `orphaned_at`; blob chi bi
-//!   xoa boi GC sau mot khoang an han (P6).
+//!   thao tac tao/xoa `version_chunks`. Blob moi sinh ra da mo coi
+//!   (`ref_count = 0`, `orphaned_at` = luc ghi) cho toi khi duoc `retain`; ve 0
+//!   thi dat lai `orphaned_at`. Blob chi bi xoa boi GC sau khoang an han (P6).
 use std::collections::HashSet;
 
 use laravel::db;
@@ -19,6 +20,9 @@ use crate::services::storage::StorageError;
 
 /// Kich thuoc toi da cua mot chunk (8 MiB).
 pub const MAX_CHUNK_BYTES: usize = 8 * 1024 * 1024;
+
+/// Server tu cat noi dung (vd phien ban cu) thanh chunk co dinh 4 MiB.
+pub const SERVER_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blob {
@@ -88,6 +92,15 @@ pub fn check_size(size: usize) -> Result<(), ChunkError> {
     }
 }
 
+/// Cat `bytes` thanh cac doan `SERVER_CHUNK_BYTES` (doan cuoi ngan hon);
+/// noi dung rong cho danh sach rong. Khong sao chep bytes.
+pub fn split(bytes: &Bytes) -> Vec<Bytes> {
+    (0..bytes.len())
+        .step_by(SERVER_CHUNK_BYTES)
+        .map(|start| bytes.slice(start..(start + SERVER_CHUNK_BYTES).min(bytes.len())))
+        .collect()
+}
+
 fn row_to_blob(row: &db::Row) -> laravel::Result<Blob> {
     Ok(Blob {
         hash: row.try_get("hash")?,
@@ -148,8 +161,8 @@ impl ChunkStore {
         file_disk::put(disk_id, &path, bytes).await?;
         let now: Timestamp = laravel::now().into();
         let inserted = db::query!(
-            "INSERT INTO blobs (hash, size, disk_id, storage_path, created_at, updated_at) \
-             VALUES ({hash}, {size}, {disk_id}, {path}, {now}, {now}) ON CONFLICT (hash) DO NOTHING"
+            "INSERT INTO blobs (hash, size, disk_id, storage_path, orphaned_at, created_at, updated_at) \
+             VALUES ({hash}, {size}, {disk_id}, {path}, {now}, {now}, {now}) ON CONFLICT (hash) DO NOTHING"
         )
         .update()
         .await?;

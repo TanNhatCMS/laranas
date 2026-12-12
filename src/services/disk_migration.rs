@@ -258,7 +258,8 @@ impl DiskMigrationService {
         }
         let versions = FileVersionService::list(file.id).await?;
         let mut paths = vec![path];
-        paths.extend(versions.into_iter().map(|v| v.storage_path));
+        // Phien ban dang chunk nam trong `blobs` (disk rieng), khong di theo file.
+        paths.extend(versions.into_iter().filter_map(|v| v.storage_path));
 
         let mut created: Vec<String> = Vec::new();
         let mut bytes = 0_u64;

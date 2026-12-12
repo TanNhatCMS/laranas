@@ -495,7 +495,7 @@ impl DiskRegistry {
             return Err(DiskError::IsDefault);
         }
         let files = file_count(&disk).await?;
-        if files > 0 || version_count(&disk).await? > 0 {
+        if files > 0 || version_count(&disk).await? > 0 || blob_count(&disk).await? > 0 {
             return Err(DiskError::HasFiles(files));
         }
         // `placement_rules.disk_id` khong co ON DELETE: xoa luc con rule se loi FK.
@@ -697,7 +697,7 @@ impl DiskRegistry {
                     .await?,
                 db::query!(
                     "SELECT v.storage_path AS path FROM file_versions v JOIN files f ON f.id = v.file_id \
-                     WHERE f.disk_id = {id} OR f.disk_id IS NULL"
+                     WHERE v.storage_path IS NOT NULL AND (f.disk_id = {id} OR f.disk_id IS NULL)"
                 )
                 .select()
                 .await?,
@@ -709,7 +709,7 @@ impl DiskRegistry {
                     .await?,
                 db::query!(
                     "SELECT v.storage_path AS path FROM file_versions v JOIN files f ON f.id = v.file_id \
-                     WHERE f.disk_id = {id}"
+                     WHERE v.storage_path IS NOT NULL AND f.disk_id = {id}"
                 )
                 .select()
                 .await?,
@@ -755,6 +755,16 @@ async fn file_count(disk: &StorageDisk) -> laravel::Result<i64> {
             .scalar::<i64>()
             .await?
     };
+    Ok(count.unwrap_or(0))
+}
+
+/// Chunk cua chunk store nam tren disk nay (Default_Disk khong xoa duoc nen
+/// khong can tinh `disk_id IS NULL`).
+async fn blob_count(disk: &StorageDisk) -> laravel::Result<i64> {
+    let id = disk.id;
+    let count = db::query!("SELECT COUNT(*) FROM blobs WHERE disk_id = {id}")
+        .scalar::<i64>()
+        .await?;
     Ok(count.unwrap_or(0))
 }
 

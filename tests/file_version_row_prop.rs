@@ -113,7 +113,8 @@ async fn check_case(c: &Case) -> Result<(), String> {
             version_number: number,
             size: v.size.clone(),
             content_hash: v.content_hash.clone(),
-            storage_path: v.storage_path.clone(),
+            storage_path: Some(v.storage_path.clone()),
+            chunked: false,
             created_by,
             created_at,
         });

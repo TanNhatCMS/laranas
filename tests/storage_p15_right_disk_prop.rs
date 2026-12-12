@@ -8,15 +8,18 @@
 //! `storage::read_object_for_file` / `delete_object_for_file`, `file_disk` and
 //! `FileVersionService::replace`. A model of every disk is compared with
 //! directory snapshots (and the faked default disk) after each operation, so
-//! any touch of another disk fails the test.
+//! any touch of another disk fails the test. A version is stored in the chunk
+//! store: a chunk that is new is written to the file's own disk; one that
+//! already exists (on any disk) is not written again.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use app::models::File;
+use app::services::chunk_store::{ChunkStore, chunk_path};
 use app::services::disk_registry::{CreateDiskInput, DiskConfig, DiskRegistry, LocalDiskConfig};
 use app::services::file_disk;
-use app::services::file_versions::FileVersionService;
+use app::services::file_versions::{FileVersionService, hash_content};
 use app::services::storage as storage_service;
 use laravel::db;
 use laravel::storage::{self, Bytes};
@@ -216,7 +219,6 @@ async fn check_case(case: &Case, user_id: u64, folder_id: u64) -> Result<(), Str
 
     // Same relative path on every disk so a misrouted call is visible.
     let mut files = Vec::new();
-    let mut versions = vec![0i64; case.files.len()];
     for (k, (disk, content)) in case.files.iter().enumerate() {
         let path = format!("files/{run}-{k}.bin");
         let disk_id = (*disk < case.disks).then(|| ids[*disk]);
@@ -268,17 +270,25 @@ async fn check_case(case: &Case, user_id: u64, folder_id: u64) -> Result<(), Str
             Op::Version(i, content) => {
                 let (disk, _) = &case.files[*i];
                 let path = files[*i].path.clone().unwrap();
+                let new_chunk = match world.model[*disk].get(&path) {
+                    Some(old) if !old.is_empty() => {
+                        let hash = hash_content(old);
+                        let stored = ChunkStore::find(&hash).await.map_err(|err| format!("{step}: {err}"))?;
+                        stored.is_none().then(|| chunk_path(&hash))
+                    }
+                    _ => None,
+                };
                 let result = FileVersionService::replace(&files[*i], Bytes::from(content.clone()), user_id, 100).await;
                 match world.model[*disk].get(&path).cloned() {
                     Some(old) => {
                         let updated = result.map_err(|err| format!("{step}: {err:?}"))?;
-                        versions[*i] += 1;
-                        let version_path = format!("versions/{}/{}", files[*i].id, versions[*i]);
-                        world.model[*disk].insert(version_path.clone(), old);
-                        world.model[*disk].insert(path, content.clone());
-                        if *disk == case.disks {
-                            world.default_paths.insert(version_path);
+                        if let Some(chunk) = new_chunk {
+                            world.model[*disk].insert(chunk.clone(), old);
+                            if *disk == case.disks {
+                                world.default_paths.insert(chunk);
+                            }
                         }
+                        world.model[*disk].insert(path, content.clone());
                         files[*i] = updated;
                     }
                     None if result.is_ok() => return Err(format!("{step}: version of a deleted object succeeded")),

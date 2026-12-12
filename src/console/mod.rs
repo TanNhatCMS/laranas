@@ -1,3 +1,4 @@
+mod chunks;
 mod db_seed;
 mod inspire;
 mod seed_admin;
