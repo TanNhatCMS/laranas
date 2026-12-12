@@ -7,7 +7,10 @@
 //! - `retain`/`release` doi `ref_count` va phai chay trong transaction cua
 //!   thao tac tao/xoa `version_chunks`. Blob moi sinh ra da mo coi
 //!   (`ref_count = 0`, `orphaned_at` = luc ghi) cho toi khi duoc `retain`; ve 0
-//!   thi dat lai `orphaned_at`. Blob chi bi xoa boi GC sau khoang an han (P6).
+//!   thi dat lai `orphaned_at`. Blob chi bi xoa boi GC sau khoang an han
+//!   (`services::chunk_gc`, P6).
+//! - Object duoc nen zstd khi nho hon it nhat 10 % (`encoding = 'zstd'`);
+//!   hash, `size` va moi API van theo bytes goc.
 use std::collections::HashSet;
 
 use laravel::db;
@@ -23,6 +26,10 @@ pub const MAX_CHUNK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Server tu cat noi dung (vd phien ban cu) thanh chunk co dinh 4 MiB.
 pub const SERVER_CHUNK_BYTES: usize = 4 * 1024 * 1024;
+
+pub const ENCODING_IDENTITY: &str = "identity";
+pub const ENCODING_ZSTD: &str = "zstd";
+const ZSTD_LEVEL: i32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blob {
@@ -101,6 +108,32 @@ pub fn split(bytes: &Bytes) -> Vec<Bytes> {
         .collect()
 }
 
+/// Bytes luu tren disk cho `bytes`: ban nen zstd neu nho hon it nhat 10 %,
+/// nguoc lai chinh `bytes`. Tra kem `encoding`.
+pub fn encode(bytes: &Bytes) -> (Bytes, &'static str) {
+    match zstd::bulk::compress(bytes, ZSTD_LEVEL) {
+        Ok(packed) if packed.len() * 10 <= bytes.len() * 9 => (Bytes::from(packed), ENCODING_ZSTD),
+        _ => (bytes.clone(), ENCODING_IDENTITY),
+    }
+}
+
+fn encode_as(bytes: &Bytes, encoding: &str) -> Bytes {
+    match encoding {
+        ENCODING_ZSTD => zstd::bulk::compress(bytes, ZSTD_LEVEL)
+            .map(Bytes::from)
+            .unwrap_or_else(|_| bytes.clone()),
+        _ => bytes.clone(),
+    }
+}
+
+/// Bytes goc tu bytes luu tren disk; `None` khi giai nen hong.
+pub fn decode(stored: Bytes, encoding: &str) -> Option<Bytes> {
+    match encoding {
+        ENCODING_ZSTD => zstd::bulk::decompress(&stored, MAX_CHUNK_BYTES).ok().map(Bytes::from),
+        _ => Some(stored),
+    }
+}
+
 fn row_to_blob(row: &db::Row) -> laravel::Result<Blob> {
     Ok(Blob {
         hash: row.try_get("hash")?,
@@ -151,18 +184,20 @@ impl ChunkStore {
         if let Some(existing) = Self::find(&hash).await? {
             let disk = file_disk::disk_for(existing.disk_id).await?;
             if !disk.exists(&existing.storage_path).await? {
-                file_disk::put(existing.disk_id, &existing.storage_path, bytes).await?;
+                let stored = encode_as(&bytes, &existing.encoding);
+                file_disk::put(existing.disk_id, &existing.storage_path, stored).await?;
             }
             return Ok(existing);
         }
 
         let path = chunk_path(&hash);
         let size = bytes.len() as i64;
-        file_disk::put(disk_id, &path, bytes).await?;
+        let (stored, encoding) = encode(&bytes);
+        file_disk::put(disk_id, &path, stored).await?;
         let now: Timestamp = laravel::now().into();
         let inserted = db::query!(
-            "INSERT INTO blobs (hash, size, disk_id, storage_path, orphaned_at, created_at, updated_at) \
-             VALUES ({hash}, {size}, {disk_id}, {path}, {now}, {now}, {now}) ON CONFLICT (hash) DO NOTHING"
+            "INSERT INTO blobs (hash, size, disk_id, storage_path, encoding, orphaned_at, created_at, updated_at) \
+             VALUES ({hash}, {size}, {disk_id}, {path}, {encoding}, {now}, {now}, {now}) ON CONFLICT (hash) DO NOTHING"
         )
         .update()
         .await?;
@@ -185,14 +220,14 @@ impl ChunkStore {
         let blob = Self::find(hash)
             .await?
             .ok_or_else(|| ChunkError::NotFound(hash.to_string()))?;
-        let bytes = match file_disk::get(blob.disk_id, &blob.storage_path).await {
+        let stored = match file_disk::get(blob.disk_id, &blob.storage_path).await {
             Ok(bytes) => bytes,
             Err(StorageError::Other(err)) if is_not_found(&err) => return Err(ChunkError::NotFound(blob.hash)),
             Err(err) => return Err(err.into()),
         };
-        if hash_content(&bytes) != blob.hash {
+        let Some(bytes) = decode(stored, &blob.encoding).filter(|bytes| hash_content(bytes) == blob.hash) else {
             return Err(ChunkError::HashMismatch(blob.hash));
-        }
+        };
         let now: Timestamp = laravel::now().into();
         db::query!("UPDATE blobs SET last_read_at = {now} WHERE hash = {hash}")
             .update()

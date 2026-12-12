@@ -30,6 +30,8 @@ interface ChangesData {
 export const LONG_POLL_SECONDS = 25;
 const RETRY_MS = 5000;
 
+class CursorExpiredError extends Error {}
+
 /** True when `change` alters what a listing of `folderId` shows. */
 export function touchesFolder(change: Change, folderId: number): boolean {
     return (
@@ -40,6 +42,8 @@ export function touchesFolder(change: Change, folderId: number): boolean {
 export interface FollowOptions {
     signal: AbortSignal;
     onChanges: (changes: Change[]) => void;
+    /** The cursor fell behind the pruned log (HTTP 410): changes were lost, reload everything. */
+    onExpired?: () => void;
     fetch?: FetchLike;
     token?: () => string;
     wait?: number;
@@ -56,7 +60,10 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     });
 }
 
-/** Follows the change log until `signal` aborts; network errors retry after `retryMs`. */
+/**
+ * Follows the change log until `signal` aborts; network errors retry after `retryMs`. An
+ * expired cursor restarts from the current one after `onExpired`.
+ */
 export async function followChanges(options: FollowOptions): Promise<void> {
     const { signal, onChanges } = options;
     const doFetch: FetchLike = options.fetch ?? ((input, init) => fetch(input, init));
@@ -77,6 +84,7 @@ export async function followChanges(options: FollowOptions): Promise<void> {
             signal,
         });
         if (isCsrfFailure(res)) throw new Error(PAGE_EXPIRED_MESSAGE);
+        if (res.status === 410) throw new CursorExpiredError();
         const json = (await res.json()) as ApiEnvelope<T>;
         if (!res.ok || !json.success || !json.data) throw new Error(json.message ?? `HTTP ${res.status}`);
         return json.data;
@@ -92,8 +100,13 @@ export async function followChanges(options: FollowOptions): Promise<void> {
             const data: ChangesData = await post<ChangesData>('/api/v1/changes', { cursor, wait });
             cursor = data.next_cursor;
             if (data.changes.length > 0) onChanges(data.changes);
-        } catch {
+        } catch (error) {
             if (signal.aborted) return;
+            if (error instanceof CursorExpiredError) {
+                cursor = null;
+                options.onExpired?.();
+                continue;
+            }
             await sleep(retryMs, signal);
         }
     }

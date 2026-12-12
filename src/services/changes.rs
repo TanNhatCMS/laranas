@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use laravel::db;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 
 use crate::models::{Folder, User};
@@ -189,6 +189,43 @@ impl Changes {
         .scalar::<i64>()
         .await?
         .ok_or_else(|| laravel::Error::msg("changes insert returned no id"))?;
+        Ok(id as u64)
+    }
+
+    /// Xoa dong `changes` tao truoc `retention_days` ngay (P6) va ghi moc vao
+    /// `change_prunes`. Tra so dong da xoa.
+    pub async fn prune(retention_days: i64) -> laravel::Result<u64> {
+        let now: Timestamp = laravel::now().into();
+        let cutoff = now
+            .checked_sub((retention_days.max(0) * 24).hours())
+            .map_err(|err| laravel::Error::msg(format!("cannot compute changes cutoff: {err}")))?;
+        let Some(through) = db::query!("SELECT MAX(id) FROM changes WHERE created_at < {cutoff}")
+            .scalar::<Option<i64>>()
+            .await?
+            .flatten()
+        else {
+            return Ok(0);
+        };
+        db::transaction(async |_tx| {
+            let deleted = db::query!("DELETE FROM changes WHERE id <= {through}").update().await?;
+            let count = deleted as i64;
+            db::query!(
+                "INSERT INTO change_prunes (pruned_through, deleted, created_at) VALUES ({through}, {count}, {now})"
+            )
+            .insert()
+            .await?;
+            Ok(deleted)
+        })
+        .await
+    }
+
+    /// Moi dong `changes` co `id` toi day da bi xoa (0 khi chua prune lan nao).
+    /// Cursor nho hon gia tri nay da mat thay doi: client phai dong bo lai.
+    pub async fn pruned_through() -> laravel::Result<u64> {
+        let id = db::query!("SELECT COALESCE(MAX(pruned_through), 0) FROM change_prunes")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(0);
         Ok(id as u64)
     }
 

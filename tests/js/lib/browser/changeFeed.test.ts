@@ -71,4 +71,32 @@ describe('followChanges', () => {
 
         expect(calls).toBe(2);
     });
+
+    it('starts over from the current cursor when the old one expired', async () => {
+        const controller = new AbortController();
+        const paths: string[] = [];
+        let expired = 0;
+        const fetch = vi.fn(async (url: string) => {
+            paths.push(url);
+            if (paths.length === 1) return new Response(JSON.stringify({ success: true, data: { cursor: 3 } }));
+            if (paths.length === 2) {
+                return new Response(JSON.stringify({ success: false, message: 'expired' }), { status: 410 });
+            }
+            controller.abort();
+            return new Response(JSON.stringify({ success: true, data: { cursor: 90 } }));
+        });
+
+        await followChanges({
+            signal: controller.signal,
+            fetch,
+            token: () => 't',
+            onChanges: () => {},
+            onExpired: () => {
+                expired += 1;
+            },
+        });
+
+        expect(expired).toBe(1);
+        expect(paths).toEqual(['/api/v1/changes/cursor', '/api/v1/changes', '/api/v1/changes/cursor']);
+    });
 });

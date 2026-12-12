@@ -166,3 +166,12 @@ pub fn too_many_login_attempts() -> String {
 pub fn page_expired() -> String {
     "Trang đã hết hạn. Vui lòng thử lại.".to_string()
 }
+
+/// Cursor `changes` cu hon moc da xoa (P6): client phai dong bo lai tu dau.
+pub fn changes_cursor_expired() -> String {
+    "Dữ liệu đồng bộ đã quá cũ. Hãy tải lại toàn bộ danh sách.".to_string()
+}
+
+pub fn disk_tier_invalid() -> String {
+    "Tầng lưu trữ phải là hot hoặc cold.".to_string()
+}

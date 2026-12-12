@@ -1,9 +1,11 @@
+mod chunk_maintenance;
 mod content_index;
 mod disk_health_check;
 mod thumbnail;
 mod trash_purge;
 mod upload_session_expiry;
 
+pub use chunk_maintenance::{ChunkGcJob, ChunkReconcileJob, ChunkTierJob, TIER_BATCH};
 pub use content_index::ContentIndexJob;
 pub use disk_health_check::DiskHealthCheckJob;
 pub use thumbnail::ThumbnailJob;

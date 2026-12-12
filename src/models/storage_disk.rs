@@ -17,6 +17,9 @@ pub struct StorageDisk {
     pub health_status: String,
     pub health_message: Option<String>,
     pub health_checked_at: Option<Timestamp>,
+    /// `hot` | `cold` (P6): chunk cu, lau khong doc chuyen sang disk `cold`.
+    #[default]
+    pub tier: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

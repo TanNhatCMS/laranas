@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod admin_disk_tiers;
 pub mod admin_disks;
 pub mod auth;
 pub mod authorize;

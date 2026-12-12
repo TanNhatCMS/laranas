@@ -12,7 +12,7 @@ use crate::services::placement::{self, PlacementError};
 use crate::services::{disk_usage, messages};
 
 /// Anh xa `DiskError` -> HTTP: 400 cau hinh sai, 404 khong thay, 409 xung dot.
-fn disk_error(err: DiskError) -> respond::ApiResult {
+pub(super) fn disk_error(err: DiskError) -> respond::ApiResult {
     Ok(match err {
         DiskError::HasFiles(_)
         | DiskError::IsDefault

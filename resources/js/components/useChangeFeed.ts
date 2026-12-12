@@ -22,6 +22,7 @@ export function useChangeFeed(folderId: number | null, onChange: () => void): vo
                 onChanges: (changes) => {
                     if (changes.some((change) => touchesFolder(change, folderId))) latest.current();
                 },
+                onExpired: () => latest.current(),
             });
         };
         const stop = () => {

@@ -17,6 +17,7 @@ use laravel::time::Timestamp;
 
 use crate::models::StorageDisk;
 use crate::services::activity_log::{ACTION_UPDATED, ActivityLogService, SUBJECT_TYPE_STORAGE_DISK};
+use crate::services::chunk_tier::{TIER_COLD, TIER_HOT};
 use crate::services::default_disk_seed::configured_default;
 pub use crate::services::default_disk_seed::ensure_default_disk;
 use crate::services::disk_usage::{self, DiskUsage};
@@ -358,6 +359,7 @@ pub fn disk_to_json(disk: &StorageDisk, include_config: bool) -> Value {
         "is_default": disk.is_default,
         "is_enabled": disk.is_enabled,
         "read_only": disk.read_only,
+        "tier": disk.tier,
         "health": {
             "status": disk.health_status,
             "message": disk.health_message,
@@ -483,6 +485,29 @@ impl DiskRegistry {
                 "old": { "name": disk.name, "is_enabled": disk.is_enabled, "read_only": disk.read_only },
                 "new": { "name": name, "is_enabled": is_enabled, "read_only": read_only },
             })),
+        )
+        .await;
+        Self::find(id).await
+    }
+
+    /// Dat tang luu tru (`hot` | `cold`, P6). Chunk chi chuyen sang disk
+    /// `cold` khong phai Default_Disk (`ChunkTiering`).
+    pub async fn set_tier(actor_id: Option<u64>, id: u64, tier: &str) -> Result<StorageDisk, DiskError> {
+        if ![TIER_HOT, TIER_COLD].contains(&tier) {
+            return Err(DiskError::InvalidConfig(messages::disk_tier_invalid()));
+        }
+        let disk = Self::find(id).await?;
+        let now: Timestamp = laravel::now().into();
+        db::table("storage_disks")
+            .filter(col("id").eq(id))
+            .update(values! { tier: tier.to_string(), updated_at: now })
+            .await?;
+        ActivityLogService::record_subject(
+            actor_id,
+            ACTION_UPDATED,
+            SUBJECT_TYPE_STORAGE_DISK,
+            id,
+            Some(json!({ "old": { "tier": disk.tier }, "new": { "tier": tier } })),
         )
         .await;
         Self::find(id).await

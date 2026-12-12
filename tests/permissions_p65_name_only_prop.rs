@@ -48,6 +48,7 @@ const CHANGES: &str = "2026_12_12_000500_create_changes_table";
 const CHANGES_PARENT: &str = "2026_12_12_000800_add_parent_folder_id_to_changes_table";
 const NEGOTIATIONS: &str = "2026_12_12_000600_create_chunk_negotiations_table";
 const NEGOTIATION_CHECKSUM: &str = "2026_12_12_000900_make_negotiation_checksum_nullable";
+const STORAGE_DISKS_TIER: &str = "2026_12_13_000100_add_tier_to_storage_disks_table";
 
 const PERMISSION_TABLES: &[&str] = &[
     "roles",
@@ -125,6 +126,7 @@ async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], c
     if recorded[index(STORAGE_DISKS)].0 {
         recorded[index(SEED_DISK)].0 = true;
         recorded[index(FILES_DISK_ID)].0 = true;
+        recorded[index(STORAGE_DISKS_TIER)].0 = true;
     }
     if recorded[index(ACTIVITY_LOG)].0 {
         recorded[index(ACTIVITY_LOG_EVENT)].0 = true;

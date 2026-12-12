@@ -19,6 +19,10 @@ fn schedule(schedule: &mut Schedule, config: &Config) {
     schedule.job(crate::jobs::UploadSessionExpiryJob).hourly();
     // Req 3.1: kiem tra suc khoe cac Storage_Disk dang bat, moi 5 phut.
     schedule.job(crate::jobs::DiskHealthCheckJob).every_five_minutes();
+    // Delta sync P6: GC chunk + prune `changes`, doi soat, phan tang lanh.
+    schedule.job(crate::jobs::ChunkGcJob).daily_at("02:30");
+    schedule.job(crate::jobs::ChunkTierJob).daily_at("03:30");
+    schedule.job(crate::jobs::ChunkReconcileJob).weekly();
     crate::modules::health::schedule(schedule, config);
     crate::modules::suspicious_login::schedule(schedule, config);
 }
