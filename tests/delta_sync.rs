@@ -435,16 +435,129 @@ async fn replacing_by_name_needs_update_permission(app: Application) -> laravel:
 }
 
 #[laravel::test]
-async fn delta_uploads_are_capped_at_64_mib(app: Application) -> laravel::Result<()> {
+async fn only_replacing_an_existing_file_is_capped_at_64_mib(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let admin = support::user_with_role("admin").await?;
     let folder = folder_with_roles().await?;
+    upload_new(&app, &admin, &folder, "big.bin", &["small"]).await;
     let chunk = json!({ "hash": hash_content(b"x"), "size": 8 * 1024 * 1024 });
     let chunks: Vec<Value> = (0..9).map(|_| chunk.clone()).collect();
+    let body =
+        |name: &str| json!({ "folder_id": folder.id, "name": name, "size": 9 * 8 * 1024 * 1024, "chunks": chunks });
 
     app.post("/api/v1/chunk-negotiations")
         .acting_as(&admin)
-        .json(json!({ "folder_id": folder.id, "name": "big.bin", "size": 9 * 8 * 1024 * 1024, "chunks": chunks }))
+        .json(body("big.bin"))
         .await
         .assert_status(413);
+    app.post("/api/v1/chunk-negotiations")
+        .acting_as(&admin)
+        .json(body("new.bin"))
+        .await
+        .assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_relative_path_creates_the_missing_folders(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let admin = support::user_with_role("admin").await?;
+    let folder = folder_with_roles().await?;
+
+    let negotiation = negotiate(
+        &app,
+        &admin,
+        with(
+            manifest(&["photo"]),
+            json!({ "folder_id": folder.id, "relative_path": "trip/day 1/a.jpg" }),
+        ),
+    )
+    .await;
+    put_chunk(&app, &admin, "photo").await.assert_ok();
+    let response = commit(&app, &admin, &negotiation, json!({})).await;
+
+    response.assert_ok();
+    let id = response.json()["data"]["file"]["id"].as_u64().expect("file id");
+    let file = File::find_alive(id).await?.expect("file");
+    assert_eq!(file.name.as_deref(), Some("a.jpg"));
+    let leaf = Folder::find_alive(file.folder_id).await?.expect("leaf");
+    assert_eq!(leaf.name, "day 1");
+    let trip = Folder::find_alive(leaf.folder_id.expect("parent"))
+        .await?
+        .expect("trip");
+    assert_eq!((trip.name.as_str(), trip.folder_id), ("trip", Some(folder.id)));
+    assert_eq!(live_content(&file).await, "photo");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_bad_manifest_or_path_creates_no_folder(app: Application) -> laravel::Result<()> {
+    let admin = support::user_with_role("admin").await?;
+    let folder = folder_with_roles().await?;
+    let mut body = with(
+        manifest(&["abc"]),
+        json!({ "folder_id": folder.id, "relative_path": "made/a.txt" }),
+    );
+    body["size"] = json!(4);
+
+    app.post("/api/v1/chunk-negotiations")
+        .acting_as(&admin)
+        .json(body)
+        .await
+        .assert_status(400);
+    app.post("/api/v1/chunk-negotiations")
+        .acting_as(&admin)
+        .json(with(
+            manifest(&["abc"]),
+            json!({ "folder_id": folder.id, "relative_path": "../a.txt" }),
+        ))
+        .await
+        .assert_status(422);
+    let made = Folder::query()
+        .filter(Folder::name.eq("made") & Folder::folder_id.eq(folder.id))
+        .count()
+        .await?;
+    assert_eq!(made, 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_empty_file_uploads_without_chunks(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let admin = support::user_with_role("admin").await?;
+    let folder = folder_with_roles().await?;
+
+    let file = upload_new(&app, &admin, &folder, "empty.txt", &[]).await;
+
+    assert_eq!(file.size, "0");
+    assert_eq!(live_content(&file).await, "");
+    assert_eq!(file.checksum_sha256, Some(hash_content(b"")));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_file_with_a_wrong_checksum_leaves_nothing_behind(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    let admin = support::user_with_role("admin").await?;
+    let folder = folder_with_roles().await?;
+    let mut body = with(
+        manifest(&["one", "two"]),
+        json!({ "folder_id": folder.id, "name": "x.txt" }),
+    );
+    body["checksum_sha256"] = json!(hash_content(b"something else"));
+    let negotiation = negotiate(&app, &admin, body).await;
+    put_chunk(&app, &admin, "one").await.assert_ok();
+    put_chunk(&app, &admin, "two").await.assert_ok();
+
+    commit(&app, &admin, &negotiation, json!({})).await.assert_status(400);
+
+    let count = File::query()
+        .filter(File::name.eq("x.txt") & File::folder_id.eq(folder.id))
+        .count()
+        .await?;
+    assert_eq!(count, 0);
+    let mut stray = disk.all_files("files");
+    use laravel::stream::TryStreamExt;
+    assert!(stray.try_next().await?.is_none(), "assembled object was not removed");
     Ok(())
 }

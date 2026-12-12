@@ -1,6 +1,9 @@
 // Go fetch thay cho axios cua Angular: session cookie + CSRF token
 // (middleware web dat cookie `XSRF-TOKEN`; Inertia router tu gui kem,
 // nhung fetch thu cong phai tu them header).
+/** `fetch` as the browser transports call it; tests pass a fake. */
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
 export interface ApiEnvelope<T = unknown> {
     success: boolean;
     message?: string;

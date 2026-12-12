@@ -11,15 +11,21 @@
 //! - Ten da co trong folder ma client khong gui `file_id`: ghi de file do (nhu
 //!   upload thuong); can quyen `update`, handler kiem qua `existing_named`.
 //! - Commit ghep chunk thanh noi dung, kiem `checksum_sha256` (neu client gui), roi di qua
-//!   `FileVersionService::replace` (ban cu thanh phien ban) hoac tao file moi;
+//!   `FileVersionService::replace` (ban cu thanh phien ban, ghep trong bo nho nen toi da
+//!   `REPLACE_MAX_BYTES`) hoac tao file moi (ghi theo luong, khong gioi han ngoai quota);
 //!   sau do ghi manifest hien tai (`file_chunks`).
+//! - Object day du cua noi dung hien tai van duoc giu (`files.path`): thumbnail, preview,
+//!   tai xuong va presigned S3 doc no; chunk store giu lich su va nguon delta.
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
 use laravel::db;
 use laravel::model::create;
 use laravel::storage::Bytes;
+use laravel::stream::try_stream;
 use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use crate::models::{File, User};
 use crate::services::changes::{ChangeAction, Changes};
@@ -34,8 +40,8 @@ use crate::services::upload_sessions::file_type_for_name;
 /// Negotiation het han sau 24 gio.
 pub const NEGOTIATION_TTL_HOURS: i64 = 24;
 
-/// Commit ghep noi dung trong bo nho: file lon hon di qua upload session.
-pub const DELTA_MAX_BYTES: i64 = 64 * 1024 * 1024;
+/// Ghi de file co san ghep noi dung trong bo nho (nhu upload session).
+pub const REPLACE_MAX_BYTES: i64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChunkRef {
@@ -100,7 +106,7 @@ pub enum SyncError {
     NotFound,
     /// Ten da co trong folder (400, nhu upload thuong).
     NameTaken,
-    /// Lon hon `DELTA_MAX_BYTES` (413).
+    /// Ghi de file co san voi noi dung lon hon `REPLACE_MAX_BYTES` (413).
     TooLarge,
     QuotaExceeded(QuotaExceeded),
     /// Con chunk chua gui (400, kem danh sach).
@@ -136,6 +142,35 @@ impl From<StorageError> for SyncError {
         match err {
             StorageError::Other(inner) => Self::Db(inner),
             other => Self::Storage(other),
+        }
+    }
+}
+
+fn checksum_mismatch() -> SyncError {
+    SyncError::Invalid("checksum_sha256 không khớp nội dung đã ghép.".to_string())
+}
+
+fn update_hasher(hasher: &Mutex<Sha256>, bytes: &[u8]) -> laravel::Result<()> {
+    hasher
+        .lock()
+        .map_err(|_| laravel::Error::msg("checksum hasher poisoned"))?
+        .update(bytes);
+    Ok(())
+}
+
+/// Noi dung cac chunk theo thu tu, doc tung chunk khi duoc keo; cap nhat
+/// `hasher` tren bytes goc.
+fn chunks_stream(
+    hashes: Vec<String>,
+    hasher: Arc<Mutex<Sha256>>,
+) -> impl laravel::stream::Stream<Item = Result<Bytes, laravel::Error>> + Send + 'static {
+    try_stream! {
+        for hash in hashes {
+            let bytes = ChunkStore::get(&hash)
+                .await
+                .map_err(|err| laravel::Error::msg(format!("chunk {hash}: {err}")))?;
+            update_hasher(&hasher, &bytes)?;
+            yield bytes;
         }
     }
 }
@@ -231,14 +266,14 @@ impl SyncCommits {
     /// Quyen tren folder / file do handler kiem truoc.
     pub async fn negotiate(user: &User, input: NegotiationInput) -> Result<(Negotiation, Vec<String>), SyncError> {
         validate_manifest(input.size, input.checksum_sha256.as_deref(), &input.chunks).map_err(SyncError::Invalid)?;
-        if input.size > DELTA_MAX_BYTES {
-            return Err(SyncError::TooLarge);
-        }
         let mut input = input;
         if input.file_id.is_none() {
             input.file_id = Self::existing_named(input.folder_id, &input.name)
                 .await?
                 .map(|file| file.id);
+        }
+        if input.file_id.is_some() && input.size > REPLACE_MAX_BYTES {
+            return Err(SyncError::TooLarge);
         }
         let growth = match input.file_id {
             Some(file_id) => {
@@ -386,35 +421,30 @@ impl SyncCommits {
             return Err(SyncError::MissingChunks(missing));
         }
 
-        let mut content = Vec::with_capacity(usize::try_from(negotiation.size).unwrap_or(0));
-        for hash in &hashes {
-            content.extend_from_slice(&ChunkStore::get(hash).await?);
-        }
-        if negotiation
-            .checksum_sha256
-            .as_ref()
-            .is_some_and(|checksum| *checksum != hash_content(&content))
-        {
-            return Err(SyncError::Invalid(
-                "checksum_sha256 không khớp nội dung đã ghép.".to_string(),
-            ));
-        }
-        let content = Bytes::from(content);
-
         let committed = match negotiation.file_id {
             Some(file_id) => {
                 let file = File::find_alive(file_id).await?.ok_or(SyncError::NotFound)?;
                 match Changes::claim_file(file.id, negotiation.base_version).await? {
                     Ok(_) => {
-                        let file = FileVersionService::replace(&file, content, user.id, versions_limit).await?;
+                        let mut content = Vec::with_capacity(usize::try_from(negotiation.size).unwrap_or(0));
+                        for hash in &hashes {
+                            content.extend_from_slice(&ChunkStore::get(hash).await?);
+                        }
+                        if negotiation
+                            .checksum_sha256
+                            .as_ref()
+                            .is_some_and(|checksum| *checksum != hash_content(&content))
+                        {
+                            return Err(checksum_mismatch());
+                        }
+                        let file =
+                            FileVersionService::replace(&file, Bytes::from(content), user.id, versions_limit).await?;
                         Committed::Updated(file)
                     }
                     Err(conflict) if !on_conflict_copy => return Err(SyncError::Conflict(conflict.current_version)),
                     Err(_) => {
                         let name = conflict_name(&negotiation.name, laravel::now().into());
-                        Committed::ConflictCopy(
-                            Self::create_file(user.id, negotiation.folder_id, &name, content).await?,
-                        )
+                        Committed::ConflictCopy(Self::create_file(user.id, negotiation, &name, &hashes).await?)
                     }
                 }
             }
@@ -436,7 +466,7 @@ impl SyncCommits {
                 } else {
                     negotiation.name.clone()
                 };
-                Committed::Created(Self::create_file(user.id, negotiation.folder_id, &name, content).await?)
+                Committed::Created(Self::create_file(user.id, negotiation, &name, &hashes).await?)
             }
         };
 
@@ -462,17 +492,40 @@ impl SyncCommits {
         })
     }
 
-    /// File moi tu noi dung da ghep: quota, disk theo placement, hang `files`.
-    async fn create_file(user_id: u64, folder_id: u64, name: &str, content: Bytes) -> Result<File, SyncError> {
-        let size = content.len() as i64;
+    /// File moi ghep tu cac chunk `hashes` theo luong (khong giu ca file trong bo
+    /// nho): quota, disk theo placement, kiem checksum, hang `files`.
+    async fn create_file(
+        user_id: u64,
+        negotiation: &Negotiation,
+        name: &str,
+        hashes: &[String],
+    ) -> Result<File, SyncError> {
+        let (folder_id, size) = (negotiation.folder_id, negotiation.size);
         if let Some(exceeded) = QuotaService::check_upload_in(user_id, folder_id, size).await? {
             return Err(SyncError::QuotaExceeded(exceeded));
         }
-        let target = file_disk::choose_target(folder_id, size as u64, name).await?;
+        let target = file_disk::choose_target(folder_id, u64::try_from(size).unwrap_or(0), name).await?;
         let disk_id = target.disk_id;
         let path = format!("files/{}", target.stored_name);
-        let checksum = hash_content(&content);
-        file_disk::put(disk_id, &path, content).await?;
+        let hasher = Arc::new(Mutex::new(Sha256::new()));
+        target
+            .disk
+            .write_stream(&path, chunks_stream(hashes.to_vec(), Arc::clone(&hasher)))
+            .await?;
+        let checksum = {
+            let hasher = hasher
+                .lock()
+                .map_err(|_| laravel::Error::msg("checksum hasher poisoned"))?;
+            hex::encode(hasher.clone().finalize())
+        };
+        if negotiation
+            .checksum_sha256
+            .as_ref()
+            .is_some_and(|expected| *expected != checksum)
+        {
+            let _ = file_disk::delete(disk_id, &path).await;
+            return Err(checksum_mismatch());
+        }
         let (name, file_type) = (name.to_string(), file_type_for_name(name).to_string());
         let stored_path = path.clone();
         let created = db::transaction(async |_tx| {

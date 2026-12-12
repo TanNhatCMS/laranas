@@ -1,15 +1,15 @@
 /**
- * Delta `UploadTransport` (docs/ke-hoach-delta-sync.md, P4/P5): the file is cut with
- * FastCDC, the server answers which chunk hashes it still needs, only those are sent,
- * then a commit assembles the file. Re-uploading a lightly edited file sends only the
- * changed chunks. Same queue contract as the session transport: `partCount` is the number
- * of chunks to send, and resending a chunk is harmless, so a retry resends all of them.
+ * The web's only upload `UploadTransport` (docs/ke-hoach-delta-sync.md, P4/P5/P7): the
+ * file is cut with FastCDC, the server answers which chunk hashes it still needs, only
+ * those are sent, then a commit assembles the file. Re-uploading a lightly edited file
+ * sends only the changed chunks. `partCount` is the number of chunks to send, and
+ * resending a chunk is harmless, so a retry resends all of them.
  *
- * `createRoutingTransport` sends small, plain file uploads here and everything else
- * (folder uploads with a relative path, files above `DELTA_MAX_BYTES`, empty files,
- * browsers without `crypto.subtle`) through the session transport.
+ * Folder uploads send `relative_path` (the server creates the folders), empty files send
+ * no chunks, and pages without `crypto.subtle` hash in JS. The server refuses (413) to
+ * replace an existing file with more than 64 MiB.
  */
-import { isCsrfFailure, PAGE_EXPIRED_MESSAGE, xsrfToken, type ApiEnvelope } from '../api';
+import { isCsrfFailure, PAGE_EXPIRED_MESSAGE, xsrfToken, type ApiEnvelope, type FetchLike } from '../api';
 import { chunkFile, DEFAULT_CHUNKER, type ChunkerParams, type ChunkInfo } from './chunker';
 import {
     UploadSessionExpiredError,
@@ -18,10 +18,6 @@ import {
     type SessionInfo,
     type UploadTransport,
 } from './uploadQueue';
-import type { FetchLike } from './uploadTransport';
-
-/** The server assembles a commit in memory; larger files go through upload sessions. */
-export const DELTA_MAX_BYTES = 64 << 20;
 
 interface Held {
     file: Blob;
@@ -32,10 +28,6 @@ interface Held {
 interface NegotiationData {
     negotiation_id: number;
     missing: string[];
-}
-
-export interface DeltaUploadTransport extends UploadTransport {
-    accepts(request: InitRequest): boolean;
 }
 
 export interface DeltaTransportOptions {
@@ -55,7 +47,7 @@ async function readEnvelope<T>(res: Response): Promise<ApiEnvelope<T>> {
     return json;
 }
 
-export function createDeltaUploadTransport(options: DeltaTransportOptions = {}): DeltaUploadTransport {
+export function createDeltaUploadTransport(options: DeltaTransportOptions = {}): UploadTransport {
     const doFetch: FetchLike = options.fetch ?? ((input, init) => fetch(input, init));
     const token = options.token ?? xsrfToken;
     const params = options.chunker ?? DEFAULT_CHUNKER;
@@ -83,32 +75,18 @@ export function createDeltaUploadTransport(options: DeltaTransportOptions = {}):
     }
 
     return {
-        accepts(request: InitRequest): boolean {
-            return (
-                request.file !== undefined &&
-                request.folderId !== null &&
-                !request.relativePath &&
-                request.size > 0 &&
-                request.size <= DELTA_MAX_BYTES &&
-                typeof crypto !== 'undefined' &&
-                crypto.subtle !== undefined
-            );
-        },
-
         async init(request: InitRequest, signal: AbortSignal): Promise<InitResponse> {
             if (request.folderId === null) throw new Error('Choose a folder to upload into');
             if (!request.file) throw new Error('No file to upload');
             const chunks = await chunkFile(request.file, params, signal);
-            const json = await postJson<NegotiationData>(
-                '/api/v1/chunk-negotiations',
-                {
-                    folder_id: request.folderId,
-                    name: request.fileName,
-                    size: request.size,
-                    chunks: chunks.map(({ hash, size }) => ({ hash, size })),
-                },
-                signal,
-            );
+            const body: Record<string, unknown> = {
+                folder_id: request.folderId,
+                size: request.size,
+                chunks: chunks.map(({ hash, size }) => ({ hash, size })),
+            };
+            if (request.relativePath) body.relative_path = request.relativePath;
+            else body.name = request.fileName;
+            const json = await postJson<NegotiationData>('/api/v1/chunk-negotiations', body, signal);
             const data = json.data;
             if (!data) throw new Error('Unexpected response from the server');
             const wanted = new Set(data.missing);
@@ -144,37 +122,6 @@ export function createDeltaUploadTransport(options: DeltaTransportOptions = {}):
         async complete(sessionId: string, signal: AbortSignal): Promise<void> {
             await postJson('/api/v1/file-commits', { negotiation_id: Number(sessionId) }, signal);
             held.delete(sessionId);
-        },
-    };
-}
-
-const DELTA = 'd:';
-const SESSION = 's:';
-
-/** Picks the delta transport when it accepts the upload, the session transport otherwise. */
-export function createRoutingTransport(delta: DeltaUploadTransport, sessions: UploadTransport): UploadTransport {
-    function route(sessionId: string): [UploadTransport, string] {
-        if (sessionId.startsWith(DELTA)) return [delta, sessionId.slice(DELTA.length)];
-        if (sessionId.startsWith(SESSION)) return [sessions, sessionId.slice(SESSION.length)];
-        throw new Error(`Unknown upload id ${sessionId}`);
-    }
-    return {
-        async init(request, signal) {
-            const [transport, prefix] = delta.accepts(request) ? [delta, DELTA] : [sessions, SESSION];
-            const started = await transport.init(request, signal);
-            return { ...started, sessionId: prefix + started.sessionId };
-        },
-        getSession(sessionId, signal) {
-            const [transport, id] = route(sessionId);
-            return transport.getSession(id, signal);
-        },
-        putPart(sessionId, index, signal) {
-            const [transport, id] = route(sessionId);
-            return transport.putPart(id, index, signal);
-        },
-        complete(sessionId, signal) {
-            const [transport, id] = route(sessionId);
-            return transport.complete(id, signal);
         },
     };
 }

@@ -160,7 +160,7 @@ Mỗi pha merge được độc lập, có test, `cargo clippy` 0 cảnh báo.
 | **P4 API delta upload** | negotiation / chunks / file-commits / manifest / tải chunk; chống dò hash; `on_conflict=copy` | Test: lần 2 chỉ phải gửi chunk đổi; user B không biết được chunk của A tồn tại; commit thiếu chunk → 400 |
 | **P5 Web client + realtime** | `chunker.ts` (FastCDC, Worker), uploader mới trong `BrowserShell`, long-poll `/changes` làm mới danh sách; broadcast event tùy chọn | Vitest cho chunker (chèn byte đầu file chỉ đổi 1–2 chunk), test uploader; thử tay 2 tab |
 | **P6 GC, tier, nén** | Job GC + đối soát, `storage_disks.tier`, job chuyển lạnh, zstd | Test job trực tiếp (luật dự án), object mồ côi bị dọn, blob đang dùng không bị xóa |
-| **P7 Dọn dẹp** | Web bỏ `upload_sessions`; quyết định có bỏ object đầy đủ của file hiện tại không; cập nhật `AGENTS.md`, `.env.example` | — |
+| **P7 Dọn dẹp** | Web bỏ `upload_sessions`; quyết định có bỏ object đầy đủ của file hiện tại không; cập nhật `AGENTS.md`, `.env.example` | Đã làm: delta nhận `relative_path`, file rỗng, file mới ghi theo luồng (không giới hạn 64 MiB); web chỉ dùng delta (SHA-256 JS khi không có `crypto.subtle`); trang `/admin/disks` đặt tier. **Giữ** object đầy đủ (xem rủi ro 1) |
 
 Biến môi trường mới (ghi vào `.env.example`): `CHUNK_MAX_BYTES`, `CHUNK_AVG_BYTES`,
 `CHANGES_RETENTION_DAYS`, `CHANGES_LONGPOLL_SECONDS`, `CHUNK_GC_GRACE_HOURS`,
@@ -171,6 +171,10 @@ Biến môi trường mới (ghi vào `.env.example`): `CHUNK_MAX_BYTES`, `CHUNK
 1. **Lưu gấp đôi bản hiện tại** (object đầy đủ + chunk) — đổi lấy việc không phải sửa
    thumbnail/preview/presigned. Chỉ chunk hóa bản *hiện tại* khi nó trở thành bản cũ ⇒
    hiện tại không gấp đôi; chỉ gấp đôi trong P4 (commit mới). Có thể chấp nhận.
+   **Chốt ở P7: giữ object đầy đủ.** Bỏ nó buộc thumbnail, preview, `/view`, presigned S3,
+   content index và di chuyển disk phải ghép từ chunk; lợi ích (bớt bản sao của file tải qua
+   delta) không đáng so với rủi ro. `CHUNK_MAX_BYTES`, `CHUNK_AVG_BYTES`,
+   `CHANGES_LONGPOLL_SECONDS` giữ là hằng số trong code (mọi client phải cắt chunk giống nhau).
 2. **Reverb không dành cho production** theo docs framework → long-poll là đường chính.
 3. **Hiệu năng lọc `/changes` theo quyền** khi user có rất nhiều folder: cần tập folder id
    đọc được; nếu chậm, thêm bảng `change_recipients(user_id, change_id)` fan-out lúc ghi.

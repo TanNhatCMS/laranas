@@ -5,7 +5,7 @@
  * side is `useChangeFeed`.
  */
 import { isCsrfFailure, PAGE_EXPIRED_MESSAGE, xsrfToken, type ApiEnvelope } from '../api';
-import type { FetchLike } from './uploadTransport';
+import type { FetchLike } from '../api';
 
 export interface Change {
     id: number;

@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Hex } from '@/lib/browser/chunker';
-import { createDeltaUploadTransport, createRoutingTransport, DELTA_MAX_BYTES } from '@/lib/browser/deltaTransport';
-import { UploadSessionExpiredError, type UploadTransport } from '@/lib/browser/uploadQueue';
+import { createDeltaUploadTransport } from '@/lib/browser/deltaTransport';
+import { UploadSessionExpiredError } from '@/lib/browser/uploadQueue';
 
 const signal = new AbortController().signal;
 const ONE_CHUNK = { min: 64, avg: 256, max: 1024 };
@@ -60,46 +60,17 @@ describe('createDeltaUploadTransport', () => {
         await expect(transport.complete('9', signal)).rejects.toBeInstanceOf(UploadSessionExpiredError);
     });
 
-    it('accepts only small plain file uploads', () => {
-        const transport = createDeltaUploadTransport();
-        const file = new File(['x'], 'x.txt');
-        expect(transport.accepts({ fileName: 'x.txt', size: 1, folderId: 1, file })).toBe(true);
-        expect(transport.accepts({ fileName: 'x.txt', size: 1, folderId: 1, file, relativePath: 'a/x.txt' })).toBe(
-            false,
-        );
-        expect(transport.accepts({ fileName: 'x.txt', size: DELTA_MAX_BYTES + 1, folderId: 1, file })).toBe(false);
-        expect(transport.accepts({ fileName: 'x.txt', size: 0, folderId: 1, file })).toBe(false);
-        expect(transport.accepts({ fileName: 'x.txt', size: 1, folderId: null, file })).toBe(false);
-    });
-});
+    it('sends a folder upload with its relative path and an empty file without chunks', async () => {
+        const bodies: unknown[] = [];
+        const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+            bodies.push(JSON.parse(init?.body as string));
+            return json(200, { success: true, data: { negotiation_id: 2, missing: [] } });
+        });
+        const transport = createDeltaUploadTransport({ fetch, token: () => 't', chunker: ONE_CHUNK });
+        const file = new File([], 'e.txt');
 
-describe('createRoutingTransport', () => {
-    function fake(name: string) {
-        const mocks = {
-            init: vi.fn(async () => ({ sessionId: `${name}-1`, partCount: 2 })),
-            getSession: vi.fn(async () => ({ receivedParts: [] })),
-            putPart: vi.fn(async () => undefined),
-            complete: vi.fn(async () => undefined),
-        };
-        const transport: UploadTransport = mocks;
-        return { transport, mocks };
-    }
+        await transport.init({ fileName: 'e.txt', size: 0, folderId: 4, file, relativePath: 'docs/e.txt' }, signal);
 
-    it('keeps each upload on the transport that started it', async () => {
-        const delta = fake('delta');
-        const sessions = fake('session');
-        const routing = createRoutingTransport(
-            { ...delta.transport, accepts: (request: { relativePath?: string }) => !request.relativePath },
-            sessions.transport,
-        );
-
-        const plain = await routing.init({ fileName: 'a', size: 1, folderId: 1 }, signal);
-        const nested = await routing.init({ fileName: 'b', size: 1, folderId: 1, relativePath: 'x/b' }, signal);
-        await routing.putPart(plain.sessionId, 0, signal);
-        await routing.complete(nested.sessionId, signal);
-
-        expect(delta.mocks.putPart).toHaveBeenCalledWith('delta-1', 0, signal);
-        expect(sessions.mocks.complete).toHaveBeenCalledWith('session-1', signal);
-        expect(sessions.mocks.putPart).not.toHaveBeenCalled();
+        expect(bodies[0]).toEqual({ folder_id: 4, size: 0, chunks: [], relative_path: 'docs/e.txt' });
     });
 });

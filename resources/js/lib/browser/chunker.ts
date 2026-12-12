@@ -8,6 +8,8 @@
  * should use the same parameters so equal content gets equal chunks.
  */
 
+import { sha256Bytes } from './sha256';
+
 export interface ChunkerParams {
     min: number;
     avg: number;
@@ -86,9 +88,16 @@ export function chunkBytes(
     return chunks;
 }
 
-export async function sha256Hex(bytes: BufferSource): Promise<string> {
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+function toHex(digest: Uint8Array): string {
+    return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Native digest when the page has `crypto.subtle` (secure context), the JS one otherwise. */
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+    if (typeof crypto !== 'undefined' && crypto.subtle !== undefined) {
+        return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)));
+    }
+    return toHex(sha256Bytes(bytes));
 }
 
 async function readRange(blob: Blob, start: number, end: number): Promise<Uint8Array> {

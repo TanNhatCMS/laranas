@@ -4,13 +4,16 @@ use serde_json::json;
 
 use crate::http::handlers::common::check_folder_permission;
 use crate::http::handlers::file_commits::sync_error_response;
+use crate::http::handlers::uploads::upload_target;
 use crate::http::{respond, validate};
 use crate::models::User;
 use crate::services::messages;
-use crate::services::sync_commits::{ChunkRef, NegotiationInput, SyncCommits};
+use crate::services::sync_commits::{ChunkRef, NegotiationInput, SyncCommits, validate_manifest};
 
-/// POST /api/v1/chunk-negotiations — `{folder_id, file_id?, name, size,
-/// checksum_sha256?, base_version?, chunks:[{hash, size}]}` (toi da 64 MiB). Tra
+/// POST /api/v1/chunk-negotiations — `{folder_id, file_id?, name, relative_path?,
+/// size, checksum_sha256?, base_version?, chunks:[{hash, size}]}`. `relative_path`
+/// tao thu muc con nhu `upload/init` (`name` co the bo qua). Ghi de file co san
+/// toi da 64 MiB; file rong gui `chunks: []`. Tra
 /// `{negotiation_id, missing:[hash], expires_at}`: client chi gui bytes cua
 /// cac hash trong `missing` (`PUT /api/v1/chunks?hash=`) roi goi
 /// `POST /api/v1/file-commits`.
@@ -19,9 +22,8 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     let Some(folder_id) = validate::as_u64(&body, "folder_id") else {
         return Ok(respond::bad_request(messages::required("folder_id")));
     };
-    let Some(name) = validate::as_str(&body, "name").map(str::trim).filter(|n| !n.is_empty()) else {
-        return Ok(respond::bad_request(messages::required("Name")));
-    };
+    let given_name = validate::as_str(&body, "name").map(str::trim).filter(|n| !n.is_empty());
+    let relative_path = validate::as_str(&body, "relative_path").filter(|p| !p.is_empty());
     let Some(size) = validate::as_i64(&body, "size").filter(|size| *size >= 0) else {
         return Ok(respond::bad_request(messages::required("size")));
     };
@@ -38,7 +40,20 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
             size: chunk_size,
         });
     }
+    let checksum = validate::as_str(&body, "checksum_sha256").map(str::to_string);
+    // Kiem truoc khi `relative_path` tao thu muc.
+    if let Err(message) = validate_manifest(size, checksum.as_deref(), &chunks) {
+        return Ok(respond::bad_request(message));
+    }
     let file_id = validate::as_u64(&body, "file_id");
+    if file_id.is_some() && relative_path.is_some() {
+        return Ok(respond::bad_request(messages::regex("relative_path")));
+    }
+    let (folder_id, name) = match upload_target(&user, folder_id, given_name, relative_path, "name").await? {
+        Ok(target) => target,
+        Err(response) => return Ok(response),
+    };
+    let name = name.as_str();
     // Trung ten thi ghi de file do: can them quyen `update`, nhu upload thuong.
     let replaces = file_id.is_some() || SyncCommits::existing_named(folder_id, name).await?.is_some();
     let permission = if replaces { "update" } else { "create" };
@@ -51,7 +66,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         file_id,
         name: name.to_string(),
         size,
-        checksum_sha256: validate::as_str(&body, "checksum_sha256").map(str::to_string),
+        checksum_sha256: checksum,
         base_version: validate::as_i64(&body, "base_version"),
         chunks,
     };

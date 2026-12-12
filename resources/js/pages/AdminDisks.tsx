@@ -13,6 +13,13 @@ import type {
     StorageDisk,
 } from '../types/models';
 
+/** `storage_disks.tier`: the chunk tier job moves old version chunks to a `cold` disk. */
+type DiskTier = 'hot' | 'cold';
+
+function tierOf(disk: StorageDisk): DiskTier {
+    return (disk as StorageDisk & { tier?: DiskTier }).tier === 'cold' ? 'cold' : 'hot';
+}
+
 const HTTP_MESSAGES: Record<string, string> = {
     'HTTP 400': 'Dữ liệu không hợp lệ.',
     'HTTP 409': 'Thao tác xung đột với trạng thái hiện tại của ổ đĩa.',
@@ -220,6 +227,17 @@ export default function AdminDisks() {
         if (done) await load();
     }
 
+    async function toggleTier(disk: StorageDisk) {
+        const tier: DiskTier = tierOf(disk) === 'cold' ? 'hot' : 'cold';
+        const done = await run(
+            '/api/v1/admin/disks/tier',
+            { disk_id: disk.id, tier },
+            tier === 'cold' ? 'Đã chuyển ổ đĩa sang tầng lạnh.' : 'Đã chuyển ổ đĩa sang tầng nóng.',
+            'Không đổi được tầng của ổ đĩa.',
+        );
+        if (done) await load();
+    }
+
     async function rescan(disk: StorageDisk) {
         const done = await run<{ report: DiskRescanReport }>(
             '/api/v1/admin/disks/rescan',
@@ -395,6 +413,14 @@ export default function AdminDisks() {
                                         {disk.read_only && (
                                             <span className="rounded bg-gray-200 px-2 py-0.5 text-xs">Chỉ đọc</span>
                                         )}
+                                        {tierOf(disk) === 'cold' && (
+                                            <span
+                                                className="rounded bg-cyan-100 px-2 py-0.5 text-xs text-cyan-800"
+                                                title="Chunk của phiên bản cũ ít được đọc sẽ được chuyển sang đây."
+                                            >
+                                                Tầng lạnh
+                                            </span>
+                                        )}
                                     </div>
                                     {disk.health.message && (
                                         <p className="mb-2 text-xs text-gray-500">{disk.health.message}</p>
@@ -415,6 +441,17 @@ export default function AdminDisks() {
                                                 className="text-blue-600 hover:underline"
                                             >
                                                 Đặt mặc định
+                                            </button>
+                                        )}
+                                        {!disk.is_default && (
+                                            <button
+                                                type="button"
+                                                onClick={() => void toggleTier(disk)}
+                                                className="text-blue-600 hover:underline"
+                                            >
+                                                {tierOf(disk) === 'cold'
+                                                    ? 'Chuyển sang tầng nóng'
+                                                    : 'Dùng làm tầng lạnh'}
                                             </button>
                                         )}
                                         <button
