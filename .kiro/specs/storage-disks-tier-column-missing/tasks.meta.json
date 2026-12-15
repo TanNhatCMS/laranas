@@ -1,0 +1,109 @@
+{
+    "pbtResults": {},
+    "executionHistory": {
+        "1. Write bug condition exploration test": [
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797142853411
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797142879914
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797143364222
+            }
+        ],
+        "2. Write preservation property tests (BEFORE implementing fix)": [
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797142857349
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797143364933
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797143789841
+            }
+        ],
+        "3.1 Implement the fix": [
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797142858522
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797143805083
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797145132313
+            }
+        ],
+        "3.2 Verify bug condition exploration test now passes": [
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797142859266
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797145147659
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797145833469
+            }
+        ],
+        "3.3 Verify preservation tests still pass": [
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797142861372
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797145840171
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797146198899
+            }
+        ],
+        "4. Checkpoint - Ensure all tests pass": [
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797142861875
+            },
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797146207025
+            }
+        ],
+        "3. Fix for storage_disks.tier column missing at boot": [
+            {
+                "executionId": "aa1450fa-043c-4d8c-b128-a63c1b88c746",
+                "chatSessionId": "sess_0ca03325-2c63-4bb2-a76f-6b2d30782791",
+                "timestamp": 1797146199281
+            }
+        ]
+    }
+}

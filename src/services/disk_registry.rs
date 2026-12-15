@@ -667,7 +667,7 @@ pub async fn boot_disks(container: Container) {
     }
     .await;
     if let Err(err) = result {
-        tracing::warn!(error = %err, "storage disks not loaded at boot (database not migrated?)");
+        tracing::warn!(error = %err, "storage disks not loaded at boot; if a migration is pending, run `cargo run -- migrate`");
     }
 }
 /// Tien to doi tuong ung dung ghi len disk (xem `services::storage`).
