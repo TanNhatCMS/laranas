@@ -163,7 +163,9 @@ impl ThumbnailService {
     pub async fn forget_media(file_ids: &[u64]) -> laravel::Result<()> {
         let library = library().await?;
         for &id in file_ids {
-            library.delete_owner(&File::media_owner_for(id)?, false).await?;
+            // Boxed: medialibrary 0.1.12's future is deep enough that callers awaiting a purge
+            // (trash purge, permanent delete) overflow rustc's layout depth limit.
+            Box::pin(library.delete_owner(&File::media_owner_for(id)?, false)).await?;
         }
         Ok(())
     }
