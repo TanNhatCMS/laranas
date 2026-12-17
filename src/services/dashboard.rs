@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::models::{File, StorageDisk, THUMBNAIL_COLLECTION, User};
 use crate::modules::health::latest_snapshot;
+use crate::notifications::Inbox;
 use crate::services::activity_log::{ActivityFilter, ActivityLogService};
 use crate::services::drive_views::{DriveViews, days_remaining};
 use crate::services::maintenance_runs::MaintenanceRuns;
@@ -176,6 +177,7 @@ impl DashboardService {
 
 /// Widget cua moi vai tro, khai bao. Admin ke thua widget cua manager va member.
 pub const MEMBER_WIDGETS: &[&str] = &[
+    "notifications",
     "storage",
     "recent",
     "starred",
@@ -236,6 +238,7 @@ impl RoleDashboard {
         let light = LIGHT_TTL_SECONDS.seconds();
         let heavy = HEAVY_TTL_SECONDS.seconds();
         match key {
+            "notifications" => Inbox::summary(user.id, LIST_LIMIT).await,
             "storage" => Self::storage(user.id).await,
             "recent" => {
                 let (total, items) = DriveViews::recent(user, 1).await?;

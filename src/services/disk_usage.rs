@@ -5,20 +5,21 @@
 //! - `s3`: `total`/`free` la `None`, `used` = tong `files.size` cua disk.
 //! - `files.disk_id = NULL` la Default_Disk.
 //! - Ket qua duoc dem toi da 60 giay moi disk.
-//! - Canh bao do khi `free < 5%`: ghi `activity_log` (nguon su that cho gioi
-//!   han 24 gio) kem danh sach Admin nhan. Bang `admin_alerts` chua co migration
-//!   nen chua co hang doi hien thi rieng.
+//! - Canh bao do khi `free < 5%`: gui thong bao trong app (`DiskLowSpace`) cho moi
+//!   Admin va ghi `activity_log` (nguon su that cho gioi han 24 gio).
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use laravel::db;
+use laravel::notification;
 use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::models::StorageDisk;
+use crate::notifications::DiskLowSpace;
 use crate::services::activity_log::ActivityLogService;
 use crate::services::disk_capacity;
 use crate::services::disk_registry::DiskConfig;
@@ -142,7 +143,7 @@ pub async fn usage(disk: &StorageDisk) -> laravel::Result<DiskUsage> {
     if let (Some(total), Some(free)) = (result.total, result.free)
         && classify(total, free) == UsageLevel::Red
     {
-        notify_low_space(disk.id, total, free).await;
+        notify_low_space(disk, total, free).await;
     }
     Ok(result)
 }
@@ -194,13 +195,14 @@ pub fn should_alert(last_alert_at: Option<Timestamp>, now: Timestamp) -> bool {
 }
 
 /// Gui canh bao cho moi Admin, toi da mot lan moi 24 gio moi disk (Req 2.8).
-async fn notify_low_space(disk_id: u64, total: u64, free: u64) {
-    if let Err(error) = try_notify_low_space(disk_id, total, free).await {
-        tracing::warn!(%error, disk_id, "low disk space alert failed");
+async fn notify_low_space(disk: &StorageDisk, total: u64, free: u64) {
+    if let Err(error) = try_notify_low_space(disk, total, free).await {
+        tracing::warn!(%error, disk_id = disk.id, "low disk space alert failed");
     }
 }
 
-async fn try_notify_low_space(disk_id: u64, total: u64, free: u64) -> laravel::Result<()> {
+async fn try_notify_low_space(disk: &StorageDisk, total: u64, free: u64) -> laravel::Result<()> {
+    let disk_id = disk.id;
     let now: Timestamp = laravel::now().into();
     let subject_id = disk_id.to_string();
     let last_rows = db::query!(
@@ -217,14 +219,18 @@ async fn try_notify_low_space(disk_id: u64, total: u64, free: u64) -> laravel::R
     if !should_alert(last_alert_at, now) {
         return Ok(());
     }
-    let admins: Vec<u64> = permissions::users_with_role("admin")
-        .await?
-        .into_iter()
-        .map(|u| u.id)
-        .collect();
-    if admins.is_empty() {
+    let admin_users = permissions::users_with_role("admin").await?;
+    if admin_users.is_empty() {
         return Ok(());
     }
+    let admins: Vec<u64> = admin_users.iter().map(|u| u.id).collect();
+    let free_percent = free as f64 / total as f64 * 100.0;
+    notification::to(admin_users.as_slice())
+        .send(DiskLowSpace {
+            disk_name: disk.name.clone(),
+            free_percent,
+        })
+        .await?;
     let properties: Value = json!({ "free": free, "total": total, "recipients": admins });
     ActivityLogService::record_subject(
         None,

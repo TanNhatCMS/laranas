@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
-import type { ReactNode } from 'react';
-import { convertBytes } from '../../lib/api';
+import { useState, type ReactNode } from 'react';
+import { apiPost, convertBytes } from '../../lib/api';
 import { formatTime } from '../AreaListing';
 
 /** One entry of `POST /api/v1/dashboard`: either the widget data or the error that widget hit. */
@@ -144,8 +144,81 @@ function DayBars({ days, label }: { days: { day: string; count: number }[]; labe
     );
 }
 
+interface NotificationItem {
+    id: number;
+    title: string;
+    body?: string | null;
+    url?: string | null;
+    read_at?: string | null;
+    created_at: string;
+}
+
+function Notifications({ data }: { data: { unread: number; items: NotificationItem[] } }) {
+    const [items, setItems] = useState(data.items);
+    const [unread, setUnread] = useState(data.unread);
+    const [error, setError] = useState('');
+
+    async function markRead(ids?: number[]) {
+        setError('');
+        try {
+            const res = await apiPost('/api/v1/notifications/read', ids ? { ids } : {});
+            if (!res.success) {
+                setError(res.message ?? 'Không đánh dấu được.');
+                return;
+            }
+            const now = new Date().toISOString();
+            setItems((list) => list.map((n) => (!ids || ids.includes(n.id) ? { ...n, read_at: n.read_at ?? now } : n)));
+            setUnread((count) => (ids ? Math.max(0, count - ids.length) : 0));
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Không đánh dấu được.');
+        }
+    }
+
+    return (
+        <>
+            <Stats items={[['Chưa đọc', unread, unread > 0 ? 'warning' : undefined]]} />
+            {error && (
+                <p role="alert" className="notice" data-tone="danger">
+                    {error}
+                </p>
+            )}
+            <Rows empty="Không có thông báo nào.">
+                {items.map((n) => (
+                    <li key={n.id} data-unread={!n.read_at || undefined}>
+                        <span>
+                            {n.url ? <Link href={n.url}>{n.title}</Link> : <strong>{n.title}</strong>}
+                            {n.body && <span className="cell-sub muted">{n.body}</span>}
+                        </span>
+                        <span>
+                            <span className="muted">{formatTime(n.created_at)}</span>
+                            {!n.read_at && (
+                                <button
+                                    type="button"
+                                    onClick={() => void markRead([n.id])}
+                                    className="btn btn-sm"
+                                    aria-label={`Đánh dấu đã đọc: ${n.title}`}
+                                >
+                                    Đã đọc
+                                </button>
+                            )}
+                        </span>
+                    </li>
+                ))}
+            </Rows>
+            {unread > 0 && (
+                <button type="button" onClick={() => void markRead()} className="btn btn-sm widget-more">
+                    Đánh dấu tất cả đã đọc
+                </button>
+            )}
+        </>
+    );
+}
+
 /** Renderer for each widget key the server may return. Keys the client does not know are skipped. */
 export const WIDGETS: Record<string, WidgetDef> = {
+    notifications: widget<{ unread: number; items: NotificationItem[] }>('Thông báo', (d) => (
+        <Notifications data={d} />
+    )),
     storage: widget<{
         used_bytes: number;
         quota_bytes: number;

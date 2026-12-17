@@ -1028,6 +1028,23 @@
 .soft-ui .list-rows > li.disk-row {
     flex-wrap: wrap;
 }
+.soft-ui .cell-sub {
+    display: block;
+    font-size: 12px;
+}
+.soft-ui .list-rows > li[data-unread] > span:first-child {
+    font-weight: 600;
+}
+.soft-ui .list-rows > li[data-unread] > span:first-child::before {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: middle;
+}
 .soft-ui .disk-row .meter {
     flex-basis: 100%;
 }
