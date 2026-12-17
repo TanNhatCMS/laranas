@@ -121,6 +121,32 @@ pub fn check_space(disk: &StorageDisk, free: Option<u64>, size: u64) -> Result<(
         _ => Ok(()),
     }
 }
+/// 507 kem phan con lai khi ghi `size` byte lam vuot `quota_bytes` cua disk
+/// (`stored` la dung luong LaraNAS da luu tren disk).
+pub fn check_quota(disk: &StorageDisk, stored: u64, size: u64) -> Result<(), StorageError> {
+    let Some(quota) = disk.quota_bytes else { return Ok(()) };
+    let quota = u64::try_from(quota).unwrap_or(0);
+    if stored.saturating_add(size) > quota {
+        return Err(StorageError::InsufficientSpace {
+            free: quota.saturating_sub(stored),
+        });
+    }
+    Ok(())
+}
+/// Gioi han upload (`quota_bytes`) va cho trong that cua nha cung cap (MinIO,
+/// RustFS) cho disk khong phai `local`; disk local do bang phan vung (`check_space`).
+pub async fn check_limits(disk: &StorageDisk, size: u64) -> Result<(), StorageError> {
+    if disk.quota_bytes.is_some() {
+        check_quota(disk, disk_usage::stored_bytes(disk).await?, size)?;
+    }
+    if disk.driver != "local"
+        && let Some(free) = disk_usage::usage(disk).await?.free
+        && size > free
+    {
+        return Err(StorageError::InsufficientSpace { free });
+    }
+    Ok(())
+}
 /// Quyet dinh thuan tuy cua mot lan ghi: san sang va du cho.
 pub fn check_writable(disk: &StorageDisk, free: Option<u64>, size: u64) -> Result<(), StorageError> {
     check_available(disk)?;
@@ -133,6 +159,7 @@ pub async fn store_bytes_on_disk(disk: &StorageDisk, bytes: Vec<u8>, name: &str)
         let usage = disk_usage::usage(disk).await?;
         check_space(disk, usage.free, bytes.len() as u64)?;
     }
+    check_limits(disk, bytes.len() as u64).await?;
     let path = format!("files/{name}");
     disk_registry::framework_disk(disk)?.put(&path, bytes).await?;
     disk_usage::invalidate(disk.id);

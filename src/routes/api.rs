@@ -5,9 +5,9 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, admin_disk_tiers, admin_disks, auth, authorize, change_cursors, changes, chunk_negotiations, chunks,
-    comments, dashboard, drive, file_commits, file_manifests, file_requests, files, folders, quota, share_links,
-    shared_drives, uploads, user_roles,
+    activity, admin_disk_folders, admin_disk_tiers, admin_disks, auth, authorize, change_cursors, changes,
+    chunk_negotiations, chunks, comments, dashboard, drive, file_commits, file_manifests, file_requests, files,
+    folders, quota, share_links, shared_drives, uploads, user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -118,6 +118,7 @@ pub fn routes(route: &mut Router) {
         route.post("/starred", drive::starred);
         route.post("/recent", drive::recent);
         route.post("/shared-with-me", drive::shared_with_me);
+        route.post("/dashboard", dashboard::widgets);
 
         route.post("/upload/init", uploads::init);
         // Manh la byte tho, toi da `part_size` (5 MiB) > `LimitBody` mac dinh 2 MiB.
@@ -173,6 +174,10 @@ pub fn routes(route: &mut Router) {
             route.post("/disks/create", admin_disks::store);
             route.post("/disks/update", admin_disks::update);
             route.post("/disks/tier", admin_disk_tiers::update);
+            route.post("/disk-sources", admin_disks::sources);
+            route.post("/disks/folders", admin_disk_folders::index);
+            route.post("/disks/folders/create", admin_disk_folders::store);
+            route.post("/disks/folders/members", admin_disk_folders::update);
             route.post("/disks/delete", admin_disks::destroy);
             route.post("/disks/default", admin_disks::set_default);
             route.post("/disks/rescan", admin_disks::rescan);

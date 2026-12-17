@@ -322,6 +322,14 @@ pub struct CreateDiskInput {
     pub read_only: bool,
     pub config: DiskConfig,
 }
+/// Phan phu cua mot disk lay tu nguon he thong (`disk_sources`): gioi han
+/// upload, loai nguon va tham so API dung luong (token da ma hoa).
+#[derive(Debug, Clone, Default)]
+pub struct DiskExtras {
+    pub quota_bytes: Option<u64>,
+    pub provider: Option<String>,
+    pub provider_config: Option<Value>,
+}
 
 /// Dau vao sua disk. `driver` / `mount_path` chi de phat hien yeu cau doi
 /// khi disk da co file (`DriverOrMountPathLocked`); khong bao gio duoc ghi.
@@ -338,6 +346,8 @@ pub struct UpdateDiskInput {
 pub struct DiskSummary {
     pub disk: StorageDisk,
     pub usage: DiskUsage,
+    /// Dung luong LaraNAS dang luu tren disk (so voi `quota_bytes`).
+    pub stored_bytes: u64,
 }
 
 impl DiskSummary {
@@ -346,6 +356,7 @@ impl DiskSummary {
     pub fn to_json(&self, include_config: bool) -> Value {
         let mut value = disk_to_json(&self.disk, include_config);
         value["usage"] = serde_json::to_value(self.usage).unwrap_or(Value::Null);
+        value["stored_bytes"] = json!(self.stored_bytes);
         value
     }
 }
@@ -360,6 +371,8 @@ pub fn disk_to_json(disk: &StorageDisk, include_config: bool) -> Value {
         "is_enabled": disk.is_enabled,
         "read_only": disk.read_only,
         "tier": disk.tier,
+        "quota_bytes": disk.quota_bytes,
+        "provider": disk.provider,
         "health": {
             "status": disk.health_status,
             "message": disk.health_message,
@@ -405,13 +418,21 @@ impl DiskRegistry {
                     }
                 }
             };
-            out.push(DiskSummary { disk, usage });
+            let stored_bytes = disk_usage::stored_bytes(&disk).await.unwrap_or(0);
+            out.push(DiskSummary {
+                disk,
+                usage,
+                stored_bytes,
+            });
         }
         Ok(out)
     }
 
     /// Chi dang ky disk; khong quet tep co san trong `mount_path` (Req 6.6).
     pub async fn create(input: CreateDiskInput) -> Result<StorageDisk, DiskError> {
+        Self::create_with(input, DiskExtras::default()).await
+    }
+    pub async fn create_with(input: CreateDiskInput, extras: DiskExtras) -> Result<StorageDisk, DiskError> {
         let name = input.name.trim().to_string();
         if name.is_empty() {
             return Err(DiskError::InvalidConfig(messages::disk_name_required()));
@@ -435,6 +456,9 @@ impl DiskRegistry {
             health_status: "online".to_string(),
             health_message: None,
             health_checked_at: None,
+            quota_bytes: extras.quota_bytes.map(|q| i64::try_from(q).unwrap_or(i64::MAX)),
+            provider: extras.provider,
+            provider_config: extras.provider_config,
         })
         .await?;
         Ok(disk)
@@ -490,6 +514,26 @@ impl DiskRegistry {
         Self::find(id).await
     }
 
+    /// Dat hoac go gioi han dung luong LaraNAS duoc luu len disk (`None` = khong gioi han).
+    pub async fn set_quota(actor_id: Option<u64>, id: u64, quota_bytes: Option<u64>) -> Result<StorageDisk, DiskError> {
+        let disk = Self::find(id).await?;
+        let value = quota_bytes.map(|q| i64::try_from(q).unwrap_or(i64::MAX));
+        let now: Timestamp = laravel::now().into();
+        db::table("storage_disks")
+            .filter(col("id").eq(id))
+            .update(values! { quota_bytes: value, updated_at: now })
+            .await?;
+        ActivityLogService::record_subject(
+            actor_id,
+            ACTION_UPDATED,
+            SUBJECT_TYPE_STORAGE_DISK,
+            id,
+            Some(json!({ "old": { "quota_bytes": disk.quota_bytes }, "new": { "quota_bytes": value } })),
+        )
+        .await;
+        disk_usage::invalidate(id);
+        Self::find(id).await
+    }
     /// Dat tang luu tru (`hot` | `cold`, P6). Chunk chi chuyen sang disk
     /// `cold` khong phai Default_Disk (`ChunkTiering`).
     pub async fn set_tier(actor_id: Option<u64>, id: u64, tier: &str) -> Result<StorageDisk, DiskError> {

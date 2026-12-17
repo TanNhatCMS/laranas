@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::models::StorageDisk;
 use crate::services::activity_log::ActivityLogService;
+use crate::services::disk_capacity;
 use crate::services::disk_registry::DiskConfig;
 use crate::services::permissions;
 use crate::services::quota::parse_size;
@@ -122,11 +123,19 @@ pub async fn usage(disk: &StorageDisk) -> laravel::Result<DiskUsage> {
                 },
             }
         }
-        DiskConfig::S3(_) => DiskUsage {
-            total: None,
-            free: None,
-            used: used_by_files,
-            files_count,
+        DiskConfig::S3(_) => match disk_capacity::fetch(disk).await {
+            Some(space) => DiskUsage {
+                total: space.total,
+                free: space.free,
+                used: space.used.unwrap_or(used_by_files),
+                files_count,
+            },
+            None => DiskUsage {
+                total: None,
+                free: None,
+                used: used_by_files,
+                files_count,
+            },
         },
     };
     store(disk.id, result);
@@ -156,6 +165,10 @@ fn partition_space(path: &Path) -> Option<(u64, u64)> {
     }
 }
 
+/// Tong `files.size` ma LaraNAS dang luu tren disk (dung de so voi `quota_bytes`).
+pub async fn stored_bytes(disk: &StorageDisk) -> laravel::Result<u64> {
+    Ok(files_totals(disk).await?.0)
+}
 /// `(tong files.size, so file)` cua disk; `disk_id = NULL` tinh cho Default_Disk.
 async fn files_totals(disk: &StorageDisk) -> laravel::Result<(u64, u64)> {
     let disk_id = i64::try_from(disk.id).unwrap_or(i64::MAX);

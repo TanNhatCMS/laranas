@@ -119,7 +119,7 @@ function menuItems(role: GlobalRole): MenuProps['items'] {
 }
 
 /** The menu key matching the current URL: the longest href that prefixes the path (`/` only matches itself). */
-function selectedKey(role: GlobalRole, url: string | undefined): string[] {
+export function selectedKey(role: GlobalRole, url: string | undefined): string[] {
     const path = (url ?? '').split('?')[0] || '/';
     const match = navHrefs(role)
         .filter((href) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`)))
@@ -129,7 +129,7 @@ function selectedKey(role: GlobalRole, url: string | undefined): string[] {
 }
 
 /** Account button (avatar, username, role) with the sign-out menu. Shared by TopMenu and DriveLayout. */
-export function AccountMenu({ compact = false }: { compact?: boolean }) {
+export function AccountMenu({ compact = false, pill = false }: { compact?: boolean; pill?: boolean }) {
     const { props } = usePage<SharedProps>();
     const user = props.auth.user;
     const role = props.auth.role ?? 'member';
@@ -161,24 +161,37 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
 
     return (
         <Dropdown menu={{ items: userMenu }} trigger={['click']} placement="bottomRight">
-            <button
-                type="button"
-                aria-label="Tài khoản"
-                className="flex shrink-0 items-center gap-2 rounded-full px-2 py-1 hover:bg-gray-100"
-            >
-                <Avatar size={compact ? 32 : 'small'} style={{ backgroundColor: '#2563eb' }}>
-                    {user.name.charAt(0).toUpperCase()}
-                </Avatar>
-                {!compact && (
-                    <>
-                        <span className="hidden text-sm font-medium text-gray-700 md:inline">{user.username}</span>
-                        <Tag color={ROLE_TAG[role].color} className="hidden md:inline-block" style={{ margin: 0 }}>
-                            {ROLE_TAG[role].text}
-                        </Tag>
-                        <DownOutlined className="text-xs text-gray-400" />
-                    </>
-                )}
-            </button>
+            {pill ? (
+                <button type="button" aria-label="Tài khoản" className="account-pill">
+                    <span className="avatar" aria-hidden="true">
+                        {user.name.charAt(0).toUpperCase()}
+                    </span>
+                    <span className="account-copy">
+                        <small>{ROLE_TAG[role].text}</small>
+                        <strong>{user.username}</strong>
+                    </span>
+                    <DownOutlined aria-hidden="true" />
+                </button>
+            ) : (
+                <button
+                    type="button"
+                    aria-label="Tài khoản"
+                    className="flex shrink-0 items-center gap-2 rounded-full px-2 py-1 hover:bg-gray-100"
+                >
+                    <Avatar size={compact ? 32 : 'small'} style={{ backgroundColor: '#2563eb' }}>
+                        {user.name.charAt(0).toUpperCase()}
+                    </Avatar>
+                    {!compact && (
+                        <>
+                            <span className="hidden text-sm font-medium text-gray-700 md:inline">{user.username}</span>
+                            <Tag color={ROLE_TAG[role].color} className="hidden md:inline-block" style={{ margin: 0 }}>
+                                {ROLE_TAG[role].text}
+                            </Tag>
+                            <DownOutlined className="text-xs text-gray-400" />
+                        </>
+                    )}
+                </button>
+            )}
         </Dropdown>
     );
 }

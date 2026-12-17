@@ -1,6 +1,6 @@
 // Test-only harness for the Narrow_Layout tests (task 22.2): a ResizeObserver double that reports a chosen width.
 import { act, render, screen } from '@testing-library/react';
-import { vi } from 'vitest';
+import { vi } from 'vite-plus/test';
 import BrowserShell from '@/components/BrowserShell';
 import { browserItemsFor, makeFile, makeFolder } from './shellTestFixtures';
 import type { Item } from '@/types/models';

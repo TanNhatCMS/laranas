@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { segmentComment } from '@/lib/browser/mentions';
 
 // Feature: laranas-drive-parity, Property 74: Mention segmentation round trip

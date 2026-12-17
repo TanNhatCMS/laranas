@@ -96,3 +96,35 @@ async fn logout_clears_the_session(app: Application) -> laravel::Result<()> {
         .assert_guest();
     Ok(())
 }
+
+#[laravel::test]
+async fn login_with_remember_true_persists_remember_token(app: Application) -> laravel::Result<()> {
+    let user = make_user("grace").await?;
+    assert!(user.remember_token.is_none());
+
+    app.post("/api/v1/auth/login")
+        .json(json!({ "username": "grace", "password": "password", "remember": true }))
+        .await
+        .assert_ok()
+        .assert_authenticated_as(&user);
+
+    let reloaded = User::find(user.id).await?.expect("user should still exist");
+    assert!(reloaded.remember_token.is_some());
+    Ok(())
+}
+
+#[laravel::test]
+async fn login_without_remember_leaves_remember_token_empty(app: Application) -> laravel::Result<()> {
+    let user = make_user("heidi").await?;
+    assert!(user.remember_token.is_none());
+
+    app.post("/api/v1/auth/login")
+        .json(json!({ "username": "heidi", "password": "password", "remember": false }))
+        .await
+        .assert_ok()
+        .assert_authenticated_as(&user);
+
+    let reloaded = User::find(user.id).await?.expect("user should still exist");
+    assert!(reloaded.remember_token.is_none());
+    Ok(())
+}

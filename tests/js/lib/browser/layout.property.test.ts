@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { layoutMode } from '@/lib/browser/layout';
 
 describe('layout properties', () => {

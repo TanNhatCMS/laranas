@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { browserHistoryState, browserUrl, buildFilterChips, filtersToQuery, removeFilter } from '@/lib/browser/filters';
 import type { BrowserFilters, FilterKey } from '@/lib/browser/types-admission';
 

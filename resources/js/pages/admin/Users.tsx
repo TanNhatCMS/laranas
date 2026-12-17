@@ -21,6 +21,7 @@ export default function Users() {
     const [sort, setSort] = useState('-created_at');
     return (
         <AreaListing<UserRow>
+            soft
             title="Người dùng"
             endpoint="/api/v1/admin/users"
             dataKey="users"

@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vite-plus/test';
 import { sortItems, type SortableItem, type SortColumn } from '@/lib/browser/sort';
 
 // Validates: Requirements 18.3, 18.4

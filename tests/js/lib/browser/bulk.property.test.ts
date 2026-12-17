@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { summariseBulk } from '@/lib/browser/bulk';
 import type { BulkItemResult } from '@/lib/browser/types-admission';

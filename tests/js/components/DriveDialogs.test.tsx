@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import ShareDialog from '@/components/ShareDialog';
 import VersionHistory from '@/components/VersionHistory';
 import PermissionDialog from '@/components/PermissionDialog';

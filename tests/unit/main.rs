@@ -6,6 +6,7 @@ mod services {
     mod activity_log;
     mod comments;
     mod dashboard;
+    mod disk_capacity;
     mod disk_health;
     mod disk_registry;
     mod disk_usage;

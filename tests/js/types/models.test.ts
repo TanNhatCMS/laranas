@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vite-plus/test';
 import { isFile, type FileItem, type Folder, type Item, type Members } from '@/types/models';
 
 function makeFile(overrides: Partial<FileItem> = {}): FileItem {

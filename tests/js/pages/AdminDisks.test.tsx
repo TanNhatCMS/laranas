@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import AdminDisks from '@/pages/AdminDisks';
 
-vi.mock('@/components/TopMenu', () => ({ default: () => null }));
+vi.mock('@/components/AdminShell', () => ({
+    default: ({ actions, children }: { actions?: ReactNode; children: ReactNode }) => (
+        <>
+            {actions}
+            {children}
+        </>
+    ),
+}));
 vi.mock('@/components/disks/PlacementRules', () => ({ default: () => null }));
 vi.mock('@/components/disks/MigrationProgress', () => ({ default: () => null }));
 
@@ -53,6 +61,45 @@ beforeEach(() => {
 afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+});
+
+describe('AdminDisks add disk', () => {
+    it('lists every connection kind and sends the typed connection details', async () => {
+        render(<AdminDisks />);
+        await screen.findByText('Archive');
+        fireEvent.click(screen.getByRole('button', { name: 'Thêm ổ đĩa' }));
+
+        const kind = (await screen.findByRole('combobox', { name: 'Loại kết nối' })) as HTMLSelectElement;
+        const labels = Array.from(kind.options).map((o) => o.textContent);
+        for (const label of ['Amazon S3', 'S3 Compatible', 'Cloudflare R2', 'iDrive e2', 'MinIO', 'RustFS']) {
+            expect(labels).toContain(label);
+        }
+        expect(labels).toContain('NAS - WebDAV (chưa hỗ trợ)');
+
+        fireEvent.change(kind, { target: { value: 'rustfs' } });
+        fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'RustFS 2' } });
+        fireEvent.change(screen.getByRole('textbox', { name: 'Endpoint' }), {
+            target: { value: 'http://127.0.0.1:9000' },
+        });
+        fireEvent.change(screen.getByRole('textbox', { name: 'Bucket' }), { target: { value: 'laranas' } });
+        fireEvent.change(screen.getByRole('textbox', { name: 'Access key' }), { target: { value: 'ak' } });
+        fireEvent.change(screen.getByLabelText('Secret key'), { target: { value: 'sk' } });
+        fireEvent.change(screen.getByLabelText('Giới hạn upload (GB)'), { target: { value: '2' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+
+        await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/admin/disks/create')).toBe(true));
+        expect(calls.find((c) => c.path === '/api/v1/admin/disks/create')?.body).toEqual({
+            kind: 'rustfs',
+            name: 'RustFS 2',
+            read_only: false,
+            quota_bytes: 2 * 1024 * 1024 * 1024,
+            path_style: true,
+            endpoint: 'http://127.0.0.1:9000',
+            bucket: 'laranas',
+            access_key: 'ak',
+            secret_key: 'sk',
+        });
+    });
 });
 
 describe('AdminDisks tier', () => {

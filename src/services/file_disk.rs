@@ -77,6 +77,7 @@ pub async fn ensure_can_store(disk: &StorageDisk, size: u64) -> Result<(), Stora
     {
         return Err(StorageError::InsufficientSpace { free });
     }
+    storage_service::check_limits(disk, size).await?;
     Ok(())
 }
 
@@ -132,6 +133,7 @@ pub async fn choose_target(folder_id: u64, size: u64, original: &str) -> Result<
         if !row.is_enabled || row.read_only || row.health_status == "offline" {
             return Err(StorageError::Unavailable);
         }
+        storage_service::check_limits(&row, size).await?;
         return Ok(Target {
             disk_id: None,
             disk: storage::default_disk()?,

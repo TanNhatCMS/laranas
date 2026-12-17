@@ -6,10 +6,11 @@ use crate::http::{respond, validate};
 use crate::models::{DiskMigration, PlacementRule, User};
 use crate::services::disk_migration::{DiskMigrationService, MigrateError};
 use crate::services::disk_registry::{
-    CreateDiskInput, DiskConfig, DiskError, DiskRegistry, LocalDiskConfig, S3DiskConfig, UpdateDiskInput, disk_to_json,
+    CreateDiskInput, DiskConfig, DiskError, DiskExtras, DiskRegistry, LocalDiskConfig, S3DiskConfig, UpdateDiskInput,
+    disk_to_json,
 };
 use crate::services::placement::{self, PlacementError};
-use crate::services::{disk_usage, messages};
+use crate::services::{disk_sources, disk_usage, messages};
 
 /// Anh xa `DiskError` -> HTTP: 400 cau hinh sai, 404 khong thay, 409 xung dot.
 pub(super) fn disk_error(err: DiskError) -> respond::ApiResult {
@@ -175,14 +176,103 @@ fn create_input(body: &Value) -> Result<CreateDiskInput, Response> {
     })
 }
 
-/// POST /api/v1/admin/disks/create — `{name, driver: local|s3, ...cau hinh}`.
+/// POST /api/v1/admin/disk-sources — nguon o dia do he thong khai bao (khong co khoa bi mat).
+pub async fn sources(_request: Request) -> respond::ApiResult {
+    let sources: Vec<Value> = disk_sources::all()
+        .iter()
+        .map(disk_sources::Source::to_public_json)
+        .collect();
+    Ok(respond::ok(json!({ "sources": sources })))
+}
+/// `quota_bytes` tuy chon: vang mat = khong doi, `null` = go gioi han, so nguyen duong = dat.
+fn quota_field(body: &Value) -> Result<Option<Option<u64>>, Response> {
+    match body.get("quota_bytes") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(value) => match value.as_u64() {
+            Some(bytes) if bytes > 0 => Ok(Some(Some(bytes))),
+            _ => Err(respond::bad_request(
+                "Trường quota_bytes phải là số nguyên dương hoặc null.",
+            )),
+        },
+    }
+}
+/// Dung `CreateDiskInput` + phan phu tu mot nguon he thong: `{source, name?, read_only?, quota_bytes?}`.
+fn create_from_source(body: &Value, key: &str) -> Result<(CreateDiskInput, DiskExtras), Response> {
+    let Some(source) = disk_sources::find(key) else {
+        return Err(respond::not_found(
+            "Không tìm thấy nguồn ổ đĩa trong cấu hình hệ thống.".to_string(),
+        ));
+    };
+    let name = opt_str(body, "name")?
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| source.label());
+    let read_only = opt_bool(body, "read_only")?.unwrap_or(false);
+    let (config, mut extras) = source.to_disk().map_err(|err| respond::bad_request(err.to_string()))?;
+    extras.quota_bytes = quota_field(body)?.flatten();
+    Ok((
+        CreateDiskInput {
+            name,
+            read_only,
+            config,
+        },
+        extras,
+    ))
+}
+/// Dung o dia tu `kind` + thong tin ket noi nhap tay (moi o dia mot bo thong tin rieng).
+/// Cac truong khong dien lay mac dinh theo loai (xem `disk_sources`).
+fn create_from_kind(body: &Value, kind: &str) -> Result<(CreateDiskInput, DiskExtras), Response> {
+    if !disk_sources::KINDS.contains(&kind) {
+        let message = if disk_sources::PLANNED_KINDS.contains(&kind) {
+            "Loại kết nối này chưa được hỗ trợ."
+        } else {
+            "Loại kết nối không hợp lệ."
+        };
+        return Err(respond::bad_request(message));
+    }
+    let name = opt_str(body, "name")?.filter(|n| !n.is_empty());
+    let Some(name) = name else {
+        return Err(respond::bad_request(messages::disk_name_required()));
+    };
+    let mut fields = body.clone();
+    fields["key"] = json!("manual");
+    let source = serde_json::from_value::<disk_sources::Source>(fields)
+        .map_err(|_| respond::bad_request("Thông tin kết nối không hợp lệ."))?;
+    let read_only = opt_bool(body, "read_only")?.unwrap_or(false);
+    let (config, mut extras) = source.to_disk().map_err(|err| respond::bad_request(err.to_string()))?;
+    extras.quota_bytes = quota_field(body)?.flatten();
+    Ok((
+        CreateDiskInput {
+            name,
+            read_only,
+            config,
+        },
+        extras,
+    ))
+}
+/// POST /api/v1/admin/disks/create — `{source, name?, quota_bytes?}` (nguon tu cau hinh he thong),
+/// `{kind, name, ...ket noi, quota_bytes?}` (nhap tay theo loai) hoac `{name, driver: local|s3, ...}` (cu).
 pub async fn store(request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let input = match create_input(&body) {
-        Ok(input) => input,
+    let created = match (validate::as_str(&body, "source"), validate::as_str(&body, "kind")) {
+        (Some(key), _) => create_from_source(&body, key),
+        (None, Some(kind)) => create_from_kind(&body, kind),
+        (None, None) => create_input(&body).and_then(|input| {
+            let quota_bytes = quota_field(&body)?.flatten();
+            Ok((
+                input,
+                DiskExtras {
+                    quota_bytes,
+                    ..DiskExtras::default()
+                },
+            ))
+        }),
+    };
+    let (input, extras) = match created {
+        Ok(created) => created,
         Err(response) => return Ok(response),
     };
-    match DiskRegistry::create(input).await {
+    match DiskRegistry::create_with(input, extras).await {
         Ok(disk) => {
             disk_usage::invalidate(disk.id);
             Ok(Json(json!({
@@ -216,8 +306,25 @@ pub async fn update(Authenticated(admin): Authenticated<User>, request: Request)
         Ok(parsed) => parsed,
         Err(response) => return Ok(response),
     };
-    match DiskRegistry::update(Some(admin.id), disk_id, input).await {
-        Ok(disk) => {
+    let quota = match quota_field(&body) {
+        Ok(quota) => quota,
+        Err(response) => return Ok(response),
+    };
+    let updated = match DiskRegistry::update(Some(admin.id), disk_id, input).await {
+        Ok(disk) => match quota {
+            Some(quota_bytes) => DiskRegistry::set_quota(Some(admin.id), disk_id, quota_bytes)
+                .await
+                .map(|_| disk),
+            None => Ok(disk),
+        },
+        Err(err) => Err(err),
+    };
+    match updated {
+        Ok(_) => {
+            let disk = match DiskRegistry::find(disk_id).await {
+                Ok(disk) => disk,
+                Err(err) => return disk_error(err),
+            };
             disk_usage::invalidate(disk_id);
             Ok(respond::ok(json!({ "disk": disk_to_json(&disk, true) })))
         }

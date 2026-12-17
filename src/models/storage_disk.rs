@@ -20,6 +20,12 @@ pub struct StorageDisk {
     /// `hot` | `cold` (P6): chunk cu, lau khong doc chuyen sang disk `cold`.
     #[default]
     pub tier: String,
+    /// Gioi han dung luong LaraNAS duoc luu len disk; `None` = khong gioi han.
+    pub quota_bytes: Option<i64>,
+    /// Loai nguon (`minio`, `rustfs`, `r2`, ...): chon cach doc dung luong that.
+    pub provider: Option<String>,
+    /// Tham so API dung luong cua nha cung cap; token luon o dang ma hoa.
+    pub provider_config: Option<serde_json::Value>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

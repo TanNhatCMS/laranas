@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { nextSort, type SortColumn, type SortState } from '@/lib/browser/sort';
 
 const column = fc.constantFrom<SortColumn>('name', 'size', 'modified');

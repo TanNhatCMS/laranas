@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import BrowserShell from '@/components/BrowserShell';
 import { browserItemsFor, makeFile, makeFolder } from './shellTestFixtures';
 import type { Item } from '@/types/models';

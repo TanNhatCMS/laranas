@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vite-plus/test';
 import fc from 'fast-check';
 import { validateDrop } from '@/lib/browser/dnd';
 import type { BrowserItem } from '@/lib/browser/types-actions';

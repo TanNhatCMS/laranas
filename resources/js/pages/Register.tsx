@@ -1,6 +1,6 @@
 import { usePage } from '@inertiajs/react';
 import { useState } from 'react';
-import TopMenu from '../components/TopMenu';
+import AdminShell from '../components/AdminShell';
 import { apiPost } from '../lib/api';
 import type { SharedProps } from '../types/models';
 
@@ -44,79 +44,69 @@ export default function Register() {
     }
 
     return (
-        <div className="min-h-screen bg-gray-50 pt-16">
-            <TopMenu />
-            <div className="mx-auto mt-8 max-w-md rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
-                <h1 className="mb-1 text-xl font-semibold text-gray-900">Tạo người dùng</h1>
-                <p className="mb-4 text-sm text-gray-500">Đang đăng nhập: {auth.user?.username ?? '—'}</p>
-                <form onSubmit={createAccount} className="space-y-4">
-                    <div>
-                        <label htmlFor="name" className="block text-sm font-medium text-gray-700">
-                            Họ tên
-                        </label>
-                        <input
-                            id="name"
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            required
-                            className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                        />
-                    </div>
-                    <div>
-                        <label htmlFor="username" className="block text-sm font-medium text-gray-700">
-                            Tên đăng nhập
-                        </label>
-                        <input
-                            id="username"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            required
-                            autoComplete="username"
-                            className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                        />
-                    </div>
-                    <div>
-                        <label htmlFor="password" className="block text-sm font-medium text-gray-700">
-                            Mật khẩu
-                        </label>
-                        <input
-                            id="password"
-                            type={showPassword ? 'text' : 'password'}
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            required
-                            autoComplete="new-password"
-                            className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                        />
-                    </div>
-                    <div>
-                        <label htmlFor="password_confirmation" className="block text-sm font-medium text-gray-700">
-                            Nhập lại mật khẩu
-                        </label>
-                        <input
-                            id="password_confirmation"
-                            type={showPassword ? 'text' : 'password'}
-                            value={passwordConfirmation}
-                            onChange={(e) => setPasswordConfirmation(e.target.value)}
-                            required
-                            autoComplete="new-password"
-                            className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                        />
-                    </div>
-                    <button type="button" onClick={() => setShowPassword((v) => !v)} className="text-xs text-gray-500">
-                        {showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                    </button>
-                    {message && <p className="text-sm text-green-600">{message}</p>}
-                    {error && <p className="text-sm text-red-600">{error}</p>}
-                    <button
-                        type="submit"
-                        disabled={inProcess}
-                        className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                    >
+        <AdminShell title="Tạo người dùng" description={`Đang đăng nhập: ${auth.user?.username ?? '—'}`}>
+            <form onSubmit={createAccount} className="sheet form-stack" style={{ maxWidth: 480 }}>
+                <div className="form-field">
+                    <label htmlFor="name">Họ tên</label>
+                    <input id="name" value={name} onChange={(e) => setName(e.target.value)} required />
+                </div>
+                <div className="form-field">
+                    <label htmlFor="username">Tên đăng nhập</label>
+                    <input
+                        id="username"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        required
+                        autoComplete="username"
+                        autoCapitalize="none"
+                    />
+                </div>
+                <div className="form-field">
+                    <label htmlFor="password">Mật khẩu</label>
+                    <input
+                        id="password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required
+                        autoComplete="new-password"
+                    />
+                </div>
+                <div className="form-field">
+                    <label htmlFor="password_confirmation">Nhập lại mật khẩu</label>
+                    <input
+                        id="password_confirmation"
+                        type={showPassword ? 'text' : 'password'}
+                        value={passwordConfirmation}
+                        onChange={(e) => setPasswordConfirmation(e.target.value)}
+                        required
+                        autoComplete="new-password"
+                    />
+                </div>
+                {message && (
+                    <p role="status" className="notice" data-tone="success">
+                        {message}
+                    </p>
+                )}
+                {error && (
+                    <p role="alert" className="notice" data-tone="danger">
+                        {error}
+                    </p>
+                )}
+                <div className="form-actions">
+                    <button type="submit" disabled={inProcess} className="btn btn-primary">
                         {inProcess ? 'Đang tạo…' : 'Tạo người dùng'}
                     </button>
-                </form>
-            </div>
-        </div>
+                    <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-pressed={showPassword}
+                        className="btn"
+                    >
+                        {showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    </button>
+                </div>
+            </form>
+        </AdminShell>
     );
 }

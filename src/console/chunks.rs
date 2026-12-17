@@ -1,9 +1,7 @@
 use laravel::console::{Console, command};
 
 use crate::config::SyncConfig;
-use crate::jobs::TIER_BATCH;
-use crate::services::chunk_gc::ChunkGc;
-use crate::services::chunk_tier::ChunkTiering;
+use crate::jobs::{run_gc, run_reconcile, run_tier};
 use crate::services::file_versions::FileVersionService;
 
 /// Chuyen cac phien ban file kieu cu (`versions/{file_id}/{n}`) sang chunk
@@ -29,7 +27,7 @@ async fn backfill(console: &mut Console) {
 #[command("laranas:chunks:gc")]
 async fn gc(console: &mut Console) {
     let grace = SyncConfig::current().gc_grace_hours;
-    match ChunkGc::collect(grace).await {
+    match run_gc(grace).await {
         Ok(report) => console.info(format!(
             "Da xoa {} chunk mo coi, {} negotiation het han.",
             report.deleted_blobs, report.expired_negotiations
@@ -43,7 +41,7 @@ async fn gc(console: &mut Console) {
 #[command("laranas:chunks:reconcile")]
 async fn reconcile(console: &mut Console) {
     let grace = SyncConfig::current().gc_grace_hours;
-    match ChunkGc::reconcile(grace).await {
+    match run_reconcile(grace).await {
         Ok(report) => console.info(format!(
             "Da sua {} ref_count, xoa {} object mo coi.",
             report.fixed_counts, report.orphan_objects
@@ -57,7 +55,7 @@ async fn reconcile(console: &mut Console) {
 #[command("laranas:chunks:tier")]
 async fn tier(console: &mut Console) {
     let days = SyncConfig::current().cold_after_days;
-    match ChunkTiering::run(days, TIER_BATCH).await {
+    match run_tier(days).await {
         Ok(report) => console.info(format!(
             "Da chuyen {} chunk sang disk lanh, {} loi (xem log).",
             report.moved, report.failed

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { LONG_PRESS_MS } from '@/components/useLongPress';
 import { installResizeObserver, renderShell, resetResizeObserver, setShellWidth } from './narrowTestHarness';
 

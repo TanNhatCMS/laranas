@@ -59,6 +59,10 @@ pub fn last_admin() -> String {
     "Không thể gỡ quản trị viên cuối cùng của hệ thống.".to_string()
 }
 
+pub fn dashboard_widget_failed() -> String {
+    "Không tải được mục này.".to_string()
+}
+
 pub fn invalid_role() -> String {
     "Vai trò không hợp lệ. Chỉ chấp nhận member, manager hoặc admin.".to_string()
 }

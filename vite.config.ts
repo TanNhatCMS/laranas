@@ -14,7 +14,8 @@ export default defineConfig({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**'],
+        // `.claude/` holds local agent settings rewritten by tools, not project source.
+        ignorePatterns: ['**/*.md', 'resources/views/**', '.claude/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({

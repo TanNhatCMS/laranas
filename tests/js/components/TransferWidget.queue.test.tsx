@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { createUploadQueue, MAX_CONCURRENT_UPLOADS } from '@/lib/browser/uploadQueue';
 import TransferProvider from '@/components/TransferProvider';
 import TransferWidget from '@/components/TransferWidget';

@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vite-plus/test';
 import { CSRF_ERROR_HEADER, CSRF_MISMATCH_VALUE, isCsrfFailure } from '@/lib/api';
 
 // Feature: rust-framework-upgrade, Property 7: Frontend classifies CSRF failures by header only

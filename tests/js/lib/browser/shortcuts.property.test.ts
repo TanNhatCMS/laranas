@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest';
+import { describe, it } from 'vite-plus/test';
 import fc from 'fast-check';
 import { resolveShortcut, type KeyEventLike } from '@/lib/browser/shortcuts';
 

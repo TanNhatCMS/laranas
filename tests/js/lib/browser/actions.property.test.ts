@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import fc from 'fast-check';
 import { availableActions, canDownload } from '@/lib/browser/actions';
 import type { BrowserAction, BrowserItem } from '@/lib/browser/types-actions';
