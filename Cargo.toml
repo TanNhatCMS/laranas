@@ -51,7 +51,7 @@ spatie-laravel-csp = "0.1.1"
 proptest = "1"
 laravel-rust = { version = "0.4", features = ["database-sqlite"] }
 # Same crate laravel-rust re-exports, needed for the (non re-exported) `Migrator`.
-laravel_database = { package = "laravel-rust-database", version = "=0.3.0" }
+laravel_database = { package = "laravel-rust-database", version = "=0.4.0" }
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
