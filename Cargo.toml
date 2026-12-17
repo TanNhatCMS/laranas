@@ -20,6 +20,8 @@ sha2 = "0.11"
 # Nen chunk (P6): chi luu ban nen khi nho hon it nhat 10 %.
 zstd = "0.14"
 hex = "0.4"
+# SigV4 cho Admin API cua MinIO/RustFS (doc dung luong that).
+hmac = "0.13"
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros"] }

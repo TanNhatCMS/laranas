@@ -2891,6 +2891,7 @@ dependencies = [
  "fs4",
  "getrandom 0.4.4",
  "hex",
+ "hmac",
  "image",
  "jsonwebtoken",
  "laravel-rust",
