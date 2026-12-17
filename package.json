@@ -10,7 +10,7 @@
         "build:ssr": "vp build && vp build --ssr",
         "ssr": "node bootstrap/ssr/app.js",
         "types:check": "tsc --noEmit",
-        "test": "vitest run",
+        "test": "vp test run",
         "test:e2e": "playwright test",
         "test:e2e:ui": "playwright test --ui",
         "check": "vp check",
@@ -32,7 +32,7 @@
         "tailwindcss": "^4.3.3",
         "typescript": "^7.0.0",
         "vgpu": "^0.6.0",
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000"
     },
     "devDependencies": {
         "@playwright/test": "^1.65.2",
@@ -45,11 +45,10 @@
         "jsdom": "^31.0.1",
         "laravel-vite-plugin": "^3.2.0",
         "nodemon": "3.1.14",
-        "vite-plus": "1.10.0",
-        "vitest": "^5.1.2"
+        "vite-plus": "1.11.0"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
