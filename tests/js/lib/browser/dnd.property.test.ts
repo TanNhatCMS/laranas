@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vite-plus/test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { validateDrop } from '@/lib/browser/dnd';
 import type { BrowserItem } from '@/lib/browser/types-actions';
 
@@ -20,7 +20,7 @@ const key = (i: number) => `folder:${i}`;
 describe('dnd property tests', () => {
     it('Property 61: Invalid drops are rejected and valid drops are accepted', () => {
         // Feature: laranas-drive-parity, Property 61: Invalid drops are rejected and valid drops are accepted
-        fc.assert(
+        return fc.assert(
             fc.property(treeArb, ([parentsTail, draggedIdx, targetIdx, canEdit]) => {
                 const parents = [-1, ...parentsTail];
                 const ancestry: number[] = [];

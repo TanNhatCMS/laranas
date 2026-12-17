@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vite-plus/test';
 import { browserHistoryState, browserUrl, buildFilterChips, filtersToQuery, removeFilter } from '@/lib/browser/filters';
 import type { BrowserFilters, FilterKey } from '@/lib/browser/types-admission';
@@ -31,7 +31,7 @@ function activeKeys(f: BrowserFilters): FilterKey[] {
 
 describe('Property 70: filter chips and search URL', () => {
     it('chips correspond one to one with active filters; removing a chip removes exactly that filter', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(filtersArb, (filters) => {
                 const chips = buildFilterChips(filters);
                 expect(chips.map((c) => c.key)).toEqual(activeKeys(filters));
@@ -56,7 +56,7 @@ describe('Property 70: filter chips and search URL', () => {
     });
 
     it('URL and history state never contain the search string', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(filtersArb, fc.string({ minLength: 1, maxLength: 20 }), (filters, raw) => {
                 // Marker prefix with uppercase characters, which filter values and URL keys never contain.
                 const search = `Q~${raw}`;

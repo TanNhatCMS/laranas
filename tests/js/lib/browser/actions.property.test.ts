@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { availableActions, canDownload } from '@/lib/browser/actions';
 import type { BrowserAction, BrowserItem } from '@/lib/browser/types-actions';
 
@@ -61,7 +61,7 @@ describe('actions property tests', () => {
     // Feature: laranas-drive-parity, Property 60: Offered actions never exceed permitted actions
     // **Validates: Requirements 14.11, 18.6, 18.7, 18.22**
     it('offered actions never exceed permitted actions', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(selectionArb, contextArb, (selection, context) => {
                 const actions = availableActions(selection, context);
                 for (const action of actions) {

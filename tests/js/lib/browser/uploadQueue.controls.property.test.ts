@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vite-plus/test';
 import {
     canCancel,
@@ -44,7 +44,7 @@ describe('upload queue transfer controls', () => {
     // Feature: laranas-drive-parity, Property 63: Transfer controls match transfer status
     // **Validates: Requirements 11.12, 11.13**
     it('Property 63: Transfer controls match transfer status', async () => {
-        fc.assert(
+        await fc.assert(
             fc.property(status, (s) => {
                 expect(canCancel(s)).toBe(s === 'queued' || s === 'uploading');
                 expect(canRetry(s)).toBe(s === 'failed' || s === 'expired');

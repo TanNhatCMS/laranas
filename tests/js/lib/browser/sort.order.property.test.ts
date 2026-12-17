@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, test } from 'vite-plus/test';
 import { sortItems, type SortableItem, type SortColumn } from '@/lib/browser/sort';
 
@@ -35,7 +35,7 @@ function cmp(a: SortableItem, b: SortableItem, column: SortColumn): number {
 describe('sort order properties', () => {
     // Feature: laranas-drive-parity, Property 57: Sorting lists folders first and orders by the chosen column
     test('Feature: laranas-drive-parity, Property 57: Sorting lists folders first and orders by the chosen column', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(
                 listArb,
                 fc.constantFrom<SortColumn>('name', 'size', 'modified'),

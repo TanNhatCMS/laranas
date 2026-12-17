@@ -112,7 +112,9 @@ pub async fn create(disk_id: u64, name: &str, creator: &User) -> Result<Folder, 
         return Err(DiskFolderError::NameTaken);
     }
     let name = name.to_string();
-    let folder = db::transaction(async |_tx| {
+    // Boxed: with laravel-rust 0.4 the permission calls make this future big enough to overflow
+    // a test thread's stack in debug builds.
+    let folder = Box::pin(db::transaction(async |_tx| {
         let folder: Folder = create!(Folder {
             name: name.clone(),
             folder_id: parent_id,
@@ -125,7 +127,7 @@ pub async fn create(disk_id: u64, name: &str, creator: &User) -> Result<Folder, 
             .await
             .map_err(|err| laravel::Error::msg(err.to_string()))?;
         Ok(folder)
-    })
+    }))
     .await?;
     Ok(folder)
 }
@@ -139,7 +141,7 @@ pub async fn set_member(disk_id: u64, folder_id: u64, user_id: u64, role: Option
     }
     let folder = folder_on_disk(disk_id, folder_id).await?;
     let user = User::find(user_id).await?.ok_or(DiskFolderError::UserNotFound)?;
-    db::transaction(async |_tx| {
+    Box::pin(db::transaction(async |_tx| {
         for other in ROLES {
             if Some(other) != role {
                 folder.remove_roles_from_user(&user, other).await?;
@@ -149,7 +151,7 @@ pub async fn set_member(disk_id: u64, folder_id: u64, user_id: u64, role: Option
             folder.assign_roles_to_user(&user, role).await?;
         }
         Ok(())
-    })
+    }))
     .await?;
     Ok(())
 }
