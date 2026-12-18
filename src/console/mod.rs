@@ -19,6 +19,8 @@ fn schedule(schedule: &mut Schedule, config: &Config) {
     schedule.job(crate::jobs::UploadSessionExpiryJob).hourly();
     // Req 3.1: kiem tra suc khoe cac Storage_Disk dang bat, moi 5 phut.
     schedule.job(crate::jobs::DiskHealthCheckJob).every_five_minutes();
+    // O tu xa (SFTP/FTP/WebDAV): day cac ghi con cho trong cache, ke ca hang dang cho backoff.
+    schedule.job(crate::jobs::RemoteSyncJob).every_minute();
     // Delta sync P6: GC chunk + prune `changes`, doi soat, phan tang lanh.
     schedule.job(crate::jobs::ChunkGcJob).daily_at("02:30");
     schedule.job(crate::jobs::ChunkTierJob).daily_at("03:30");
