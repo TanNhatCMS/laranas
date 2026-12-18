@@ -24,6 +24,7 @@ pub mod messages;
 pub mod permissions;
 pub mod placement;
 pub mod quota;
+pub mod remote_disk;
 pub mod role_policy;
 pub mod search;
 pub mod share_links;

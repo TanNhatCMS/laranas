@@ -59,6 +59,11 @@ pub fn last_admin() -> String {
     "Không thể gỡ quản trị viên cuối cùng của hệ thống.".to_string()
 }
 
+pub fn remote_disk_no_cache() -> String {
+    "Ổ từ xa cần một ổ local làm bộ nhớ đệm. Hãy thêm ổ local vai trò cache, hoặc dùng FILESYSTEM_DISK=local."
+        .to_string()
+}
+
 pub fn notification_ids_invalid() -> String {
     "Danh sách thông báo không hợp lệ (tối đa 100 id).".to_string()
 }

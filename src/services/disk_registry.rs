@@ -22,6 +22,9 @@ use crate::services::default_disk_seed::configured_default;
 pub use crate::services::default_disk_seed::ensure_default_disk;
 use crate::services::disk_usage::{self, DiskUsage};
 use crate::services::messages;
+use crate::services::remote_disk;
+pub use crate::services::remote_disk::DiskHandle;
+use crate::services::storage::StorageError;
 
 /// Bien moi truong gioi han thu muc goc cho `mount_path` cua disk local.
 /// `.env` khong duoc export vao process env nen bien nay phai nam trong env that.
@@ -161,10 +164,51 @@ fn env_credentials() -> Option<(String, String)> {
     }
 }
 
+/// Drivers of remote disks: the server proxies them through a local cache disk (`remote_disk`).
+pub const REMOTE_DRIVERS: [&str; 3] = ["sftp", "ftp", "webdav"];
+/// `storage_disks.role`: a disk that holds files, or a local disk that caches remote disks.
+pub const ROLE_STORAGE: &str = "storage";
+pub const ROLE_CACHE: &str = "cache";
+
+pub fn is_remote_driver(driver: &str) -> bool {
+    REMOTE_DRIVERS.contains(&driver)
+}
+
+/// Dang ghi trong `storage_disks.config` cho driver `sftp`. Mat khau luu o dang ma hoa;
+/// khoa rieng la duong dan tep tren may chu LaraNAS (khong nam trong DB).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SftpDiskConfig {
+    pub host: String,
+    #[serde(default = "default_sftp_port")]
+    pub port: u16,
+    pub username: String,
+    #[serde(default)]
+    pub password_encrypted: Option<Secret>,
+    #[serde(default)]
+    pub key_path: Option<String>,
+    /// Thu muc goc tren may chu SFTP; rong = thu muc mac dinh cua tai khoan.
+    #[serde(default)]
+    pub root: String,
+    /// `strict` | `add` (tin khoa lan dau) | `accept` (khong kiem tra khoa may chu).
+    #[serde(default = "default_known_hosts")]
+    pub known_hosts: String,
+}
+
+fn default_sftp_port() -> u16 {
+    22
+}
+
+fn default_known_hosts() -> String {
+    "add".to_string()
+}
+
+pub const KNOWN_HOSTS_STRATEGIES: [&str; 3] = ["strict", "add", "accept"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiskConfig {
     Local(LocalDiskConfig),
     S3(S3DiskConfig),
+    Sftp(SftpDiskConfig),
 }
 
 impl DiskConfig {
@@ -174,6 +218,7 @@ impl DiskConfig {
         match driver {
             "local" => serde_json::from_value(config.clone()).map(Self::Local).map_err(invalid),
             "s3" => serde_json::from_value(config.clone()).map(Self::S3).map_err(invalid),
+            "sftp" => serde_json::from_value(config.clone()).map(Self::Sftp).map_err(invalid),
             other => Err(DiskError::InvalidConfig(format!(
                 "Loại ổ đĩa không được hỗ trợ: {other}"
             ))),
@@ -185,8 +230,13 @@ impl DiskConfig {
         match self {
             Self::Local(c) => serde_json::to_value(c),
             Self::S3(c) => serde_json::to_value(c),
+            Self::Sftp(c) => serde_json::to_value(c),
         }
         .unwrap_or(Value::Null)
+    }
+
+    pub fn is_remote(&self) -> bool {
+        is_remote_driver(self.driver())
     }
 
     /// JSON tra ve cho API/log: khong co secret, chi bao `has_secret`.
@@ -203,6 +253,15 @@ impl DiskConfig {
                 "has_secret": c.secret_key_encrypted.is_some(),
                 "credentials_from_env": c.credentials_from_env,
             }),
+            Self::Sftp(c) => json!({
+                "host": c.host,
+                "port": c.port,
+                "username": c.username,
+                "has_password": c.password_encrypted.is_some(),
+                "key_path": c.key_path,
+                "root": c.root,
+                "known_hosts": c.known_hosts,
+            }),
         }
     }
 
@@ -210,6 +269,7 @@ impl DiskConfig {
         match self {
             Self::Local(_) => "local",
             Self::S3(_) => "s3",
+            Self::Sftp(_) => "sftp",
         }
     }
 }
@@ -312,7 +372,18 @@ fn framework_config(config: &DiskConfig) -> Result<FrameworkDiskConfig, DiskErro
             Ok(LocalDisk::new(&local.mount_path).into())
         }
         DiskConfig::S3(s3) => Ok(s3.to_s3_disk(decrypt_secret)?.into()),
+        DiskConfig::Sftp(_) => Err(DiskError::InvalidConfig(
+            "Ổ từ xa không có disk framework; dùng `open_disk`.".to_string(),
+        )),
     }
+}
+
+/// Mo disk de doc/ghi: Local/S3 qua framework, o tu xa qua cache local (`remote_disk`).
+pub async fn open_disk(disk: &StorageDisk) -> Result<DiskHandle, StorageError> {
+    if is_remote_driver(&disk.driver) {
+        return Ok(DiskHandle::Remote(Arc::new(Box::pin(remote_disk::open(disk)).await?)));
+    }
+    Ok(DiskHandle::Framework(framework_disk(disk)?))
 }
 
 /// Dau vao tao disk. `config` S3 phai mang secret da ma hoa (`set_secret_key`).
@@ -329,6 +400,8 @@ pub struct DiskExtras {
     pub quota_bytes: Option<u64>,
     pub provider: Option<String>,
     pub provider_config: Option<Value>,
+    /// `Some(ROLE_CACHE)` danh dau o local lam cache cho o tu xa; `None` = `storage`.
+    pub role: Option<String>,
 }
 
 /// Dau vao sua disk. `driver` / `mount_path` chi de phat hien yeu cau doi
@@ -373,6 +446,7 @@ pub fn disk_to_json(disk: &StorageDisk, include_config: bool) -> Value {
         "tier": disk.tier,
         "quota_bytes": disk.quota_bytes,
         "provider": disk.provider,
+        "role": disk.role,
         "health": {
             "status": disk.health_status,
             "message": disk.health_message,
@@ -445,6 +519,20 @@ impl DiskRegistry {
                 }
                 probe_s3(s3).await?;
             }
+            DiskConfig::Sftp(sftp) => {
+                if sftp.host.trim().is_empty() || sftp.username.trim().is_empty() {
+                    return Err(DiskError::InvalidConfig(messages::disk_config_incomplete(
+                        "host / username",
+                    )));
+                }
+                remote_disk::cache_disk()
+                    .await
+                    .map_err(|err| DiskError::InvalidConfig(err.to_string()))?;
+                let operator = remote_disk::sftp_operator(sftp)?;
+                remote_disk::probe_operator(&operator)
+                    .await
+                    .map_err(DiskError::ConnectionFailed)?;
+            }
         }
         let disk = create!(StorageDisk {
             name: name,
@@ -459,6 +547,7 @@ impl DiskRegistry {
             quota_bytes: extras.quota_bytes.map(|q| i64::try_from(q).unwrap_or(i64::MAX)),
             provider: extras.provider,
             provider_config: extras.provider_config,
+            role: extras.role.unwrap_or_else(|| ROLE_STORAGE.to_string()),
         })
         .await?;
         Ok(disk)
@@ -581,8 +670,14 @@ impl DiskRegistry {
     }
 
     /// Doi co mac dinh trong mot giao dich: luon co dung mot disk mac dinh.
+    /// O tu xa khong lam mac dinh duoc: thumbnail va preview luon doc tu `FILESYSTEM_DISK`.
     pub async fn set_default(id: u64) -> Result<(), DiskError> {
-        Self::find(id).await?;
+        let disk = Self::find(id).await?;
+        if is_remote_driver(&disk.driver) {
+            return Err(DiskError::InvalidConfig(
+                "Ổ từ xa không thể làm ổ đĩa mặc định.".to_string(),
+            ));
+        }
         db::transaction(async |_tx| {
             let now: Timestamp = laravel::now().into();
             db::table("storage_disks")
@@ -749,7 +844,9 @@ impl DiskRegistry {
         use std::collections::BTreeSet;
 
         let disk = Self::find(id).await?;
-        let framework = framework_disk(&disk)?;
+        let framework = open_disk(&disk)
+            .await
+            .map_err(|err| DiskError::ConnectionFailed(err.to_string()))?;
 
         let mut on_disk = BTreeSet::new();
         let mut listing = framework.all_files(FILES_PREFIX.trim_end_matches('/'));

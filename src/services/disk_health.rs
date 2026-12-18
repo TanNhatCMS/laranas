@@ -129,6 +129,9 @@ impl DiskHealthService {
 
     /// Ghi, doc lai roi xoa mot tep thu tren disk (local hoac s3).
     async fn probe(disk: &StorageDisk) -> Result<(), String> {
+        if crate::services::disk_registry::is_remote_driver(&disk.driver) {
+            return crate::services::remote_disk::probe(disk).await;
+        }
         let fs = framework_disk(disk).map_err(|e| e.to_string())?;
         let key = format!("{HEALTH_DIR}/{}", uuid::Uuid::new_v4());
         let payload = "laranas-health";

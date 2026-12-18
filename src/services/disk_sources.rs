@@ -9,12 +9,14 @@ use serde_json::{Value, json};
 
 use crate::config::DiskSourcesConfig;
 use crate::services::disk_registry::{
-    DiskConfig, DiskError, DiskExtras, LocalDiskConfig, S3DiskConfig, encrypt_secret,
+    DiskConfig, DiskError, DiskExtras, KNOWN_HOSTS_STRATEGIES, LocalDiskConfig, ROLE_CACHE, S3DiskConfig,
+    SftpDiskConfig, encrypt_secret,
 };
 
-/// Loai nguon da ho tro. WebDAV / SFTP / FTP can lop adapter rieng (chua co).
-pub const KINDS: [&str; 7] = [
+/// Loai nguon da ho tro. `sftp` la o tu xa, doc/ghi qua o cache local (`remote_disk`).
+pub const KINDS: [&str; 8] = [
     "local",
+    "sftp",
     "amazon_s3",
     "s3_compatible",
     "r2",
@@ -23,8 +25,8 @@ pub const KINDS: [&str; 7] = [
     "rustfs",
 ];
 
-/// Loai nam trong ke hoach nhung chua co lop ket noi (can adapter rieng).
-pub const PLANNED_KINDS: [&str; 3] = ["webdav", "sftp", "ftp"];
+/// Loai nam trong ke hoach nhung chua co lop ket noi.
+pub const PLANNED_KINDS: [&str; 2] = ["webdav", "ftp"];
 
 /// Khoa cua nguon suy ra tu `AWS_*` (khong nam trong `DISK_SOURCES`).
 pub const ENV_SOURCE_KEY: &str = "env";
@@ -57,6 +59,26 @@ pub struct Source {
     /// R2: API token co quyen doc Analytics (khong phai khoa S3).
     #[serde(default)]
     pub api_token: Option<String>,
+    /// SFTP: may chu, cong (mac dinh 22), tai khoan va mat khau hoac duong dan khoa rieng.
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub key_path: Option<String>,
+    /// SFTP: thu muc goc tren may chu (rong = thu muc cua tai khoan).
+    #[serde(default)]
+    pub root: Option<String>,
+    /// SFTP: `strict` | `add` (mac dinh) | `accept`.
+    #[serde(default)]
+    pub known_hosts: Option<String>,
+    /// `cache`: o local lam bo nho dem cho o tu xa. Chi hop le voi `kind = local`.
+    #[serde(default)]
+    pub role: Option<String>,
     #[serde(skip)]
     pub from_env: bool,
 }
@@ -92,7 +114,11 @@ impl Source {
     }
 
     pub fn driver(&self) -> &'static str {
-        if self.kind == "local" { "local" } else { "s3" }
+        match self.kind.as_str() {
+            "local" => "local",
+            "sftp" => "sftp",
+            _ => "s3",
+        }
     }
 
     fn endpoint(&self) -> Option<String> {
@@ -116,6 +142,11 @@ impl Source {
             "region": clean(&self.region).unwrap_or_else(|| default_region(&self.kind).to_string()),
             "path_style": self.path_style.unwrap_or_else(|| default_path_style(&self.kind)),
             "mount_path": clean(&self.mount_path),
+            "host": clean(&self.host),
+            "port": self.port,
+            "username": clean(&self.username),
+            "root": clean(&self.root),
+            "role": clean(&self.role),
             "capacity_api": has_capacity_api(self),
         })
     }
@@ -127,9 +158,22 @@ impl Source {
             provider: Some(self.kind.clone()),
             ..DiskExtras::default()
         };
+        let role = clean(&self.role);
+        if let Some(role) = &role
+            && (role != ROLE_CACHE || self.kind != "local")
+        {
+            return Err(DiskError::InvalidConfig(format!(
+                "Nguồn \"{}\": chỉ ổ local mới đặt được role \"{ROLE_CACHE}\".",
+                self.key
+            )));
+        }
+        extras.role = role;
         if self.kind == "local" {
             let mount_path = clean(&self.mount_path).ok_or_else(|| incomplete("mount_path"))?;
             return Ok((DiskConfig::Local(LocalDiskConfig { mount_path }), extras));
+        }
+        if self.kind == "sftp" {
+            return Ok((DiskConfig::Sftp(self.to_sftp()?), extras));
         }
         let bucket = clean(&self.bucket).ok_or_else(|| incomplete("bucket"))?;
         let endpoint = self.endpoint();
@@ -163,6 +207,38 @@ impl Source {
         }
         Ok((DiskConfig::S3(s3), extras))
     }
+
+    /// SFTP config: host and username are required, plus a password or a key path (not both).
+    /// The password is kept encrypted with `APP_KEY`; the key stays a file on the LaraNAS server.
+    fn to_sftp(&self) -> Result<SftpDiskConfig, DiskError> {
+        let incomplete = |field: &str| DiskError::InvalidConfig(format!("Nguồn \"{}\" thiếu {field}.", self.key));
+        let host = clean(&self.host).ok_or_else(|| incomplete("host"))?;
+        let username = clean(&self.username).ok_or_else(|| incomplete("username"))?;
+        let key_path = clean(&self.key_path);
+        let password = self.password.clone().filter(|p| !p.is_empty());
+        if key_path.is_some() == password.is_some() {
+            return Err(DiskError::InvalidConfig(format!(
+                "Nguồn \"{}\" cần đúng một trong password hoặc key_path.",
+                self.key
+            )));
+        }
+        let known_hosts = clean(&self.known_hosts).unwrap_or_else(|| "add".to_string());
+        if !KNOWN_HOSTS_STRATEGIES.contains(&known_hosts.as_str()) {
+            return Err(DiskError::InvalidConfig(format!(
+                "Nguồn \"{}\": known_hosts phải là strict, add hoặc accept.",
+                self.key
+            )));
+        }
+        Ok(SftpDiskConfig {
+            host,
+            port: self.port.filter(|p| *p > 0).unwrap_or(22),
+            username,
+            password_encrypted: password.as_deref().map(encrypt_secret).transpose()?,
+            key_path,
+            root: clean(&self.root).unwrap_or_default(),
+            known_hosts,
+        })
+    }
 }
 
 /// Nguon suy ra tu `AWS_*` / `FILESYSTEM_DISK=s3` neu bucket da duoc cau hinh.
@@ -193,6 +269,14 @@ fn env_source() -> Option<Source> {
         mount_path: None,
         account_id: None,
         api_token: None,
+        host: None,
+        port: None,
+        username: None,
+        password: None,
+        key_path: None,
+        root: None,
+        known_hosts: None,
+        role: None,
         from_env: true,
     })
 }

@@ -1,7 +1,8 @@
 use crate::models::{File, StorageDisk};
+use crate::services::disk_registry::DiskHandle;
 use crate::services::{disk_registry, disk_usage, messages};
 use laravel::http::UploadedFile;
-use laravel::storage::{self, Bytes, Disk};
+use laravel::storage::{self, Bytes};
 use laravel::time::ToSpan;
 
 /// Dat ten chong trung trong thu muc `files/` (giong goc: `basename(n).ext`).
@@ -77,6 +78,9 @@ pub enum StorageError {
     /// Disk `local` khong du cho trong (507); `free` la so byte con trong.
     #[error("{}", messages::disk_insufficient_space(*free))]
     InsufficientSpace { free: u64 },
+    /// O tu xa can mot o local lam cache ma chua co (503).
+    #[error("{}", messages::remote_disk_no_cache())]
+    NoCache,
     #[error("{0}")]
     Other(laravel::Error),
 }
@@ -90,7 +94,7 @@ impl StorageError {
     }
     pub fn status(&self) -> u16 {
         match self {
-            Self::Unavailable | Self::Offline => 503,
+            Self::Unavailable | Self::Offline | Self::NoCache => 503,
             Self::InsufficientSpace { .. } => 507,
             Self::Other(err) => err.status().as_u16(),
         }
@@ -160,13 +164,19 @@ pub async fn store_bytes_on_disk(disk: &StorageDisk, bytes: Vec<u8>, name: &str)
         check_space(disk, usage.free, bytes.len() as u64)?;
     }
     check_limits(disk, bytes.len() as u64).await?;
+    if disk_registry::is_remote_driver(&disk.driver) {
+        crate::services::remote_disk::ensure_upload_room(bytes.len() as u64).await?;
+    }
     let path = format!("files/{name}");
-    disk_registry::framework_disk(disk)?.put(&path, bytes).await?;
+    disk_registry::open_disk(disk)
+        .await?
+        .put(&path, Bytes::from(bytes))
+        .await?;
     disk_usage::invalidate(disk.id);
     Ok(path)
 }
 /// Disk rieng cua file; `None` nghia la Default_Disk (duong cu).
-async fn disk_of(file: &File) -> Result<Option<Disk>, StorageError> {
+async fn disk_of(file: &File) -> Result<Option<DiskHandle>, StorageError> {
     let Some(id) = file.disk_id else { return Ok(None) };
     let disk = disk_registry::DiskRegistry::find(id)
         .await
@@ -174,7 +184,7 @@ async fn disk_of(file: &File) -> Result<Option<Disk>, StorageError> {
     if disk.health_status == "offline" {
         return Err(StorageError::Offline);
     }
-    Ok(Some(disk_registry::framework_disk(&disk)?))
+    Ok(Some(disk_registry::open_disk(&disk).await?))
 }
 fn file_path(file: &File) -> laravel::Result<&str> {
     file.path

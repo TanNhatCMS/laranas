@@ -319,7 +319,7 @@ impl DiskMigrationService {
         }
         created.push(path.to_string());
         target_disk
-            .put(path, content.to_vec())
+            .put(path, content.clone())
             .await
             .map_err(|err| format!("cannot write target {path}: {err}"))?;
         match target_disk.get_with_limit(path, READ_LIMIT).await {

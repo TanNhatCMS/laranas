@@ -389,13 +389,13 @@ impl UploadSessionService {
     /// Ghep manh vao mot object tam, theo thu tu chi so, bang luong (khong
     /// doc ca file vao bo nho). Tra duong dan object.
     async fn assemble_to(session_id: u64, count: i64, destination: &str) -> laravel::Result<()> {
-        let disk = storage::default_disk()?;
+        let disk = crate::services::disk_registry::DiskHandle::Framework(storage::default_disk()?);
         Self::assemble_on(&disk, session_id, count, destination).await
     }
 
     /// Nhu `assemble_to` nhung ghi vao `target`; manh tam luon nam o Default_Disk.
     async fn assemble_on(
-        target: &storage::Disk,
+        target: &crate::services::disk_registry::DiskHandle,
         session_id: u64,
         count: i64,
         destination: &str,
