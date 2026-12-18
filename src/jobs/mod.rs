@@ -14,3 +14,6 @@ pub use upload_session_expiry::UploadSessionExpiryJob;
 
 mod disk_migration;
 pub use disk_migration::DiskMigrationJob;
+
+mod remote_sync;
+pub use remote_sync::RemoteSyncJob;
