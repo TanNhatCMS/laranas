@@ -78,8 +78,6 @@ export const NAV_GROUPS: NavGroup[] = [
         children: [
             { href: '/admin/dashboard', label: 'Quản trị hệ thống' },
             { href: '/admin/users', label: 'Người dùng' },
-            { href: '/user-manager', label: 'Phân quyền người dùng' },
-            { href: '/register', label: 'Tạo người dùng' },
             { href: '/admin/disks', label: 'Ổ đĩa' },
             { href: '/admin/login-attempts', label: 'Lượt đăng nhập' },
             { href: '/admin/health', label: 'Sức khỏe hệ thống' },

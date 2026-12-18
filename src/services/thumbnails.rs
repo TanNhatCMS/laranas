@@ -207,11 +207,13 @@ impl ThumbnailService {
         .map_err(|err| laravel::Error::msg(format!("thumbnail task failed: {err}")))?
         .map_err(|err| laravel::Error::msg(format!("cannot create thumbnail for file {file_id}: {err}")))?;
         let disk = laravel::config().section::<Filesystems>().default.clone();
-        library()
-            .await?
-            .add_media_from_bytes(&owner, "thumb.png", png)
-            .to_media_collection(THUMBNAIL_COLLECTION, Some(&disk))
-            .await?;
+        let lib = library().await?;
+        Box::pin(async move {
+            lib.add_media_from_bytes(&owner, "thumb.png", png)
+                .to_media_collection(THUMBNAIL_COLLECTION, Some(&disk))
+                .await
+        })
+        .await?;
         Ok(())
     }
 }

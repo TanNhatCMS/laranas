@@ -14,7 +14,10 @@ pub struct ThumbnailJob {
 #[job(tries = 3, backoff = [10.seconds(), 1.minutes()])]
 impl ThumbnailJob {
     pub async fn handle(self) -> laravel::Result<()> {
-        ThumbnailService::generate(self.file_id).await
+        let file_id = self.file_id;
+        laravel::task::spawn(async move { Box::pin(ThumbnailService::generate(file_id)).await })
+            .await
+            .map_err(|err| laravel::Error::msg(format!("thumbnail task panicked: {err}")))?
     }
 
     async fn failed(self, error: &laravel::Error) {
@@ -26,7 +29,9 @@ impl ThumbnailJob {
     /// Xep job vao queue ma khong bao gio lam hong request goi (Req 10.3):
     /// loi dispatch chi duoc ghi log.
     pub async fn queue_for(file_id: u64) {
-        if let Err(err) = Self::dispatch(Self { file_id }).await {
+        // Boxed: with the sync queue the whole job runs inside this future, which
+        // otherwise overflows the caller's stack (2 MB test threads).
+        if let Err(err) = Box::pin(async { Self::dispatch(Self { file_id }).await }).await {
             tracing::error!(file_id, error = %err, "cannot queue thumbnail job for file {file_id}");
         }
     }

@@ -204,67 +204,33 @@ pub async fn store(
                 if let Err(conflict) = claim_file(existing.id, input.base_version).await? {
                     return Ok(conflict);
                 }
-                let bytes = upload.bytes().await?;
-                let limit = upload_config.max_file_versions;
-                let replaced = match FileVersionService::replace(&existing, bytes.into(), user.id, limit).await {
-                    Ok(file) => file,
-                    Err(err) => return version_error_response(err),
-                };
-                Changes::record_file(
-                    Some(user.id),
-                    ChangeAction::Updated,
-                    replaced.id,
-                    replaced.folder_id,
-                    None,
-                )
-                .await?;
-                if replaced.file_type == "image" {
-                    ThumbnailJob::queue_for(replaced.id).await;
+                match Box::pin(replace_uploaded_file(
+                    &user,
+                    &existing,
+                    upload,
+                    upload_config.max_file_versions,
+                ))
+                .await?
+                {
+                    Ok(replaced) => files_json.push(replaced),
+                    Err(resp) => return Ok(resp),
                 }
-                ContentIndexJob::queue_for(replaced.id).await;
-                ActivityLogService::record_file(&user, ACTION_UPDATED, replaced.id, None).await;
-                let perms = replaced.file_permissions(&user).await?;
-                let upload_by = replaced.upload_by_name().await?;
-                files_json.push(serialize::file_json(&replaced, &perms, &upload_by));
                 continue;
             }
 
-            let placed = match file_disk::store_new_upload(folder_id, upload, original).await {
-                Ok(placed) => placed,
-                Err(err) => return file_disk::reject(err),
-            };
-            let disk_id = placed.disk_id;
-            let stored_name = placed.stored_name;
-            let path = placed.path;
-            let file_type = crate::models::determine_file_type(&mime);
-            let name = input.name.clone().unwrap_or(stored_name);
-            let size = upload.size().to_string();
-            let size_bytes = quota::parse_size(0, &size);
-            let user_id = user.id;
-            let file: File = db::transaction(async |_tx| {
-                QuotaService::adjust_in(user_id, folder_id, size_bytes).await?;
-                create!(File {
-                    name: Some(name),
-                    path: Some(path),
-                    file_type: file_type.to_string(),
-                    size: size,
-                    folder_id: folder_id,
-                    user_id: user_id,
-                    disk_id: disk_id,
-                })
-                .await
-            })
-            .await?;
-            // Thumbnail (Req 10.1, 10.3): queue sau khi transaction commit;
-            // loi chi duoc ghi log, khong lam hong upload.
-            if file.file_type == "image" {
-                ThumbnailJob::queue_for(file.id).await;
+            match Box::pin(store_new_uploaded_file(
+                &user,
+                folder_id,
+                upload,
+                original,
+                &mime,
+                input.name.as_deref(),
+            ))
+            .await?
+            {
+                Ok(created) => files_json.push(created),
+                Err(resp) => return Ok(resp),
             }
-            ContentIndexJob::queue_for(file.id).await;
-            ActivityLogService::record_file(&user, ACTION_CREATED, file.id, None).await;
-            Changes::record_file(Some(user.id), ChangeAction::Created, file.id, file.folder_id, None).await?;
-            let perms = file.file_permissions(&user).await?;
-            files_json.push(serialize::file_json(&file, &perms, &user.name));
         }
     } else {
         // Tao link: path phai la URL hop le, type='link'.
@@ -304,6 +270,81 @@ pub async fn store(
         "Tải lên thành công!",
         json!({ "files": files_json }),
     ))
+}
+
+async fn replace_uploaded_file(
+    user: &User,
+    existing: &File,
+    upload: &laravel::http::UploadedFile,
+    max_file_versions: usize,
+) -> laravel::Result<Result<serde_json::Value, Response>> {
+    let bytes = upload.bytes().await?;
+    let replaced = match FileVersionService::replace(existing, bytes.into(), user.id, max_file_versions).await {
+        Ok(file) => file,
+        Err(err) => return Ok(Err(version_error_response(err)?)),
+    };
+    Changes::record_file(
+        Some(user.id),
+        ChangeAction::Updated,
+        replaced.id,
+        replaced.folder_id,
+        None,
+    )
+    .await?;
+    if replaced.file_type == "image" {
+        ThumbnailJob::queue_for(replaced.id).await;
+    }
+    ContentIndexJob::queue_for(replaced.id).await;
+    ActivityLogService::record_file(user, ACTION_UPDATED, replaced.id, None).await;
+    let perms = replaced.file_permissions(user).await?;
+    let upload_by = replaced.upload_by_name().await?;
+    Ok(Ok(serialize::file_json(&replaced, &perms, &upload_by)))
+}
+
+async fn store_new_uploaded_file(
+    user: &User,
+    folder_id: u64,
+    upload: &laravel::http::UploadedFile,
+    original: &str,
+    mime: &str,
+    custom_name: Option<&str>,
+) -> laravel::Result<Result<serde_json::Value, Response>> {
+    let placed = match file_disk::store_new_upload(folder_id, upload, original).await {
+        Ok(placed) => placed,
+        Err(err) => return Ok(Err(file_disk::reject(err)?)),
+    };
+    let disk_id = placed.disk_id;
+    let stored_name = placed.stored_name;
+    let path = placed.path;
+    let file_type = crate::models::determine_file_type(mime);
+    let name = custom_name.map(str::to_string).unwrap_or(stored_name);
+    let size = upload.size().to_string();
+    let size_bytes = quota::parse_size(0, &size);
+    let user_id = user.id;
+    let file: File = db::transaction(async |_tx| {
+        QuotaService::adjust_in(user_id, folder_id, size_bytes).await?;
+        create!(File {
+            name: Some(name),
+            path: Some(path),
+            file_type: file_type.to_string(),
+            size: size,
+            folder_id: folder_id,
+            user_id: user_id,
+            disk_id: disk_id,
+        })
+        .await
+    })
+    .await?;
+    // Thumbnail (Req 10.1, 10.3): queue sau khi transaction commit;
+    // loi chi duoc ghi log, khong lam hong upload.
+    if file.file_type == "image" {
+        ThumbnailJob::queue_for(file.id).await;
+    }
+    ContentIndexJob::queue_for(file.id).await;
+    ActivityLogService::record_file(user, ACTION_CREATED, file.id, None).await;
+    Changes::record_file(Some(user.id), ChangeAction::Created, file.id, file.folder_id, None).await?;
+    let perms = file.file_permissions(user).await?;
+    Ok(Ok(serialize::file_json(&file, &perms, &user.name)))
 }
 
 /// MIME that: `content_type()` doc tu magic bytes; neu khong nhan ra thi

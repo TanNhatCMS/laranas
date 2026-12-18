@@ -29,6 +29,8 @@ interface Props<Row extends { id: number | string }> {
     emptyText?: string;
     /** Render inside the Soft UI admin shell (`AdminShell`). */
     soft?: boolean;
+    /** Bump to re-fetch the current page (e.g. after creating a row). */
+    refreshKey?: number;
 }
 
 /** Read-only listing page: loads one paginated GET endpoint and shows the Envelope `message` on failure. */
@@ -42,6 +44,7 @@ export default function AreaListing<Row extends { id: number | string }>({
     highlightId,
     emptyText = 'Không có dữ liệu.',
     soft = false,
+    refreshKey,
 }: Props<Row>) {
     const [rows, setRows] = useState<Row[]>([]);
     const [page, setPage] = useState(1);
@@ -84,7 +87,7 @@ export default function AreaListing<Row extends { id: number | string }>({
         return () => {
             cancelled = true;
         };
-    }, [endpoint, dataKey, paramsKey, page]);
+    }, [endpoint, dataKey, paramsKey, page, refreshKey]);
 
     if (soft) {
         const isHighlighted = (row: Row) => highlightId !== undefined && String(row.id) === String(highlightId);

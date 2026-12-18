@@ -48,7 +48,7 @@ describe.each(['member', 'manager', 'admin'] as const)('menu links for %s (Requi
             expect(hrefs).toContain(href);
         }
         expect(hrefs.some((href) => href.startsWith('/manager/'))).toBe(role !== 'member');
-        expect(hrefs.some((href) => href.startsWith('/admin/') || href === '/register')).toBe(role === 'admin');
+        expect(hrefs.some((href) => href.startsWith('/admin/'))).toBe(role === 'admin');
     });
 
     it('TopMenu shows one top-level entry per group', () => {
