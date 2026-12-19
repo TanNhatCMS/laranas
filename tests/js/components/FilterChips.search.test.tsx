@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { browserHistoryState, browserUrl, searchRequestBody } from '@/lib/browser/filters';
 import type { BrowserFilters } from '@/lib/browser/types-admission';
 import FilterChips from '@/components/FilterChips';

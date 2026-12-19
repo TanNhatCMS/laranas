@@ -1,4 +1,5 @@
 use laravel::prelude::*;
+use std::future::Future;
 
 use crate::http::{respond, validate};
 use crate::models::{Folder, User};
@@ -51,4 +52,19 @@ pub async fn check_folder_permission(
 /// Lay `id` bat buoc tu body; thieu -> `None` (call-site tra 400).
 pub fn required_id(body: &serde_json::Value) -> Option<u64> {
     validate::as_u64(body, "id")
+}
+
+/// Chạy `work` trên một task riêng, cho các service có future lớn: lồng trong request,
+/// future đó làm tràn stack 2 MiB của test thread (queue chạy sync). `work` là closure để
+/// future chỉ được tạo bên trong task, không phải trên stack của handler.
+pub async fn on_own_task<T, E, F, Fut>(work: F) -> laravel::Result<Result<T, E>>
+where
+    T: Send + 'static,
+    E: Send + 'static,
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = Result<T, E>> + Send + 'static,
+{
+    laravel::task::spawn(async move { work().await })
+        .await
+        .map_err(|err| laravel::Error::msg(format!("tác vụ trên task riêng bị panic: {err}")))
 }

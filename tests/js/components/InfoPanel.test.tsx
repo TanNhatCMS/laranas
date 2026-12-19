@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import InfoPanel, { activityGroup, toInfoItem } from '@/components/drive/InfoPanel';
 import { viewShortcut } from '@/components/drive/ViewToggle';
 import { stubAntdBrowserApis } from '../antdEnv';

@@ -5,6 +5,7 @@ import { attemptColumns, type AttemptRow } from '../../components/loginAttempts'
 export default function LoginAttempts() {
     return (
         <AreaListing<AttemptRow>
+            soft
             title="Lần đăng nhập đáng ngờ (quản lý)"
             endpoint="/api/v1/manager/login-attempts"
             dataKey="attempts"

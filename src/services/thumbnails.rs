@@ -163,7 +163,9 @@ impl ThumbnailService {
     pub async fn forget_media(file_ids: &[u64]) -> laravel::Result<()> {
         let library = library().await?;
         for &id in file_ids {
-            library.delete_owner(&File::media_owner_for(id)?, false).await?;
+            // Boxed: medialibrary 0.1.12's future is deep enough that callers awaiting a purge
+            // (trash purge, permanent delete) overflow rustc's layout depth limit.
+            Box::pin(library.delete_owner(&File::media_owner_for(id)?, false)).await?;
         }
         Ok(())
     }
@@ -205,11 +207,13 @@ impl ThumbnailService {
         .map_err(|err| laravel::Error::msg(format!("thumbnail task failed: {err}")))?
         .map_err(|err| laravel::Error::msg(format!("cannot create thumbnail for file {file_id}: {err}")))?;
         let disk = laravel::config().section::<Filesystems>().default.clone();
-        library()
-            .await?
-            .add_media_from_bytes(&owner, "thumb.png", png)
-            .to_media_collection(THUMBNAIL_COLLECTION, Some(&disk))
-            .await?;
+        let lib = library().await?;
+        Box::pin(async move {
+            lib.add_media_from_bytes(&owner, "thumb.png", png)
+                .to_media_collection(THUMBNAIL_COLLECTION, Some(&disk))
+                .await
+        })
+        .await?;
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { installResizeObserver, layoutOf, renderShell, resetResizeObserver, setShellWidth } from './narrowTestHarness';
 
 beforeEach(() => {

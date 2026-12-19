@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { sha256Hex } from '@/lib/browser/chunker';
 import { createDeltaUploadTransport } from '@/lib/browser/deltaTransport';
 import { UploadSessionExpiredError } from '@/lib/browser/uploadQueue';

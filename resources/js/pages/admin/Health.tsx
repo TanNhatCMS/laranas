@@ -1,5 +1,5 @@
 import { formatTime } from '../../components/AreaListing';
-import TopMenu from '../../components/TopMenu';
+import AdminShell from '../../components/AdminShell';
 
 interface CheckResult {
     name: string;
@@ -27,10 +27,10 @@ const STATUS_LABEL: Record<string, string> = {
     skipped: 'Bỏ qua',
 };
 
-function statusClass(status: string): string {
-    if (status === 'ok') return 'text-green-700';
-    if (status === 'warning' || status === 'skipped') return 'text-yellow-700';
-    return 'text-red-700';
+function statusTone(status: string): string {
+    if (status === 'ok') return 'success';
+    if (status === 'warning' || status === 'skipped') return 'warning';
+    return 'danger';
 }
 
 /** Kết quả kiểm tra sức khỏe hệ thống mới nhất (chỉ admin). */
@@ -43,55 +43,57 @@ export default function Health({
 }) {
     const finished = snapshot ? new Date(snapshot.finished_at * 1000).toISOString() : null;
     return (
-        <div className="min-h-screen bg-gray-50 pt-16">
-            <TopMenu />
-            <main className="mx-auto max-w-5xl px-4 py-4">
-                <h1 className="mb-4 text-xl font-semibold">Sức khỏe hệ thống</h1>
+        <AdminShell
+            title="Sức khỏe hệ thống"
+            description={snapshot ? `Lần kiểm tra gần nhất: ${formatTime(finished)}` : undefined}
+        >
+            <div className="stack">
                 {snapshot ? (
-                    <>
-                        <p className="mb-3 text-sm text-gray-600">Lần kiểm tra gần nhất: {formatTime(finished)}</p>
-                        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-                            <table className="w-full text-sm">
-                                <thead>
-                                    <tr className="border-b bg-gray-50 text-left">
-                                        <th className="px-3 py-2">Kiểm tra</th>
-                                        <th className="px-3 py-2">Trạng thái</th>
-                                        <th className="px-3 py-2">Tóm tắt</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {snapshot.check_results.map((check) => (
-                                        <tr key={check.name} className="border-b last:border-0">
-                                            <td className="px-3 py-2">{check.label}</td>
-                                            <td className={`px-3 py-2 font-medium ${statusClass(check.status)}`}>
+                    <div className="table-shell">
+                        <table className="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Kiểm tra</th>
+                                    <th>Trạng thái</th>
+                                    <th>Tóm tắt</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {snapshot.check_results.map((check) => (
+                                    <tr key={check.name}>
+                                        <td>{check.label}</td>
+                                        <td>
+                                            <span className="badge" data-tone={statusTone(check.status)}>
                                                 {STATUS_LABEL[check.status] ?? check.status}
-                                            </td>
-                                            <td className="px-3 py-2">
-                                                {check.short_summary || check.notification_message || '—'}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    </>
+                                            </span>
+                                        </td>
+                                        <td>{check.short_summary || check.notification_message || '—'}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 ) : (
-                    <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
+                    <p className="notice" data-tone="warning">
                         Chưa có kết quả kiểm tra nào.
                     </p>
                 )}
-                <h2 className="mb-2 mt-6 font-semibold">Công cụ tối ưu ảnh</h2>
-                <ul className="divide-y rounded-lg border border-gray-200 bg-white text-sm">
-                    {optimizer_tools.map((tool) => (
-                        <li key={tool.name} className="flex justify-between px-3 py-2">
-                            <span>{tool.name}</span>
-                            <span className={tool.available ? 'text-green-700' : 'text-red-700'}>
-                                {tool.available ? 'Có sẵn' : 'Không tìm thấy'}
-                            </span>
-                        </li>
-                    ))}
-                </ul>
-            </main>
-        </div>
+                <section className="card" aria-labelledby="optimizer-tools">
+                    <h2 id="optimizer-tools" className="section-title">
+                        Công cụ tối ưu ảnh
+                    </h2>
+                    <ul className="list-rows">
+                        {optimizer_tools.map((tool) => (
+                            <li key={tool.name}>
+                                <span>{tool.name}</span>
+                                <span className="badge" data-tone={tool.available ? 'success' : 'danger'}>
+                                    {tool.available ? 'Có sẵn' : 'Không tìm thấy'}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            </div>
+        </AdminShell>
     );
 }

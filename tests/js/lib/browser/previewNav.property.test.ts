@@ -1,5 +1,5 @@
-import fc from 'fast-check';
-import { describe, expect, test } from 'vitest';
+import * as fc from 'fast-check';
+import { describe, expect, test } from 'vite-plus/test';
 import { stepPreview } from '@/lib/browser/previewNav';
 import { sortItems, type SortableItem } from '@/lib/browser/sort';
 
@@ -33,7 +33,7 @@ const scenarioArb = fc
 
 describe('Property 72: preview navigation', () => {
     test('next/previous step through sorted files, round-trip, and clamp at ends', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(scenarioArb, ({ files, pick }) => {
                 const i = pick % files.length;
                 const id = files[i].id;

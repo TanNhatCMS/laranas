@@ -1,5 +1,5 @@
-import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vite-plus/test';
 import { segmentComment } from '@/lib/browser/mentions';
 
 // Feature: laranas-drive-parity, Property 74: Mention segmentation round trip
@@ -17,7 +17,7 @@ describe('mentions property', () => {
         .map((parts) => parts.join(''));
 
     it('Property 74: segments concatenate to the body and mentions are exactly the @username tokens', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(body, (b) => {
                 const segs = segmentComment(b);
                 expect(segs.map((s) => s.text).join('')).toBe(b);

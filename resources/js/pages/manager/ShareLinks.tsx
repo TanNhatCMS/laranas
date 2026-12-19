@@ -29,6 +29,7 @@ export default function ManagerShareLinks() {
     const [revoked, setRevoked] = useState('');
     return (
         <AreaListing<ShareLinkRow>
+            soft
             title="Liên kết chia sẻ (quản lý)"
             endpoint="/api/v1/manager/share-links"
             dataKey="share_links"
@@ -39,7 +40,7 @@ export default function ManagerShareLinks() {
                     aria-label="Lọc theo trạng thái"
                     value={revoked}
                     onChange={(e) => setRevoked(e.target.value)}
-                    className="rounded-md border border-gray-300 px-2 py-1 text-sm"
+                    className="soft-input"
                 >
                     <option value="">Tất cả</option>
                     <option value="false">Đang hoạt động</option>

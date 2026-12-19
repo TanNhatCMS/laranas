@@ -1,5 +1,5 @@
-import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vite-plus/test';
 
 import { summariseBulk } from '@/lib/browser/bulk';
 import type { BulkItemResult } from '@/lib/browser/types-admission';
@@ -21,7 +21,7 @@ describe('bulk results property', () => {
     ) as fc.Arbitrary<BulkItemResult[]>;
 
     it('splits into disjoint applied and failures covering the selection', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(resultsArb, (results) => {
                 const { applied, failures } = summariseBulk(results);
                 const okIds = results.filter((r) => r.ok).map((r) => r.id);

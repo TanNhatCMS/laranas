@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import { describe, it, expect } from 'vite-plus/test';
+import * as fc from 'fast-check';
 import {
     contextMenuOn,
     itemKey,
@@ -24,7 +24,7 @@ const selArb = fc.array(keyArb, { maxLength: 20 }).map(replace);
 describe('Property 59: selection reducer', () => {
     // Feature: laranas-drive-parity, Property 59: Selection reducer follows its event rules
     it('select-all yields exactly the keys of the open folder items', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(itemsArb, (items) => {
                 const sel = selectAll(items);
                 expect(new Set(sel.keys)).toEqual(new Set(items.map(itemKey)));
@@ -36,7 +36,7 @@ describe('Property 59: selection reducer', () => {
 
     // Feature: laranas-drive-parity, Property 59: Selection reducer follows its event rules
     it('context menu on a selected item leaves selection unchanged; otherwise only that item', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(selArb, itemArb, (sel, item) => {
                 const key = itemKey(item);
                 const out = contextMenuOn(sel, item);
@@ -52,7 +52,7 @@ describe('Property 59: selection reducer', () => {
 
     // Feature: laranas-drive-parity, Property 59: Selection reducer follows its event rules
     it('prune removes exactly the keys no longer visible', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(selArb, fc.array(keyArb, { maxLength: 30 }), (sel, visible) => {
                 const vis = new Set(visible);
                 const out = prune(sel, visible);

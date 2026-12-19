@@ -1,5 +1,5 @@
-import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vite-plus/test';
 import {
     DEFAULT_VIEW_MODE,
     readViewMode,
@@ -22,7 +22,7 @@ describe('viewPrefs properties', () => {
     // Feature: laranas-drive-parity, Property 71: View preference round trip
     // **Validates: Requirements 18.2**
     it('write then read returns the same mode', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(
                 fc.constantFrom<ViewMode>('list', 'grid'),
                 fc.constantFrom<ViewMode>('list', 'grid'),
@@ -39,7 +39,7 @@ describe('viewPrefs properties', () => {
 
     // Feature: laranas-drive-parity, Property 71: View preference round trip
     it('reads the default when nothing or an invalid value is stored', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(
                 fc.string().filter((s) => s !== 'list' && s !== 'grid'),
                 (junk) => {

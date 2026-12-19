@@ -1,0 +1,142 @@
+# Changelog
+
+Mọi thay đổi đáng chú ý của LaraNAS được ghi ở đây. Định dạng dựa trên
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); phiên bản đánh theo
+[Semantic Versioning](https://semver.org/lang/vi/).
+
+Repo chưa gắn tag phát hành, nên các mục trước `[Chưa phát hành]` được đánh theo ngày các nhánh
+`dev` được merge vào `master`. Khi gắn tag, đổi tiêu đề mục tương ứng thành số phiên bản.
+
+## [Chưa phát hành]
+
+Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
+([so với `master`](https://github.com/TanNhatCMS/laranas/compare/master...dev)).
+
+### Thêm mới
+
+- Thông báo trong app (kênh `database`, mỗi người nhận một dòng trong bảng `notifications`):
+  `POST /api/v1/notifications` và `POST /api/v1/notifications/read`, hộp thư và widget trên
+  dashboard. Gửi đồng bộ, không cần queue worker.
+- Khối quản trị theo giao diện Soft UI và dashboard widget theo vai trò tại `/member/dashboard`,
+  `/manager/dashboard`, `/admin/dashboard`.
+- Ổ đĩa từ xa SFTP (qua `opendal`), đọc và ghi qua một ổ cache local: ghi về cache trước rồi
+  `RemoteSyncJob` (mỗi phút) đẩy lên máy chủ từ xa; đọc qua cache, xóa vào hàng đợi. Vai trò
+  `storage`/`cache` trên `storage_disks`, bảng `remote_syncs`.
+- Nguồn ổ đĩa khai báo qua `DISK_SOURCES` và `POST /api/v1/admin/disk-sources`: admin chọn một
+  nguồn có sẵn khi thêm ổ, khóa bí mật không bao giờ qua giao diện hay API. Các loại nguồn:
+  `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`.
+- Dung lượng thật của ổ S3 lấy từ API của nhà cung cấp (MinIO/RustFS Admin API, ký SigV4; Cloudflare
+  R2 qua GraphQL Analytics). Lỗi mạng hay thiếu quyền chỉ ghi log, ổ vẫn dùng được.
+- Thư mục gốc trên từng ổ đĩa kèm thành viên (`POST /api/v1/admin/disks/folders`,
+  `/disks/folders/create`, `/disks/folders/members`): tệp trong thư mục được đặt lên ổ đó nhờ
+  placement rule, quyền thành viên theo `Folder.{id}.{role}` như Drive dùng chung.
+- Quota và nhà cung cấp trên ổ đĩa; bảng `maintenance_runs` ghi lần chạy gần nhất của các tác vụ
+  bảo trì chunk cho dashboard admin.
+
+### Thay đổi
+
+- Nâng `laravel-rust` 0.3 → 0.4.0 và đồng bộ theo skeleton v0.4.0 (`package.json`, `vite.config.ts`,
+  `vitest.config.ts`).
+- Gộp trang `/register` và `/user-manager` vào `/admin/users`.
+- Handler delta sync (`file-commits`, `files/manifest`) chạy phần việc nặng trên một task riêng,
+  tránh tràn stack khi lồng trong request.
+- Cảnh báo lúc boot khi chưa nạp được ổ đĩa nêu luôn tên lệnh migrate.
+- Test frontend (Vitest) chạy bằng runner của Vite Plus (`vp test`); CI dùng Bun 1.5.0.
+- Ghim `spatie-laravel-package-tools` dưới `0.1.10`: `spatie-laravel-health` 0.1.7 chưa biên dịch
+  được với `package-tools` 0.1.10, trong khi các bản mới nhất của các gói Spatie khác lại cần nó.
+  Gỡ khi Health phát hành bản tương thích.
+- Nâng phụ thuộc: Inertia `^3.12`, TypeScript `^7.1.2`, antd `^6.7.4`, `@vitejs/plugin-react`
+  `^6.3.1`, Playwright `^1.66.1`, `fast-check` 5, `zip` 9.10.0 và các crate
+  `spatie-laravel-*` (Renovate).
+
+### Sửa lỗi
+
+- Tràn stack của job thumbnail trên Windows.
+- CI sau khi nâng `laravel-rust` 0.4 và `fast-check` 5.
+
+### Tài liệu
+
+- Hướng dẫn cài đặt và vận hành ([`docs/setup.md`](docs/setup.md)), gồm quy trình phát triển hằng
+  ngày theo hướng dẫn Development của framework; file changelog này và README cập nhật theo trạng
+  thái hiện tại.
+- Đặc tả trong `.kiro/specs/`: Drive parity, feature proposals (R17/21, quản lý ổ đĩa).
+
+## 2026-12-13 — merge `dev` → `master` (PR #27)
+
+[So với lần merge trước](https://github.com/TanNhatCMS/laranas/compare/d1d320b...c8dc510).
+
+### Thêm mới
+
+- Delta sync ([kế hoạch](docs/ke-hoach-delta-sync.md)), bảy giai đoạn:
+  1. Chunk store theo địa chỉ nội dung (`blobs`, `version_chunks`, `file_chunks`).
+  2. Các phiên bản tệp lưu trong chunk store.
+  3. Khóa lạc quan trên `files.version` và nhật ký `changes`; `POST /api/v1/changes` long-poll,
+     `POST /api/v1/changes/cursor`; client có cursor quá cũ nhận `410`.
+  4. API upload delta: `POST /api/v1/chunk-negotiations`, `PUT/POST /api/v1/chunks`,
+     `POST /api/v1/file-commits`, `POST /api/v1/files/manifest`.
+  5. Web upload file qua delta sync (FastCDC ở client); thư mục đang mở làm mới theo thời gian thực.
+  6. Bảo trì chunk: `ChunkGcJob` hằng ngày, `ChunkReconcileJob` hằng tuần, `ChunkTierJob` chuyển
+     chunk của phiên bản cũ sang ổ `tier=cold`; nén zstd khi tiết kiệm ≥ 10 %; lệnh `laranas:chunks:*`.
+  7. Hoàn tất việc chuyển upload trên web sang delta sync; `/api/v1/upload/*` giữ lại cho các client
+     API khác.
+- Lưu trữ đa ổ đĩa: các bảng `storage_disks`, `disk_migrations`, `placement_rules`, cột `tier` và
+  `files.disk_id`; trang `/admin/disks`; thêm, sửa, xóa, đặt ổ mặc định, quét lại, tình trạng sức
+  khỏe (`DiskHealthCheckJob`), chuyển tệp giữa các ổ, quy tắc đặt tệp.
+- Role toàn cục `manager` và middleware `require_manager_or_admin`; khu vực Manager.
+- Chín crate Spatie Rust thành các module tính năng trong `src/modules/`: `response_cache`,
+  `query_listing`, `suspicious_login`, `missing_pages`, `health`, `image_optimizer`, `url_signing`,
+  `temp_dir`, `csp` (kèm `permission`, `medialibrary`, `activitylog` dùng trực tiếp).
+- Giao diện kiểu Drive trên antd 6: trang chủ gợi ý thư mục và tệp, hành vi mục kiểu Drive
+  (`Xem thêm` / `Ẩn bớt`), các trang `MyDrive`, `Recent`, `Starred`, `Shared with me`.
+- Entry SSR cho Inertia, style antd dưới nonce CSP.
+
+### Thay đổi
+
+- Nâng `laravel-rust` 0.2 → 0.3; dùng meta tag `csp-nonce` của Vite cho nonce của antd.
+- Thumbnail: ngừng đọc bản `thumbnails/{id}.png` kiểu cũ, thêm lệnh
+  `laranas:thumbnails:regenerate` (chạy trên Tokio worker); dòng Default_Disk đồng bộ với
+  `FILESYSTEM_DISK` ở mỗi lần boot.
+- Test dùng factories và seed role; test frontend chuyển vào `tests/js`; cargo build trong thư mục
+  `target/` của dự án.
+- CI build asset frontend trước khi chạy test Rust (test CSP cần `public/build/manifest.json`).
+- GitHub Action Claude cho mention `@claude` và chạy thủ công.
+
+### Sửa lỗi
+
+- `/view` trả `503` khi backend lưu trữ không trả lời.
+- Xử lý review PR #27 về migration và thời hạn giữ activity log.
+
+## 2026-12-04 — merge `dev` → `master` (PR #10, #15)
+
+[So với commit đầu tiên](https://github.com/TanNhatCMS/laranas/compare/631c6be...d1d320b).
+
+### Thêm mới
+
+- Phiên bản tệp (giữ tối đa `FILE_VERSIONS_LIMIT`, khôi phục phiên bản) và link chia sẻ có token
+  (`ShareLink`).
+- Dọn thùng rác hằng ngày (`TrashPurgeJob`), response thùng rác kèm số ngày còn lại.
+- Thumbnail tạo bằng queue job khi upload ảnh, endpoint thumbnail, bản dự phòng.
+- Upload resumable theo phiên (`UploadSession`, `/api/v1/upload/*`), hết hạn phiên upload.
+- Giao diện duyệt tệp: shell, lưới và danh sách, panel xem trước và chi tiết, đổi tên tại chỗ, phím
+  tắt, kéo thả, hộp thoại xung đột khi upload, sao/chia sẻ và hành động hàng loạt vào thùng rác.
+- Nhật ký hoạt động (audit log chỉ admin xem) và bình luận tệp kèm mention.
+- Tìm kiếm nâng cao: bộ lọc loại, khoảng thời gian, chủ sở hữu; chỉ mục nội dung txt/pdf/docx lập
+  sau khi upload (bật bằng `SEARCH_CONTENT_INDEX`).
+- Dashboard admin.
+- Drive dùng chung kèm quota và yêu cầu tệp (trang upload công khai `/file-request/{token}`).
+- `Dockerfile` và `compose.yaml`; Playwright e2e; pre-commit hook; `.env.testing`.
+
+### Thay đổi
+
+- ID của model và khóa ngoại đổi sang `u64`.
+- Test giao diện dùng Vitest.
+- Dev script theo dõi cả migration và file SQL; CI dùng image Postgres 19.
+
+## 2026-12-03 — commit đầu tiên
+
+- Port trình quản lý tệp (Laravel PHP 11 + Angular) sang Laravel Rust với Inertia + React +
+  TypeScript + Tailwind: thư mục, tệp, thùng rác, shortcut, phân quyền theo thư mục, tìm kiếm không
+  phân biệt dấu tiếng Việt, link xem/tải có chữ ký, quản trị người dùng, disk local và S3.
+- JWT hai token (access và refresh, xoay vòng, thu hồi cả family khi tái sử dụng refresh token);
+  mọi API dưới tiền tố `/api/v1` trong nhóm `web`; guard trả `401` theo envelope của bản gốc.
+- CI GitHub Actions (job Rust và job frontend), Renovate, README.

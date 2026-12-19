@@ -8,6 +8,7 @@ export default function LoginAttempts() {
     const [blocked, setBlocked] = useState('');
     return (
         <AreaListing<AttemptRow>
+            soft
             title="Lần đăng nhập đáng ngờ (admin)"
             endpoint="/api/v1/admin/login-attempts"
             dataKey="attempts"

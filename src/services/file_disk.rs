@@ -2,13 +2,13 @@
 //! `disk_id = NULL` la Default_Disk va chay nhu truoc khi co nhieu disk.
 
 use laravel::http::UploadedFile;
-use laravel::storage::{self, Bytes, Disk};
+use laravel::storage::{self, Bytes};
 
 use crate::http::respond;
 use crate::models::{File, StorageDisk};
-use crate::services::disk_registry::{self, DiskRegistry};
+use crate::services::disk_registry::{self, DiskHandle, DiskRegistry, is_remote_driver};
 use crate::services::storage::{self as storage_service, StorageError};
-use crate::services::{disk_usage, placement};
+use crate::services::{disk_usage, placement, remote_disk};
 
 const READ_LIMIT: u64 = 64 * 1024 * 1024;
 
@@ -20,10 +20,10 @@ pub struct Placed {
     pub path: String,
 }
 
-/// Disk cua `disk_id` (`None` = Default_Disk). Disk `offline` tra `Offline`.
-pub async fn disk_for(disk_id: Option<u64>) -> Result<Disk, StorageError> {
+/// Disk cua `disk_id` (`None` = Default_Disk). Disk `offline` tra `Offline`; o tu xa doc/ghi qua cache.
+pub async fn disk_for(disk_id: Option<u64>) -> Result<DiskHandle, StorageError> {
     let Some(id) = disk_id else {
-        return Ok(storage::default_disk()?);
+        return Ok(DiskHandle::Framework(storage::default_disk()?));
     };
     let disk = DiskRegistry::find(id)
         .await
@@ -32,9 +32,9 @@ pub async fn disk_for(disk_id: Option<u64>) -> Result<Disk, StorageError> {
         return Err(StorageError::Offline);
     }
     if disk.is_default {
-        return Ok(storage::default_disk()?);
+        return Ok(DiskHandle::Framework(storage::default_disk()?));
     }
-    Ok(disk_registry::framework_disk(&disk)?)
+    disk_registry::open_disk(&disk).await
 }
 
 fn is_not_found(err: &laravel::Error) -> bool {
@@ -77,6 +77,10 @@ pub async fn ensure_can_store(disk: &StorageDisk, size: u64) -> Result<(), Stora
     {
         return Err(StorageError::InsufficientSpace { free });
     }
+    storage_service::check_limits(disk, size).await?;
+    if is_remote_driver(&disk.driver) {
+        remote_disk::ensure_upload_room(size).await?;
+    }
     Ok(())
 }
 
@@ -99,7 +103,9 @@ async fn used_on_other_disk(disk: &StorageDisk, path: String) -> laravel::Result
 /// Ten luu tru chua dung tren `disk` va khong trung `files.path` cua disk
 /// khac (`/view` va `getfile` tra file theo duong dan nen phai duy nhat).
 pub async fn unique_name_on(disk: &StorageDisk, original: &str) -> laravel::Result<String> {
-    let framework = disk_registry::framework_disk(disk)?;
+    let framework = disk_registry::open_disk(disk)
+        .await
+        .map_err(StorageError::into_laravel)?;
     let (base, ext) = split_name(original);
     let mut name = original.to_string();
     let mut counter = 1;
@@ -120,7 +126,7 @@ pub async fn unique_name_on(disk: &StorageDisk, original: &str) -> laravel::Resu
 /// Default_Disk dung duong cu (`FILESYSTEM_DISK`, `disk_id = NULL`).
 pub struct Target {
     pub disk_id: Option<u64>,
-    pub disk: Disk,
+    pub disk: DiskHandle,
     pub stored_name: String,
 }
 
@@ -132,16 +138,17 @@ pub async fn choose_target(folder_id: u64, size: u64, original: &str) -> Result<
         if !row.is_enabled || row.read_only || row.health_status == "offline" {
             return Err(StorageError::Unavailable);
         }
+        storage_service::check_limits(&row, size).await?;
         return Ok(Target {
             disk_id: None,
-            disk: storage::default_disk()?,
+            disk: DiskHandle::Framework(storage::default_disk()?),
             stored_name: storage_service::unique_name(original).await?,
         });
     }
     ensure_can_store(&row, size).await?;
     Ok(Target {
         disk_id: Some(row.id),
-        disk: disk_registry::framework_disk(&row)?,
+        disk: disk_registry::open_disk(&row).await?,
         stored_name: unique_name_on(&row, original).await?,
     })
 }

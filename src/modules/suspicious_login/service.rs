@@ -180,6 +180,7 @@ pub async fn authenticate(
     request: &Request,
     identifier: &str,
     password: &str,
+    remember: bool,
 ) -> Result<User, LoginFailure> {
     let identifier = bounded_identifier(identifier);
     // Nothing usable to monitor: reject before the monitor records an attempt or a rate-limit key exists.
@@ -194,7 +195,7 @@ pub async fn authenticate(
 
     laravel::context::forget_hidden(ATTEMPT_CONTEXT_KEY);
     let outcome = monitor
-        .attempt(auth, request, &identifier, &Password::from(password), false)
+        .attempt(auth, request, &identifier, &Password::from(password), remember)
         .await;
     // Both library events are dispatched (and awaited) inside `attempt`.
     if let Some(attempt_id) = laravel::context::get_hidden::<String>(ATTEMPT_CONTEXT_KEY) {

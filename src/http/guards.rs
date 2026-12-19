@@ -86,7 +86,7 @@ async fn jwt_auth(config: Section<JwtConfig>) -> laravel::Result<JwtAuth> {
 impl RequestGuard for JwtAuth {
     type User = User;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<User>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
         let Some(token) = request.bearer_token() else {
             // Khong co Bearer -> fallback session; session cung khong
             // co thi la guest -> 401 `Missing`.

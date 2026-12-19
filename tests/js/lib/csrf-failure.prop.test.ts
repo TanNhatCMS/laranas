@@ -1,5 +1,5 @@
-import fc from 'fast-check';
-import { describe, expect, test } from 'vitest';
+import * as fc from 'fast-check';
+import { describe, expect, test } from 'vite-plus/test';
 import { CSRF_ERROR_HEADER, CSRF_MISMATCH_VALUE, isCsrfFailure } from '@/lib/api';
 
 // Feature: rust-framework-upgrade, Property 7: Frontend classifies CSRF failures by header only
@@ -27,7 +27,7 @@ function build(status: number, body: string | null, header: string | undefined):
 
 describe('isCsrfFailure (Property 7)', () => {
     test('403 with the token-mismatch header is a CSRF failure regardless of body', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(bodyArb, (body) => {
                 expect(isCsrfFailure(build(403, body, CSRF_MISMATCH_VALUE))).toBe(true);
             }),
@@ -36,7 +36,7 @@ describe('isCsrfFailure (Property 7)', () => {
     });
 
     test('403 without the header or with another value is not a CSRF failure', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(bodyArb, otherHeaderValueArb, (body, header) => {
                 expect(isCsrfFailure(build(403, body, header))).toBe(false);
             }),
@@ -45,7 +45,7 @@ describe('isCsrfFailure (Property 7)', () => {
     });
 
     test('non-403 statuses (including 419) never count, even with the header', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(
                 statusArb.filter((s) => s !== 403),
                 bodyArb,

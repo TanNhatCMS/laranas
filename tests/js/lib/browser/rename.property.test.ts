@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import { describe, it, expect } from 'vite-plus/test';
+import * as fc from 'fast-check';
 import { validateRename } from '@/lib/browser/rename';
 
 // Feature: laranas-drive-parity, Property 67: Inline rename rejects empty and duplicate names
@@ -11,7 +11,7 @@ const blankArb = fc.array(fc.constantFrom(' ', '\t', '\n', '\u00a0'), { maxLengt
 
 describe('Property 67: inline rename rejects empty and duplicate names', () => {
     it('rejects empty or whitespace-only names', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(blankArb, fc.array(nameArb, { maxLength: 8 }), (name, siblings) => {
                 const r = validateRename(name, siblings);
                 expect(r).toEqual({ ok: false, error: 'empty' });
@@ -21,7 +21,7 @@ describe('Property 67: inline rename rejects empty and duplicate names', () => {
     });
 
     it('rejects a name equal to a sibling name', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(
                 nonBlankArb,
                 fc.array(nameArb, { maxLength: 8 }),
@@ -36,7 +36,7 @@ describe('Property 67: inline rename rejects empty and duplicate names', () => {
     });
 
     it('accepts every other name, including the item own current name (excluded from siblings)', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(nonBlankArb, fc.array(nameArb, { maxLength: 8 }), (name, siblings) => {
                 const others = siblings.filter((s) => s !== name.trim());
                 const r = validateRename(name, others);

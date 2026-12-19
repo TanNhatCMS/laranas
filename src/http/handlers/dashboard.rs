@@ -35,29 +35,35 @@ pub async fn redirect(Authenticated(user): Authenticated<User>) -> laravel::Resu
     Ok(Redirect::to(target).into_response())
 }
 
-/// GET /member/dashboard — so lieu ca nhan, moi user da dang nhap.
-pub async fn member_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
-    let personal = RoleDashboard::personal(user.id).await?;
-    Ok(inertia::render("member/Dashboard", props! { personal }).into_response())
+/// POST /api/v1/dashboard — widget cua vai tro nguoi goi: `{role, widgets: {key: {data}|{error}}}`.
+/// Vai tro lay tu DB, khong tu body: client khong xin duoc widget cua vai tro cao hon.
+pub async fn widgets(Authenticated(user): Authenticated<User>) -> respond::ApiResult {
+    let role = RolePolicy::role_of(user.id).await?;
+    Ok(respond::ok(RoleDashboard::widgets(&user, role).await))
 }
 
-/// GET /manager/dashboard — so lieu toan nhom; manager hoac admin, nguoi khac ve `/`.
+/// Trang dashboard chi render khung; du lieu tai qua `POST /api/v1/dashboard`.
+fn page(component: &'static str) -> Response {
+    inertia::render(component, props! {}).into_response()
+}
+
+/// GET /member/dashboard — moi user da dang nhap.
+pub async fn member_page(Authenticated(_user): Authenticated<User>) -> laravel::Result<Response> {
+    Ok(page("member/Dashboard"))
+}
+
+/// GET /manager/dashboard — manager hoac admin, nguoi khac ve `/`.
 pub async fn manager_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
     match RolePolicy::role_of(user.id).await? {
-        GlobalRole::Manager | GlobalRole::Admin => {
-            let team = RoleDashboard::team().await?;
-            Ok(inertia::render("manager/Dashboard", props! { team }).into_response())
-        }
+        GlobalRole::Manager | GlobalRole::Admin => Ok(page("manager/Dashboard")),
         GlobalRole::Member => Ok(Redirect::to("/").into_response()),
     }
 }
 
-/// GET /admin/dashboard — he thong + an ninh; chi admin, nguoi khac ve `/`.
+/// GET /admin/dashboard — chi admin, nguoi khac ve `/`.
 pub async fn admin_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
     if RolePolicy::role_of(user.id).await? != GlobalRole::Admin {
         return Ok(Redirect::to("/").into_response());
     }
-    let system = RoleDashboard::system().await?;
-    let team = RoleDashboard::team().await?;
-    Ok(inertia::render("admin/Dashboard", props! { system, team }).into_response())
+    Ok(page("admin/Dashboard"))
 }

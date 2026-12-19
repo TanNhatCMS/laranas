@@ -71,6 +71,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_services(|app| {
             app.instance(FrameworkDisks::default());
+            app.instance(crate::services::remote_disk::RemoteFakes::default());
             crate::modules::url_signing::register(app);
             app.singleton(|app| async move {
                 let mut library = MediaLibrary::from_config(app.config());

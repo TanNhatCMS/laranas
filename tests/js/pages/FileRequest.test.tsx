@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { EXPIRED_MESSAGE, FILE_REQUEST_UPLOAD_PATH, QUOTA_MESSAGE } from '@/lib/browser/fileRequestTransport';
 import FileRequest from '@/pages/FileRequest';
 

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import MigrationProgress from '../components/disks/MigrationProgress';
+import DiskFolders from '../components/disks/DiskFolders';
 import PlacementRules from '../components/disks/PlacementRules';
 import Spinner from '../components/Spinner';
-import TopMenu from '../components/TopMenu';
+import AdminShell from '../components/AdminShell';
 import { apiPost, convertBytes } from '../lib/api';
 import type {
     DiskDriver,
@@ -41,10 +42,10 @@ function classifyUsage(total: number, free: number): DiskUsageLevel {
     return 'ok';
 }
 
-const HEALTH_LABEL: Record<DiskHealthStatus, { text: string; cls: string }> = {
-    online: { text: 'Hoạt động', cls: 'bg-green-100 text-green-700' },
-    degraded: { text: 'Suy giảm', cls: 'bg-yellow-100 text-yellow-800' },
-    offline: { text: 'Ngoại tuyến', cls: 'bg-red-100 text-red-700' },
+const HEALTH_LABEL: Record<DiskHealthStatus, { text: string; tone: string }> = {
+    online: { text: 'Hoạt động', tone: 'success' },
+    degraded: { text: 'Suy giảm', tone: 'warning' },
+    offline: { text: 'Ngoại tuyến', tone: 'danger' },
 };
 
 function UsageBar({ disk }: { disk: StorageDisk }) {
@@ -84,37 +85,314 @@ function UsageBar({ disk }: { disk: StorageDisk }) {
     );
 }
 
+/** Nguon o dia khai bao trong cau hinh he thong (`DISK_SOURCES`, `AWS_*`); khong co khoa bi mat. */
+export interface DiskSource {
+    key: string;
+    label: string;
+    kind: string;
+    driver: DiskDriver;
+    endpoint: string | null;
+    bucket: string | null;
+    region: string;
+    mount_path: string | null;
+    capacity_api: boolean;
+}
+
+export const SOURCE_KIND_LABEL: Record<string, string> = {
+    local: 'Local',
+    amazon_s3: 'Amazon S3',
+    s3_compatible: 'S3 Compatible',
+    r2: 'Cloudflare R2',
+    idrive_e2: 'iDrive e2',
+    minio: 'MinIO',
+    rustfs: 'RustFS',
+    webdav: 'NAS - WebDAV',
+    sftp: 'NAS - SFTP',
+    ftp: 'NAS - FTP',
+};
+
+/** Loai ket noi chua co backend (dot 2): hien trong danh sach nhung khong chon duoc. */
+const PLANNED_KINDS = ['webdav', 'sftp', 'ftp'];
+
+const KIND_ORDER = [
+    'local',
+    'webdav',
+    'sftp',
+    'ftp',
+    'amazon_s3',
+    's3_compatible',
+    'r2',
+    'idrive_e2',
+    'minio',
+    'rustfs',
+];
+
+/** Goi y endpoint theo loai, de nguoi dung biet can nhap gi. */
+const ENDPOINT_HINT: Record<string, string> = {
+    s3_compatible: 'https://s3.example.com',
+    r2: 'Để trống nếu đã nhập Account ID',
+    idrive_e2: 'https://xxxx.yy.idrivee2-N.com (endpoint riêng của tài khoản)',
+    minio: 'http://127.0.0.1:9000',
+    rustfs: 'http://127.0.0.1:9000',
+};
+
+const GIB = 1024 * 1024 * 1024;
+
 interface DiskForm {
     id: number | null;
     name: string;
     driver: DiskDriver;
+    /** `manual` nhap thong tin ket noi; `source` chon nguon da khai bao trong cau hinh he thong. */
+    mode: 'manual' | 'source';
+    kind: string;
+    source: string;
     read_only: boolean;
     is_enabled: boolean;
     mount_path: string;
+    endpoint: string;
     bucket: string;
     region: string;
-    endpoint: string;
     path_style: boolean;
     access_key: string;
     secret_key: string;
+    account_id: string;
+    api_token: string;
+    /** Gioi han upload, GiB; chuoi rong = khong gioi han. */
+    quota_gb: string;
 }
 
 const EMPTY_FORM: DiskForm = {
     id: null,
     name: '',
     driver: 'local',
+    mode: 'manual',
+    kind: 'minio',
+    source: '',
     read_only: false,
     is_enabled: true,
     mount_path: '',
-    bucket: '',
-    region: 'us-east-1',
     endpoint: '',
-    path_style: false,
+    bucket: '',
+    region: '',
+    path_style: true,
     access_key: '',
     secret_key: '',
+    account_id: '',
+    api_token: '',
+    quota_gb: '',
 };
 
-const inputCls = 'w-full rounded-md border border-gray-300 px-3 py-2 text-sm';
+/** Than yeu cau tao o dia theo che do dang chon; truong rong duoc bo de backend dung mac dinh theo loai. */
+function createBody(form: DiskForm): Record<string, unknown> {
+    const base: Record<string, unknown> = {
+        name: form.name,
+        read_only: form.read_only,
+        quota_bytes: quotaBytes(form.quota_gb),
+    };
+    if (form.mode === 'source') return { ...base, source: form.source };
+    if (form.kind === 'local') return { ...base, kind: 'local', mount_path: form.mount_path };
+    const fields: Record<string, unknown> = {
+        endpoint: form.endpoint,
+        bucket: form.bucket,
+        region: form.region,
+        access_key: form.access_key,
+        secret_key: form.secret_key,
+        account_id: form.account_id,
+        api_token: form.api_token,
+    };
+    const filled = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== ''));
+    return { ...base, kind: form.kind, path_style: form.path_style, ...filled };
+}
+
+function quotaBytes(quotaGb: string): number | null {
+    const value = Number.parseFloat(quotaGb);
+    return Number.isFinite(value) && value > 0 ? Math.round(value * GIB) : null;
+}
+
+function quotaOf(disk: StorageDisk): number | null {
+    return (disk as StorageDisk & { quota_bytes?: number | null }).quota_bytes ?? null;
+}
+
+function QuotaLine({ disk }: { disk: StorageDisk }) {
+    const quota = quotaOf(disk);
+    if (!quota) return null;
+    const stored = (disk as StorageDisk & { stored_bytes?: number }).stored_bytes ?? 0;
+    const over = stored >= quota;
+    return (
+        <p className={`mt-1 text-xs ${over ? 'text-red-700' : 'text-gray-600'}`}>
+            Giới hạn upload: {convertBytes(stored)} / {convertBytes(quota)}
+            {over && ' (đã đạt giới hạn)'}
+        </p>
+    );
+}
+
+const inputCls = 'soft-input';
+
+function SourcePicker({
+    sources,
+    value,
+    onChange,
+}: {
+    sources: DiskSource[];
+    value: string;
+    onChange: (key: string) => void;
+}) {
+    if (sources.length === 0) {
+        return (
+            <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
+                Chưa có nguồn ổ đĩa nào trong cấu hình hệ thống. Khai báo <code>DISK_SOURCES</code> (hoặc{' '}
+                <code>AWS_*</code>) trong <code>.env</code> rồi khởi động lại.
+            </p>
+        );
+    }
+    const selected = sources.find((s) => s.key === value);
+    return (
+        <div className="space-y-1">
+            <select
+                aria-label="Nguồn ổ đĩa"
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                className={inputCls}
+            >
+                {sources.map((s) => (
+                    <option key={s.key} value={s.key}>
+                        {s.label} ({SOURCE_KIND_LABEL[s.kind] ?? s.kind})
+                    </option>
+                ))}
+            </select>
+            {selected && (
+                <p className="text-xs text-gray-500">
+                    {selected.driver === 'local'
+                        ? `Thư mục: ${selected.mount_path ?? '—'}`
+                        : `Bucket ${selected.bucket ?? '—'} tại ${selected.endpoint ?? 'Amazon S3'} (${selected.region})`}
+                    {selected.capacity_api ? ' · Đọc được dung lượng từ nhà cung cấp.' : ''}
+                </p>
+            )}
+        </div>
+    );
+}
+
+/** Chon loai ket noi va nhap thong tin cho mot o dia moi (moi o dia co bo thong tin rieng). */
+function ConnectionFields({
+    form,
+    set,
+}: {
+    form: DiskForm;
+    set: <K extends keyof DiskForm>(key: K, value: DiskForm[K]) => void;
+}) {
+    const planned = PLANNED_KINDS.includes(form.kind);
+    const isLocal = form.kind === 'local';
+    return (
+        <div className="space-y-3">
+            <select
+                aria-label="Loại kết nối"
+                value={form.kind}
+                onChange={(e) => {
+                    set('kind', e.target.value);
+                    set('path_style', ['r2', 'idrive_e2', 'minio', 'rustfs'].includes(e.target.value));
+                }}
+                className={inputCls}
+            >
+                {KIND_ORDER.map((kind) => (
+                    <option key={kind} value={kind}>
+                        {SOURCE_KIND_LABEL[kind]}
+                        {PLANNED_KINDS.includes(kind) ? ' (chưa hỗ trợ)' : ''}
+                    </option>
+                ))}
+            </select>
+            {planned && (
+                <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
+                    {SOURCE_KIND_LABEL[form.kind]} sẽ được hỗ trợ ở bản sau, hiện chưa thể thêm ổ loại này.
+                </p>
+            )}
+            {isLocal && (
+                <input
+                    value={form.mount_path}
+                    onChange={(e) => set('mount_path', e.target.value)}
+                    placeholder="Đường dẫn mount (thư mục trên máy chủ)"
+                    required
+                    className={inputCls}
+                />
+            )}
+            {!isLocal && !planned && (
+                <>
+                    {form.kind !== 'amazon_s3' && (
+                        <input
+                            value={form.endpoint}
+                            onChange={(e) => set('endpoint', e.target.value)}
+                            placeholder={`Endpoint${ENDPOINT_HINT[form.kind] ? ` — ${ENDPOINT_HINT[form.kind]}` : ''}`}
+                            aria-label="Endpoint"
+                            required={form.kind !== 'r2'}
+                            className={inputCls}
+                        />
+                    )}
+                    {form.kind === 'r2' && (
+                        <>
+                            <input
+                                value={form.account_id}
+                                onChange={(e) => set('account_id', e.target.value)}
+                                placeholder="Account ID (tự suy ra endpoint và đọc dung lượng)"
+                                aria-label="Account ID"
+                                className={inputCls}
+                            />
+                            <input
+                                value={form.api_token}
+                                onChange={(e) => set('api_token', e.target.value)}
+                                placeholder="API token quyền Analytics Read (tùy chọn)"
+                                aria-label="API token"
+                                type="password"
+                                autoComplete="new-password"
+                                className={inputCls}
+                            />
+                        </>
+                    )}
+                    <input
+                        value={form.bucket}
+                        onChange={(e) => set('bucket', e.target.value)}
+                        placeholder="Bucket"
+                        aria-label="Bucket"
+                        required
+                        className={inputCls}
+                    />
+                    <input
+                        value={form.region}
+                        onChange={(e) => set('region', e.target.value)}
+                        placeholder={form.kind === 'r2' ? 'Region (mặc định auto)' : 'Region (mặc định us-east-1)'}
+                        aria-label="Region"
+                        className={inputCls}
+                    />
+                    <input
+                        value={form.access_key}
+                        onChange={(e) => set('access_key', e.target.value)}
+                        placeholder="Access key"
+                        aria-label="Access key"
+                        autoComplete="off"
+                        required
+                        className={inputCls}
+                    />
+                    <input
+                        value={form.secret_key}
+                        onChange={(e) => set('secret_key', e.target.value)}
+                        placeholder="Secret key"
+                        aria-label="Secret key"
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                        className={inputCls}
+                    />
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            type="checkbox"
+                            checked={form.path_style}
+                            onChange={(e) => set('path_style', e.target.checked)}
+                        />
+                        Path-style (bật cho MinIO, RustFS, R2, iDrive e2)
+                    </label>
+                </>
+            )}
+        </div>
+    );
+}
 
 export default function AdminDisks() {
     const [disks, setDisks] = useState<StorageDisk[]>([]);
@@ -123,6 +401,20 @@ export default function AdminDisks() {
     const [message, setMessage] = useState('');
     const [form, setForm] = useState<DiskForm | null>(null);
     const [reports, setReports] = useState<Record<number, DiskRescanReport>>({});
+    const [sources, setSources] = useState<DiskSource[]>([]);
+    const [folderDisk, setFolderDisk] = useState<StorageDisk | null>(null);
+
+    async function openCreate() {
+        setForm({ ...EMPTY_FORM });
+        try {
+            const res = await apiPost<{ sources: DiskSource[] }>('/api/v1/admin/disk-sources');
+            const list = res.data?.sources ?? [];
+            setSources(list);
+            if (list.length > 0) setForm((prev) => (prev ? { ...prev, source: list[0].key } : prev));
+        } catch (err) {
+            setError(errorText(err, 'Không tải được nguồn ổ đĩa.'));
+        }
+    }
 
     const load = useCallback(async () => {
         try {
@@ -166,6 +458,7 @@ export default function AdminDisks() {
             read_only: disk.read_only,
             is_enabled: disk.is_enabled,
             mount_path: disk.config?.mount_path ?? '',
+            quota_gb: quotaOf(disk) ? String(Math.round(((quotaOf(disk) ?? 0) / GIB) * 100) / 100) : '',
         });
     }
 
@@ -174,21 +467,7 @@ export default function AdminDisks() {
         if (!form) return;
         let done: unknown;
         if (form.id === null) {
-            const body: Record<string, unknown> = {
-                name: form.name,
-                driver: form.driver,
-                read_only: form.read_only,
-            };
-            if (form.driver === 'local') {
-                body.mount_path = form.mount_path;
-            } else {
-                body.bucket = form.bucket;
-                body.region = form.region;
-                body.endpoint = form.endpoint;
-                body.path_style = form.path_style;
-                body.access_key = form.access_key;
-                body.secret_key = form.secret_key;
-            }
+            const body = createBody(form);
             done = await run('/api/v1/admin/disks/create', body, 'Đã thêm ổ đĩa.', 'Không thêm được ổ đĩa.');
         } else {
             const body: Record<string, unknown> = {
@@ -196,6 +475,7 @@ export default function AdminDisks() {
                 name: form.name,
                 is_enabled: form.is_enabled,
                 read_only: form.read_only,
+                quota_bytes: quotaBytes(form.quota_gb),
             };
             if (form.driver === 'local' && form.mount_path) body.mount_path = form.mount_path;
             done = await run('/api/v1/admin/disks/update', body, 'Đã cập nhật ổ đĩa.', 'Không cập nhật được ổ đĩa.');
@@ -252,103 +532,94 @@ export default function AdminDisks() {
         setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
 
     return (
-        <div className="min-h-screen bg-gray-50 pt-16">
-            <TopMenu />
-            <main className="mx-auto max-w-5xl px-4 py-4">
-                <div className="mb-4 flex items-center justify-between">
-                    <h1 className="text-xl font-semibold">Quản lý ổ đĩa</h1>
-                    <button
-                        type="button"
-                        onClick={() => setForm({ ...EMPTY_FORM })}
-                        className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
-                    >
-                        Thêm ổ đĩa
-                    </button>
-                </div>
-                {message && <p className="mb-3 rounded bg-green-50 px-3 py-2 text-sm text-green-700">{message}</p>}
+        <AdminShell
+            title="Quản lý ổ đĩa"
+            description="Ổ lưu trữ, quy tắc phân bổ và di chuyển dữ liệu."
+            actions={
+                <button type="button" onClick={() => void openCreate()} className="btn btn-primary">
+                    Thêm ổ đĩa
+                </button>
+            }
+        >
+            <div>
+                {message && (
+                    <p role="status" className="notice" data-tone="success">
+                        {message}
+                    </p>
+                )}
                 {error && (
-                    <p role="alert" className="mb-3 rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+                    <p role="alert" className="notice" data-tone="danger">
                         {error}
                     </p>
                 )}
 
                 {form && (
-                    <form onSubmit={submit} className="mb-4 space-y-3 rounded-lg border border-gray-200 bg-white p-4">
-                        <h2 className="font-semibold">{form.id === null ? 'Thêm ổ đĩa' : `Sửa ổ đĩa #${form.id}`}</h2>
+                    <form onSubmit={submit} className="sheet form-stack" style={{ marginBottom: 16 }}>
+                        <h2 className="section-title">{form.id === null ? 'Thêm ổ đĩa' : `Sửa ổ đĩa #${form.id}`}</h2>
+                        {form.id === null && (
+                            <>
+                                <div className="flex gap-4 text-sm" role="radiogroup" aria-label="Cách thêm">
+                                    <label className="flex items-center gap-2">
+                                        <input
+                                            type="radio"
+                                            name="mode"
+                                            checked={form.mode === 'manual'}
+                                            onChange={() => set('mode', 'manual')}
+                                        />
+                                        Nhập thông tin kết nối
+                                    </label>
+                                    <label className="flex items-center gap-2">
+                                        <input
+                                            type="radio"
+                                            name="mode"
+                                            checked={form.mode === 'source'}
+                                            onChange={() => set('mode', 'source')}
+                                        />
+                                        Dùng nguồn trong cấu hình hệ thống
+                                    </label>
+                                </div>
+                                {form.mode === 'source' ? (
+                                    <SourcePicker
+                                        sources={sources}
+                                        value={form.source}
+                                        onChange={(key) => set('source', key)}
+                                    />
+                                ) : (
+                                    <ConnectionFields form={form} set={set} />
+                                )}
+                            </>
+                        )}
                         <input
                             value={form.name}
                             onChange={(e) => set('name', e.target.value)}
-                            placeholder="Tên ổ đĩa"
-                            required
+                            placeholder={
+                                form.id === null && form.mode === 'source'
+                                    ? 'Tên ổ đĩa (để trống = tên nguồn)'
+                                    : 'Tên ổ đĩa'
+                            }
+                            required={form.id !== null || form.mode === 'manual'}
                             className={inputCls}
                         />
-                        {form.id === null && (
-                            <select
-                                aria-label="Loại ổ đĩa"
-                                value={form.driver}
-                                onChange={(e) => set('driver', e.target.value as DiskDriver)}
-                                className={inputCls}
-                            >
-                                <option value="local">Local</option>
-                                <option value="s3">S3</option>
-                            </select>
-                        )}
-                        {form.driver === 'local' ? (
+                        {form.id !== null && form.driver === 'local' && (
                             <input
                                 value={form.mount_path}
                                 onChange={(e) => set('mount_path', e.target.value)}
                                 placeholder="Đường dẫn mount"
-                                required={form.id === null}
                                 className={inputCls}
                             />
-                        ) : (
-                            form.id === null && (
-                                <>
-                                    <input
-                                        value={form.bucket}
-                                        onChange={(e) => set('bucket', e.target.value)}
-                                        placeholder="Bucket"
-                                        required
-                                        className={inputCls}
-                                    />
-                                    <input
-                                        value={form.region}
-                                        onChange={(e) => set('region', e.target.value)}
-                                        placeholder="Region"
-                                        className={inputCls}
-                                    />
-                                    <input
-                                        value={form.endpoint}
-                                        onChange={(e) => set('endpoint', e.target.value)}
-                                        placeholder="Endpoint (tùy chọn)"
-                                        className={inputCls}
-                                    />
-                                    <input
-                                        value={form.access_key}
-                                        onChange={(e) => set('access_key', e.target.value)}
-                                        placeholder="Access key (tùy chọn)"
-                                        autoComplete="off"
-                                        className={inputCls}
-                                    />
-                                    <input
-                                        value={form.secret_key}
-                                        onChange={(e) => set('secret_key', e.target.value)}
-                                        placeholder="Secret key (tùy chọn)"
-                                        type="password"
-                                        autoComplete="new-password"
-                                        className={inputCls}
-                                    />
-                                    <label className="flex items-center gap-2 text-sm">
-                                        <input
-                                            type="checkbox"
-                                            checked={form.path_style}
-                                            onChange={(e) => set('path_style', e.target.checked)}
-                                        />
-                                        Path-style
-                                    </label>
-                                </>
-                            )
                         )}
+                        <label className="block text-sm">
+                            Giới hạn upload (GB, để trống = không giới hạn)
+                            <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                aria-label="Giới hạn upload (GB)"
+                                value={form.quota_gb}
+                                onChange={(e) => set('quota_gb', e.target.value)}
+                                className={`${inputCls} mt-1`}
+                            />
+                        </label>
                         <label className="flex items-center gap-2 text-sm">
                             <input
                                 type="checkbox"
@@ -370,15 +641,15 @@ export default function AdminDisks() {
                         <div className="flex gap-2">
                             <button
                                 type="submit"
-                                className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
+                                disabled={
+                                    form.id === null &&
+                                    (form.mode === 'source' ? !form.source : PLANNED_KINDS.includes(form.kind))
+                                }
+                                className="btn btn-primary"
                             >
                                 Lưu
                             </button>
-                            <button
-                                type="button"
-                                onClick={() => setForm(null)}
-                                className="rounded-md bg-gray-200 px-3 py-1.5 text-sm"
-                            >
+                            <button type="button" onClick={() => setForm(null)} className="btn">
                                 Hủy
                             </button>
                         </div>
@@ -393,29 +664,26 @@ export default function AdminDisks() {
                             const health = HEALTH_LABEL[disk.health.status] ?? HEALTH_LABEL.online;
                             const report = reports[disk.id];
                             return (
-                                <li key={disk.id} className="rounded-lg border border-gray-200 bg-white p-4">
+                                <li key={disk.id} className="card">
                                     <div className="mb-2 flex flex-wrap items-center gap-2">
-                                        <h2 className="font-semibold">{disk.name}</h2>
-                                        <span className="rounded bg-gray-100 px-2 py-0.5 text-xs uppercase">
-                                            {disk.driver}
-                                        </span>
-                                        <span className={`rounded px-2 py-0.5 text-xs ${health.cls}`}>
+                                        <h2 className="section-title" style={{ margin: 0 }}>
+                                            {disk.name}
+                                        </h2>
+                                        <span className="badge">{disk.driver.toUpperCase()}</span>
+                                        <span className="badge" data-tone={health.tone}>
                                             {health.text}
                                         </span>
                                         {disk.is_default && (
-                                            <span className="rounded bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
+                                            <span className="badge" data-tone="info">
                                                 Mặc định
                                             </span>
                                         )}
-                                        {!disk.is_enabled && (
-                                            <span className="rounded bg-gray-200 px-2 py-0.5 text-xs">Đã tắt</span>
-                                        )}
-                                        {disk.read_only && (
-                                            <span className="rounded bg-gray-200 px-2 py-0.5 text-xs">Chỉ đọc</span>
-                                        )}
+                                        {!disk.is_enabled && <span className="badge">Đã tắt</span>}
+                                        {disk.read_only && <span className="badge">Chỉ đọc</span>}
                                         {tierOf(disk) === 'cold' && (
                                             <span
-                                                className="rounded bg-cyan-100 px-2 py-0.5 text-xs text-cyan-800"
+                                                className="badge"
+                                                data-tone="violet"
                                                 title="Chunk của phiên bản cũ ít được đọc sẽ được chuyển sang đây."
                                             >
                                                 Tầng lạnh
@@ -426,19 +694,24 @@ export default function AdminDisks() {
                                         <p className="mb-2 text-xs text-gray-500">{disk.health.message}</p>
                                     )}
                                     <UsageBar disk={disk} />
-                                    <div className="mt-3 flex flex-wrap gap-3 text-sm">
+                                    <QuotaLine disk={disk} />
+                                    <div className="row-actions" style={{ marginTop: 14 }}>
                                         <button
                                             type="button"
-                                            onClick={() => startEdit(disk)}
-                                            className="text-gray-600 hover:underline"
+                                            onClick={() => setFolderDisk(folderDisk?.id === disk.id ? null : disk)}
+                                            aria-pressed={folderDisk?.id === disk.id}
+                                            className="btn btn-sm"
                                         >
+                                            Thư mục
+                                        </button>
+                                        <button type="button" onClick={() => startEdit(disk)} className="btn btn-sm">
                                             Sửa
                                         </button>
                                         {!disk.is_default && (
                                             <button
                                                 type="button"
                                                 onClick={() => void makeDefault(disk)}
-                                                className="text-blue-600 hover:underline"
+                                                className="btn btn-sm"
                                             >
                                                 Đặt mặc định
                                             </button>
@@ -447,30 +720,27 @@ export default function AdminDisks() {
                                             <button
                                                 type="button"
                                                 onClick={() => void toggleTier(disk)}
-                                                className="text-blue-600 hover:underline"
+                                                className="btn btn-sm"
                                             >
                                                 {tierOf(disk) === 'cold'
                                                     ? 'Chuyển sang tầng nóng'
                                                     : 'Dùng làm tầng lạnh'}
                                             </button>
                                         )}
-                                        <button
-                                            type="button"
-                                            onClick={() => void rescan(disk)}
-                                            className="text-blue-600 hover:underline"
-                                        >
+                                        <button type="button" onClick={() => void rescan(disk)} className="btn btn-sm">
                                             Quét lại
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => void remove(disk)}
-                                            className="text-red-600 hover:underline"
+                                            className="btn btn-sm btn-danger"
                                         >
                                             Xóa
                                         </button>
                                     </div>
+                                    {folderDisk?.id === disk.id && <DiskFolders disk={disk} />}
                                     {report && (
-                                        <div className="mt-3 rounded bg-gray-50 p-3 text-xs">
+                                        <div className="well" style={{ marginTop: 14, padding: 12, fontSize: 12 }}>
                                             <p className="font-medium">
                                                 Orphan DB: {report.orphan_db.length} — Orphan disk:{' '}
                                                 {report.orphan_disk.length}
@@ -502,7 +772,7 @@ export default function AdminDisks() {
 
                 <PlacementRules disks={disks} />
                 <MigrationProgress disks={disks} />
-            </main>
-        </div>
+            </div>
+        </AdminShell>
     );
 }

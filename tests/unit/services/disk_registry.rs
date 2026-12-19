@@ -153,3 +153,20 @@ fn stored_s3_credentials_decrypt_with_given_key() {
 }
 
 // `probe_s3` needs a live RustFS/S3 and an app context; not covered here.
+
+/// Bug condition exploration (storage-disks-tier-column-missing): the boot
+/// failure warning in `boot_disks` must tell the operator to run
+/// `cargo run -- migrate`. Reads the source because the message is inline.
+/// Fails on unfixed code; passes once the warning names the migrate command.
+#[test]
+fn boot_failure_warning_mentions_migrate_command() {
+    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/services/disk_registry.rs"));
+    let start = source.find("pub async fn boot_disks").expect("boot_disks present");
+    let body = &source[start..];
+    let warn_at = body.find("tracing::warn!").expect("boot_disks logs a warning");
+    let warn_stmt = &body[warn_at..body[warn_at..].find(");").map_or(body.len(), |i| warn_at + i)];
+    assert!(
+        warn_stmt.contains("cargo run -- migrate"),
+        "boot failure warning should mention `cargo run -- migrate`, got: {warn_stmt}"
+    );
+}
