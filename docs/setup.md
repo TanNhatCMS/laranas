@@ -1,0 +1,493 @@
+# Hướng dẫn cài đặt và vận hành LaraNAS
+
+Tài liệu này đi từ máy trống đến một bản LaraNAS chạy được: cài local, chạy bằng Docker, đưa lên
+server, chuẩn bị môi trường test và xử lý sự cố thường gặp. Tổng quan tính năng nằm ở
+[README](../README.md). Phần lớn biến môi trường được chú giải trong
+[`.env.example`](../.env.example); các biến chưa có trong file đó (`DASHBOARD_DISK_PATH`,
+`DB_PASSWORD`, `SEARCH_CONTENT_INDEX`, `DISKS_MAX_LOCAL_MOUNT_ROOT`) được nêu ở chỗ cần dùng trong
+tài liệu này.
+
+Mục lục
+
+- [Một bản LaraNAS gồm những tiến trình nào](#một-bản-laranas-gồm-những-tiến-trình-nào)
+- [Yêu cầu](#yêu-cầu)
+- [Cài đặt local](#cài-đặt-local)
+- [Lưu trữ](#lưu-trữ)
+- [Chạy bằng Docker](#chạy-bằng-docker)
+- [Đưa lên server](#đưa-lên-server)
+- [Môi trường test](#môi-trường-test)
+- [Các lệnh hữu ích](#các-lệnh-hữu-ích)
+- [Xử lý sự cố](#xử-lý-sự-cố)
+
+## Một bản LaraNAS gồm những tiến trình nào
+
+Cả ba tiến trình dưới đây là cùng một binary; khi phát triển, đó là `cargo run -- <lệnh>`.
+
+| Tiến trình | Lệnh | Việc |
+| --- | --- | --- |
+| Server | `cargo run` (tức `serve`) | Nhận HTTP tại `http://127.0.0.1:8000` |
+| Queue worker | `cargo run -- queue:work` | Chạy job nền: tạo thumbnail, đánh chỉ mục nội dung, chuyển tệp giữa các ổ đĩa, và mọi job do scheduler đẩy vào hàng đợi |
+| Scheduler | `cargo run -- schedule:work` (dev) hoặc cron gọi `schedule:run` mỗi phút (server) | Đẩy các tác vụ định kỳ vào hàng đợi |
+
+Thiếu worker: ảnh upload xong không có thumbnail, tệp văn bản không được đánh chỉ mục.
+Thiếu scheduler: không dọn thùng rác, không hết hạn phiên upload, không kiểm tra ổ đĩa, không đồng bộ
+ổ từ xa, không dọn chunk; và trang `/admin/health` báo lỗi, vì health kiểm tra nhịp của cả scheduler
+lẫn worker mỗi phút.
+
+Lịch trình hiện có (`cargo run -- schedule:list -v`, giờ UTC):
+
+| Tác vụ | Nhịp |
+| --- | --- |
+| `DiskHealthCheckJob` | mỗi 5 phút |
+| `RemoteSyncJob` (đẩy ghi chờ lên ổ SFTP) | mỗi phút |
+| `UploadSessionExpiryJob` | mỗi giờ |
+| `TrashPurgeJob` (xóa vĩnh viễn mục trong thùng rác quá hạn) | mỗi ngày, 00:00 |
+| `ChunkGcJob` / `ChunkTierJob` | mỗi ngày, 02:30 / 03:30 |
+| `ChunkReconcileJob` | mỗi tuần (chủ nhật, 00:00) |
+| `health:check`, `health:schedule-check-heartbeat`, `health:queue-check-heartbeat` | mỗi phút |
+| `suspicious-login:prune` | mỗi ngày, 00:00 |
+
+Scheduler không bù lại các phút bị lỡ khi tiến trình không chạy.
+
+## Yêu cầu
+
+| Công cụ | Phiên bản | Dùng để |
+| --- | --- | --- |
+| Rust | 1.99+ (`rust-version` trong `Cargo.toml`) | build server |
+| Bun | 1.5 (CI dùng `1.5.0`) | cài và build frontend, chạy test frontend |
+| Node | 22.18+ (nhánh 22), 24.11+ (nhánh 24) hoặc 26+, theo `engines` trong `package.json` | chỉ cần cho `bun run dev` (`nodemon`, `concurrently` là chương trình Node) |
+| PostgreSQL | CI chạy 19; dev đã chạy 16 và 17 | database |
+| Redis | 7+ | tùy chọn |
+| S3 tương thích (MinIO, RustFS, …) | — | tùy chọn, khi dùng disk S3 |
+| Docker + Compose | — | tùy chọn, chạy bằng container |
+| `optipng`, `pngquant` | — | tùy chọn, tối ưu thumbnail PNG |
+
+`cargo` và `bun` phải có trên `PATH`. Lần build đầu tiên biên dịch hàng trăm crate nên lâu; các lần
+sau nhanh nhờ cache.
+
+## Cài đặt local
+
+### 1. Clone và cài dependency
+
+```bash
+git clone https://github.com/TanNhatCMS/laranas.git
+cd laranas
+bun install
+```
+
+`bun install` đồng thời bật pre-commit hook (`.githooks/pre-commit`): mỗi commit chạy
+`bun run check`; khi stage file Rust thì thêm `cargo fmt --check` và `cargo clippy`; khi stage file
+TypeScript thì thêm `tsc --noEmit`.
+
+### 2. Tạo database
+
+Chạy bằng tài khoản superuser của PostgreSQL, qua công cụ bất kỳ (`psql`, pgAdmin, …):
+
+```sql
+CREATE ROLE laranas LOGIN PASSWORD '<mật-khẩu>' CREATEDB;
+CREATE DATABASE laranas      OWNER laranas ENCODING 'UTF8' TEMPLATE template0;
+CREATE DATABASE laranas_test OWNER laranas ENCODING 'UTF8' TEMPLATE template0;
+```
+
+- `CREATEDB`: `cargo test` tạo các bản sao của database test (`laranas_test_1`, `laranas_test_2`, …)
+  cho từng test chạy song song; `migrate` cũng cần quyền này để tự tạo database còn thiếu.
+- `ENCODING 'UTF8'`: tên tệp và thư mục có tiếng Việt. Trên cluster mặc định không phải UTF8 (ví dụ
+  FlyEnv trên Windows khởi tạo `WIN1252`), thêm `LC_COLLATE 'C' LC_CTYPE 'C'` vào lệnh tạo.
+- `laranas_test` chỉ dành cho `cargo test` (xem [Môi trường test](#môi-trường-test)).
+
+Nếu `DATABASE_URL` trỏ qua PgBouncer (connection pooler ở chế độ transaction), thêm
+`?statement_cache_capacity=0` vào URL.
+
+### 3. Tạo `.env`
+
+```bash
+cp .env.example .env
+```
+
+Các biến phải có trước lần chạy đầu tiên:
+
+| Biến | Ghi chú |
+| --- | --- |
+| `APP_URL` | Origin http(s) tuyệt đối, ví dụ `http://localhost:8000` (`.env.example` đã đặt sẵn). Dùng để dựng link có chữ ký và làm gốc cho redirect; khi `APP_ENV=production` server chỉ nhận request cho host này (và subdomain của nó). |
+| `APP_KEY` | Khóa mã hóa cookie và session; framework cũng dùng nó để ký link xem tệp (`/view`). Sinh bằng `cargo run -- key:generate` (ghi vào `.env`) hoặc `openssl rand -base64 32` rồi thêm tiền tố `base64:`. |
+| `DATABASE_URL` | `postgres://laranas:<mật-khẩu>@127.0.0.1:5432/laranas` |
+| `JWT_SECRET` | ≥ 32 ký tự: `openssl rand -hex 32`. Thiếu hoặc quá ngắn thì app không khởi động, kể cả cho lệnh console. |
+| `URL_SIGNER_KEY` | ≥ 32 ký tự: `openssl rand -hex 32`. Chỉ dùng cho module `url_signing` (link xem lại đăng nhập trong mail cảnh báo); không dùng chung với `APP_KEY` hay `JWT_SECRET`. |
+| `SEED_ADMIN_PASSWORD` | Mật khẩu của user `admin` đầu tiên; bắt buộc khi chạy lệnh seed ở bước 5. |
+
+Đặt `JWT_SECRET` và `URL_SIGNER_KEY` trước, rồi mới chạy `cargo run -- key:generate`, vì lệnh nào
+cũng phải khởi động app với hai biến đó.
+
+`.env` được nạp vào môi trường của tiến trình ngay trước khi app khởi động, nên các biến như
+`SEED_ADMIN_PASSWORD` hay `AWS_*` đặt trong `.env` là đủ, không cần thêm tiền tố trước lệnh.
+Quy tắc nạp:
+
+- Biến đã có trong môi trường của shell (hoặc của process manager) thắng `.env`.
+- Giá trị có khoảng trắng thì bọc trong nháy kép; giá trị có `$` thì bọc trong nháy đơn; `${TEN}` tham
+  chiếu biến khác.
+- Một dòng sai cú pháp làm cả file không nạp được; thông báo nêu số dòng và tên biến.
+- Trên Windows nên viết đường dẫn dạng `C:/duong/dan` (dùng `/`), không dùng `\`.
+
+Các nhóm biến tùy chọn còn lại: `REDIS_URL`, `AWS_*` (disk S3), `DISK_SOURCES` (nguồn ổ đĩa),
+`HEALTH_*`, `CSP_*`, `MAIL_*` có chú giải trong [`.env.example`](../.env.example);
+`SEARCH_CONTENT_INDEX` (bật chỉ mục nội dung) và `DASHBOARD_DISK_PATH` được nêu ở mục
+[Lưu trữ](#lưu-trữ).
+
+### 4. Build frontend
+
+```bash
+bun run build
+```
+
+Kết quả nằm ở `public/build/`. Cần build ít nhất một lần kể cả khi chỉ chạy `cargo test`, vì các test
+CSP render trang Inertia và kiểm tra tag Vite.
+
+### 5. Migrate và seed
+
+```bash
+cargo run -- migrate
+cargo run -- laranas:db-seed          # role admin + user admin + thư mục gốc `Home`
+cargo run -- laranas:db-seed --demo   # chỉ dành cho dev: thêm `Demo 1`…`Demo 10` + user1/2/3
+```
+
+- Database trong `DATABASE_URL` chưa tồn tại: `migrate` hỏi có tạo không. `--force` bỏ qua câu hỏi
+  (cả câu hỏi này và câu hỏi xác nhận khi `APP_ENV=production`). Database tạo theo cách này dùng
+  encoding mặc định của server.
+- `laranas:db-seed` cần `SEED_ADMIN_PASSWORD`; với `--demo` cần thêm `SEED_DEMO_PASSWORD`, mật khẩu
+  chung của `user1`/`user2`/`user3`.
+- Ba user demo lần lượt có vai trò `Folder.2.admin` / `Folder.3.editor` / `Folder.4.viewer`.
+- Username admin đổi bằng `SEED_ADMIN_USERNAME` (mặc định `admin`).
+- Seed là idempotent: chạy lại không đổi số lượng, không đổi mật khẩu user đã tồn tại. App chưa có
+  lệnh đặt lại mật khẩu riêng.
+- `laranas:seed-admin` làm đúng phần base của `laranas:db-seed`.
+
+### 6. Chạy
+
+Cách 1 — một lệnh, có hot reload (cần Node):
+
+```bash
+bun run dev
+```
+
+Chạy server, worker và Vite dev server; không cần `bun run build`. Tự build lại server và worker khi
+đổi code Rust, migration, `Cargo.toml`/`Cargo.lock` hoặc `.env`. Không có scheduler, nên mở terminal
+thứ hai chạy `cargo run -- schedule:work`.
+
+Cách 2 — thủ công, mỗi tiến trình một terminal:
+
+```bash
+cargo run
+cargo run -- queue:work
+cargo run -- schedule:work
+```
+
+Server đọc `public/build` nên cần `bun run build` trước, và build lại sau mỗi thay đổi frontend.
+
+Kiểm tra:
+
+- Mở `http://127.0.0.1:8000/login` và đăng nhập bằng tài khoản admin đã seed.
+- `curl http://127.0.0.1:8000/up` trả `200` khi app đã khởi động xong.
+- `GET /health` trả trạng thái health (chỉ trạng thái); `GET /health/json` cần header
+  `X-Secret-Token` bằng `HEALTH_SECRET_TOKEN` (để trống thì luôn `403`).
+
+Server mặc định chỉ lắng nghe loopback. Muốn nhận kết nối từ máy khác (ví dụ trong container), đặt
+`SERVER_HOST=0.0.0.0` và `SERVER_PORT`.
+
+### Tổng hợp các bước
+
+```sql
+CREATE ROLE laranas LOGIN PASSWORD '<mật-khẩu>' CREATEDB;
+CREATE DATABASE laranas      OWNER laranas ENCODING 'UTF8' TEMPLATE template0;
+CREATE DATABASE laranas_test OWNER laranas ENCODING 'UTF8' TEMPLATE template0;
+```
+
+```bash
+git clone https://github.com/TanNhatCMS/laranas.git && cd laranas
+bun install
+cp .env.example .env        # điền DATABASE_URL, JWT_SECRET, URL_SIGNER_KEY, SEED_ADMIN_PASSWORD, SEED_DEMO_PASSWORD
+cargo run -- key:generate   # ghi APP_KEY vào .env
+bun run build
+cargo run -- migrate
+cargo run -- laranas:db-seed --demo
+bun run dev                 # server + worker + Vite; thêm `cargo run -- schedule:work` ở terminal khác
+```
+
+## Lưu trữ
+
+### Disk local
+
+`FILESYSTEM_DISK=local` (mặc định): tệp nằm trong `storage/app/private`. Khi chạy bằng container,
+thư mục này mất khi container được tạo lại, nên phải mount volume hoặc dùng disk S3.
+
+### Disk S3
+
+App không tự tạo bucket. Tạo bucket trước (ví dụ `laranas`), rồi đặt trong `.env`:
+
+```ini
+FILESYSTEM_DISK=s3
+AWS_ENDPOINT=http://127.0.0.1:9000
+AWS_BUCKET=laranas
+AWS_ACCESS_KEY_ID=<key>
+AWS_SECRET_ACCESS_KEY=<secret>
+AWS_DEFAULT_REGION=us-east-1
+AWS_USE_PATH_STYLE_ENDPOINT=true
+```
+
+`AWS_ENDPOINT` chỉ cần với S3 tương thích (MinIO, RustFS); để trống thì dùng S3 của AWS. Dòng
+`Default_Disk` trong bảng `storage_disks` được đồng bộ lại với `FILESYSTEM_DISK` ở mỗi lần khởi
+động, nên đổi từ `local` sang `s3` không cần seed lại.
+
+Nếu trình duyệt tải tệp từ một origin S3 khác với origin của app (URL presigned), thêm nguồn đó vào
+`EXTRA_SOURCES` (`media-src`, `frame-src`, `connect-src`) trong `src/modules/csp/service.rs`.
+
+### Dung lượng trên dashboard
+
+Widget dung lượng của dashboard đo thư mục `storage/app/private` (disk `local` mặc định). Khi dữ
+liệu nằm ở một mount khác (ví dụ `/mnt/nas`), đặt `DASHBOARD_DISK_PATH` trỏ tới thư mục đó. Các ổ
+thêm qua `/admin/disks` được đo tại `mount_path` của từng ổ, không cần biến này.
+
+### Thêm ổ đĩa
+
+Trang `/admin/disks` (role admin) quản lý nhiều ổ đĩa: thêm, đặt ổ mặc định, phân tầng `hot`/`cold`,
+quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét lại và tình trạng sức khỏe.
+
+- Nguồn ổ đĩa do hệ thống khai báo qua `DISK_SOURCES` (một mảng JSON trên một dòng, xem ví dụ trong
+  [`.env.example`](../.env.example)); khóa bí mật chỉ nằm trong biến này, không nhập trên giao diện.
+  Các `kind`: `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`
+  (`webdav` và `ftp` đã lên kế hoạch, chưa dùng được).
+- Ổ từ xa `sftp` được đọc và ghi qua một ổ cache local; ghi chờ được đẩy lên máy chủ SFTP bởi
+  `RemoteSyncJob` mỗi phút. Khóa riêng là đường dẫn tệp trên máy chủ chạy LaraNAS, không lưu trong DB.
+- `DISKS_MAX_LOCAL_MOUNT_ROOT` (tùy chọn): giới hạn `mount_path` của ổ local phải nằm trong thư mục
+  này.
+- `SEARCH_CONTENT_INDEX=true` bật chỉ mục nội dung txt/pdf/docx, lập sau khi upload, để tìm theo
+  nội dung tệp. Mặc định tắt.
+
+Thumbnail luôn nằm trên `FILESYSTEM_DISK`; `MEDIA_DISK` chỉ đặt khi muốn tách riêng.
+
+### Redis
+
+Để trống `REDIS_URL` là tắt Redis: session, cache và queue dùng database. Khi có Redis, đặt
+`REDIS_URL=redis://127.0.0.1:6379` rồi chọn từng thành phần muốn chuyển: `CACHE_STORE=redis`,
+`QUEUE_CONNECTION=redis`, `SESSION_DRIVER=redis`.
+
+## Chạy bằng Docker
+
+Hai service trong `compose.yaml`: `app` (server, publish cổng `8000`) và `worker` (`queue:work`).
+Image `laranas:local` build từ `Dockerfile`: stage build `rust:1.100-slim-bookworm` (mặc định profile
+`debug`), runtime `debian:bookworm-slim` có `optipng` và `pngquant`, chạy dưới user `laranas`, đã
+đặt `SERVER_HOST=0.0.0.0`.
+
+Điều kiện trước:
+
+- `.env` đã có đủ các biến bắt buộc như [bước 3](#3-tạo-env), và `APP_KEY` đã điền. Tạo khóa trên
+  máy chủ (`cargo run -- key:generate`, hoặc `openssl rand -base64 32` với tiền tố `base64:`): file
+  `.env` không được chép vào image, nên `key:generate` chạy trong container không sửa được `.env` của
+  máy chủ.
+- `.env` cần thêm `DB_PASSWORD` (mật khẩu của role `laranas`): `compose.yaml` dùng biến này để dựng
+  `DATABASE_URL` trỏ về `host.docker.internal`. Biến này không có trong `.env.example`.
+- PostgreSQL phải lắng nghe trên máy chủ ở cổng `5432`; S3 ở cổng `9000` chỉ cần khi
+  `FILESYSTEM_DISK=s3`. `compose.yaml` ghi đè `DATABASE_URL`, `AWS_ENDPOINT` về `host.docker.internal`
+  và để trống `DASHBOARD_DISK_PATH`. Khác vậy thì sửa phần `environment` trong `compose.yaml`.
+- Trên Linux, `host.docker.internal` không có sẵn: thêm
+  `extra_hosts: ["host.docker.internal:host-gateway"]` vào từng service.
+
+```bash
+bun run build
+docker compose build                        # bản release: docker compose build --build-arg PROFILE=release
+docker compose run --rm app migrate
+docker compose run --rm app laranas:db-seed --demo
+docker compose up -d                        # http://127.0.0.1:8000
+```
+
+Lưu ý:
+
+- Chưa có service scheduler. Chạy thủ công `docker compose run --rm app schedule:work`, hoặc thêm
+  service `command: ['laranas', 'schedule:work']`.
+- `compose.yaml` không mount volume nào: với `FILESYSTEM_DISK=local`, tệp upload mất khi container
+  được tạo lại. Mount volume cho `/app/storage` hoặc dùng disk S3.
+- `docker compose exec app queue:failed`, `docker compose logs -f worker` để xem hàng đợi.
+
+## Đưa lên server
+
+1. Build: `cargo build --release` và `bun run build` (dùng SSR thì `bun run build:ssr` và đặt
+   `INERTIA_SSR=true`).
+2. Đưa lên server: binary `target/release/laranas`, `public/`, `resources/views/`, `storage/` (và
+   `bootstrap/ssr/` nếu dùng SSR). Chạy binary từ thư mục chứa ba thư mục đó.
+3. `.env` production: `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://nas.example.com`,
+   `APP_KEY`/`JWT_SECRET`/`URL_SIGNER_KEY` khác bộ của máy dev, `HEALTH_SECRET_TOKEN`, `MAIL_*`.
+   Tải lên nằm ở `storage/` chỉ bền khi server giữ thư mục đó; nên dùng disk S3.
+4. Migrate trước khi phiên bản mới nhận request: `./laranas migrate --force` (`--force` vì ở
+   production lệnh này hỏi xác nhận). Nếu có nhiều server, chỉ chạy migrate trên một server.
+5. Giữ server và worker chạy dưới process manager, scheduler chạy bằng cron:
+
+```ini
+# /etc/systemd/system/laranas.service
+[Unit]
+Description=LaraNAS server
+After=network.target
+
+[Service]
+WorkingDirectory=/srv/laranas
+ExecStart=/srv/laranas/laranas
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```ini
+# /etc/systemd/system/laranas-worker.service
+[Unit]
+Description=LaraNAS queue worker
+After=network.target
+
+[Service]
+WorkingDirectory=/srv/laranas
+ExecStart=/srv/laranas/laranas queue:work --concurrency=4
+Restart=always
+KillSignal=SIGTERM
+TimeoutStopSec=150
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now laranas laranas-worker
+```
+
+```cron
+* * * * * cd /srv/laranas && ./laranas schedule:run >> /dev/null 2>&1
+```
+
+Mỗi lần deploy:
+
+- `./laranas migrate --force`, rồi mới khởi động phiên bản mới (xem bước 4).
+- Restart server **và** worker: worker chạy binary cũ cho tới khi được khởi động lại
+  (`./laranas queue:restart` báo các worker tự thoát để process manager kéo lại; cần cache store dùng
+  chung như `database` hoặc `redis`).
+- `./laranas responsecache:clear` khi đổi giao diện trang `/login` hoặc asset frontend (HTML
+  `/login` được cache tối đa `RESPONSE_CACHE_LIFETIME_SECONDS`).
+
+Reverse proxy và cache:
+
+- Trỏ health check về `/up`.
+- `SERVER_IDLE_TIMEOUT` (mặc định 75 giây) phải lớn hơn idle timeout của proxy phía trước.
+- App chưa khai báo `trust_proxies`: đứng sau reverse proxy, `request.ip()` là IP của proxy, nên giới
+  hạn đăng nhập sai (`LOGIN_MAX_FAILED_ATTEMPTS_PER_MINUTE`, tính theo cặp username|IP) và geoIP của
+  suspicious-login (khi bật) đều thấy IP proxy. Cần IP thật của client thì thêm
+  `middleware.trust_proxies([...])` trong `src/app.rs`.
+- Không đặt cache HTML ở reverse proxy cho trang có nonce CSP: nonce nằm trong HTML và header, bản
+  cache sẽ phát lại nonce cũ. (`response_cache` của app đã tự bỏ qua các trang này.)
+- Reverse proxy nên giới hạn body của `POST /csp-report` (giới hạn mặc định của framework là 2 MB;
+  handler từ chối trên 16 KiB bằng 413).
+- Bật CSP lần đầu: đặt `CSP_REPORT_ONLY=true`, xem log `csp violation reported`, chỉnh chính sách rồi
+  mới chuyển về `false`.
+
+## Môi trường test
+
+`cargo test` đọc `.env.testing` khi file này tồn tại, và đọc `.env` khi không. Tạo `.env.testing`
+(đã gitignore) ngay khi setup:
+
+```ini
+DATABASE_URL=postgres://laranas:<mật-khẩu>@127.0.0.1:5432/laranas_test
+JWT_SECRET=<chuỗi tùy ý, dài ít nhất 32 ký tự, chỉ dùng cho test>
+FILESYSTEM_DISK=local
+```
+
+- Thiếu `.env.testing`, test chạy với `.env` của dev: upload trong test ghi thẳng vào bucket S3
+  thật (khi `FILESYSTEM_DISK=s3`), và các bản sao database mang tên DB dev (`laranas_1`, …).
+- Framework tạo bản sao đánh số của database test (`laranas_test_1`, …) cho từng test, nên role cần
+  `CREATEDB` và database trong `DATABASE_URL` không bị ghi. Bản sao giữ nguyên giữa các lần chạy và
+  được dựng lại khi code (kể cả migration) đổi.
+- Bản sao được tạo bằng `CREATE DATABASE` nên dùng encoding mặc định của server, không kế thừa từ
+  `laranas_test`.
+- Tệp tạm của test nằm ở `target/test-scratch`.
+- `src/testing.rs` ép `QUEUE_CONNECTION=sync`, `CACHE_STORE=memory`, `CSP_ENABLED=false` và đặt sẵn
+  `APP_URL`, `URL_SIGNER_KEY`. Thứ tự ưu tiên: biến trong shell > các biến `src/testing.rs` ghi đè >
+  `.env.testing`.
+
+Chạy:
+
+```bash
+cargo test                      # toàn bộ (cần `bun run build` đã chạy ít nhất một lần)
+cargo test --test unit          # test unit của `src/`
+cargo test login                # lọc theo tên
+bun run test                    # test frontend (Vitest qua runner Vite Plus, source ở tests/js)
+bun run test:e2e                # Playwright: tự `cargo run` nếu chưa có app ở cổng 8000
+```
+
+`E2E_BASE_URL` đổi địa chỉ app cho Playwright; `E2E_NO_SERVER=1` để không tự khởi động server.
+
+## Các lệnh hữu ích
+
+Chạy dưới dạng `cargo run -- <lệnh>` (production: `./laranas <lệnh>`).
+
+| Lệnh | Việc |
+| --- | --- |
+| `migrate` / `migrate:status` | Chạy migration còn thiếu / xem migration nào đã chạy |
+| `laranas:db-seed [--demo]`, `laranas:seed-admin` | Seed |
+| `laranas:thumbnails:regenerate` | Tạo lại thumbnail cho mọi ảnh còn sống (chạy trực tiếp, không qua queue) |
+| `laranas:chunks:gc` / `:reconcile` / `:tier` / `:backfill` | Bảo trì chunk store: dọn chunk mồ côi, đối chiếu `ref_count`, chuyển chunk cũ sang ổ `cold`, chuyển phiên bản kiểu cũ sang chunk store |
+| `queue:work` | Chạy worker (`--queue=`, `--concurrency=`, `--sleep=`, `--max-jobs=`, `--stop-when-empty`) |
+| `queue:failed` / `queue:retry` / `queue:restart` | Xem, chạy lại job lỗi; báo worker khởi động lại |
+| `schedule:list [-v]` / `schedule:work` / `schedule:run` | Xem và chạy scheduler |
+| `health:check` / `health:list` | Chạy và xem kết quả health check |
+| `responsecache:clear` | Xóa cache phản hồi (trang `/login`) |
+| `activitylog:clean` | Xóa nhật ký hoạt động cũ hơn `ACTIVITYLOG_CLEAN_AFTER_DAYS` |
+| `route:list`, `list`, `help <lệnh>` | Liệt kê route, lệnh; trợ giúp |
+
+`laranas:chunks:gc`, `:tier`, `:reconcile` chạy tay chính là ba job định kỳ ở đầu tài liệu
+(`ChunkGcJob`, `ChunkTierJob`, `ChunkReconcileJob`). `laranas:thumbnails:regenerate` và
+`laranas:chunks:backfill` không có lịch, chạy tay khi cần.
+
+## Xử lý sự cố
+
+**App không khởi động, báo `the environment is invalid` kèm `JWT_SECRET`, `URL_SIGNER_KEY` hoặc
+`APP_URL` là required.** Ba biến này bắt buộc với mọi lệnh, kể cả lệnh console. Đã điền trong `.env`
+mà vẫn báo thiếu: một dòng sai cú pháp trong `.env` làm cả file không nạp được, và thông báo
+``line N (`TEN_BIEN`) is invalid`` in ra trước đó. Thường gặp: giá trị có `$` hoặc khoảng trắng mà
+không bọc nháy, đường dẫn Windows chứa `\`. `JWT_SECRET` và `URL_SIGNER_KEY` cần ≥ 32 ký tự.
+
+**Log khi khởi động có dòng `storage disks not loaded at boot`.** Database chưa migrate, hoặc lỗi
+khi nạp ổ đĩa. Chạy `cargo run -- migrate`, rồi `cargo run -- migrate:status` để kiểm tra.
+
+**Đăng nhập được nhưng trang trắng hoặc thiếu CSS; test CSP fail.** Chưa build frontend: chạy
+`bun run build`, hoặc dùng `bun run dev` để có Vite dev server.
+
+**Ảnh upload xong không có thumbnail; tệp văn bản không tìm thấy theo nội dung.** Worker chưa chạy:
+`cargo run -- queue:work`. Job đã nằm trong hàng đợi nên khởi động worker xong sẽ được xử lý. Worker
+đang chạy mà vẫn thiếu: xem job lỗi bằng `cargo run -- queue:failed` và chạy lại bằng `queue:retry`.
+Ảnh cũ tạo lại bằng `cargo run -- laranas:thumbnails:regenerate`. Tìm theo nội dung cần
+`SEARCH_CONTENT_INDEX=true` và chỉ được lập sau khi upload.
+
+**`/admin/health` báo `queue` hoặc `scheduler` lỗi.** Thiếu worker hoặc scheduler (xem đầu tài liệu).
+
+**Mọi request API trả `419`** (chỉ gặp khi gọi API bằng script hoặc `curl`; trình duyệt tự làm đúng
+trình tự). Trình tự CSRF: GET một trang → POST `/api/v1/auth/login` → GET lại trang (cookie
+`XSRF-TOKEN` đổi sau đăng nhập) → mới gửi cookie đó, URL-decode, ở header `X-XSRF-TOKEN`. Gửi
+`Sec-Fetch-Site: same-origin` cũng qua được CSRF. Với `curl` trong Git Bash, cookie jar phải là
+đường dẫn Windows (`C:/.../cookies.txt`), không phải `/tmp/...`, nếu không curl không gửi cookie.
+
+**User có vai trò trong DB nhưng vẫn `403` khi upload.** Vai trò được gán bằng SQL tay dễ lệch
+`guard_name` hoặc `model_type`. Tạo user và gán vai trò qua app (seed `--demo`, trang `/admin/users`
+hoặc `/api/v1/admin/users/set-role`). Kiểm tra:
+
+```sql
+SELECT r.name, r.guard_name, m.model_type
+FROM model_has_roles m JOIN roles r ON r.id = m.role_id
+WHERE m.model_id = <id>;
+```
+
+Kết quả phải có `guard_name='api'` và `model_type='App\Models\User'`.
+
+**Tải lên trả `413`.** Form multipart (`POST /api/v1/file/upload`) giới hạn bởi `UPLOAD_MAX_SIZE_MB`
+(mặc định 100 MiB, tính trên cả body). Upload từ web đi qua delta sync: ghi đè tệp đã có tối đa
+64 MiB; tệp mới không giới hạn ngoài quota.
+
+**Postgres báo lỗi encoding khi lưu tên tiếng Việt.** Database không tạo bằng `UTF8`; tạo lại với
+`ENCODING 'UTF8' TEMPLATE template0` (thêm `LC_COLLATE 'C' LC_CTYPE 'C'` trên cluster không phải
+UTF8).
+
+**Thư mục lạ trong `storage/app/tmp`.** Tiến trình bị chết giữa chừng để lại thư mục tạm (đã
+gitignore); xóa tay được khi không có request đang chạy.
