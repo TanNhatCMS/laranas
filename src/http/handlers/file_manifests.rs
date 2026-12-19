@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::common::{check_folder_permission, required_id};
-use crate::http::handlers::file_commits::sync_error_response;
+use crate::http::handlers::file_commits::{on_own_task, sync_error_response};
 use crate::http::{respond, validate};
 use crate::models::{File, User};
 use crate::services::messages;
@@ -23,7 +23,8 @@ pub async fn show(Authenticated(user): Authenticated<User>, request: Request) ->
     if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
         return Ok(err);
     }
-    match SyncCommits::manifest(&file, validate::as_i64(&body, "version")).await {
+    let version = validate::as_i64(&body, "version");
+    match on_own_task(move || async move { SyncCommits::manifest(&file, version).await }).await? {
         Ok(manifest) => Ok(respond::ok(json!({ "manifest": manifest }))),
         Err(err) => sync_error_response(err),
     }
