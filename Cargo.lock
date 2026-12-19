@@ -6027,9 +6027,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-missing-page-redirector"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3982609b5b1b333eea05b7ad8ab26ea78ec8d818d3fcec6087ead42c53fe12bc"
+checksum = "2a6e45507f54e1d1a9ee207f55cdfc15b6f189dea726e4df09a3770294898ee3"
 dependencies = [
  "laravel-rust",
  "regex",
