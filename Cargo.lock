@@ -6050,9 +6050,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-permission"
-version = "0.1.6"
+version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e39c8114ec9ec6c644ba5eabc34028f2263219f58dfcaa8693a6e4a57491033c"
+checksum = "f49a6a5fc4e3be2a0a0e98d1d7ec41a32fce983e4f8d3b4fa8a9751b8a75771f"
 dependencies = [
  "laravel-rust",
  "serde",
