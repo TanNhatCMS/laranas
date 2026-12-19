@@ -1,8 +1,8 @@
 # Hướng dẫn cài đặt và vận hành LaraNAS
 
-Tài liệu này đi từ máy trống đến một bản LaraNAS chạy được: cài local, chạy bằng Docker, đưa lên
-server, chuẩn bị môi trường test và xử lý sự cố thường gặp. Tổng quan tính năng nằm ở
-[README](../README.md). Phần lớn biến môi trường được chú giải trong
+Tài liệu này đi từ máy trống đến một bản LaraNAS chạy được, rồi quy trình phát triển hằng ngày:
+cài local, chạy bằng Docker, đưa lên server, chuẩn bị môi trường test và xử lý sự cố thường gặp.
+Tổng quan tính năng nằm ở [README](../README.md). Phần lớn biến môi trường được chú giải trong
 [`.env.example`](../.env.example); các biến chưa có trong file đó (`DASHBOARD_DISK_PATH`,
 `DB_PASSWORD`, `SEARCH_CONTENT_INDEX`, `DISKS_MAX_LOCAL_MOUNT_ROOT`) được nêu ở chỗ cần dùng trong
 tài liệu này.
@@ -12,10 +12,11 @@ Mục lục
 - [Một bản LaraNAS gồm những tiến trình nào](#một-bản-laranas-gồm-những-tiến-trình-nào)
 - [Yêu cầu](#yêu-cầu)
 - [Cài đặt local](#cài-đặt-local)
+- [Phát triển hằng ngày](#phát-triển-hằng-ngày)
+- [Môi trường test](#môi-trường-test)
 - [Lưu trữ](#lưu-trữ)
 - [Chạy bằng Docker](#chạy-bằng-docker)
 - [Đưa lên server](#đưa-lên-server)
-- [Môi trường test](#môi-trường-test)
 - [Các lệnh hữu ích](#các-lệnh-hữu-ích)
 - [Xử lý sự cố](#xử-lý-sự-cố)
 
@@ -60,6 +61,7 @@ Scheduler không bù lại các phút bị lỡ khi tiến trình không chạy.
 | Redis | 7+ | tùy chọn |
 | S3 tương thích (MinIO, RustFS, …) | — | tùy chọn, khi dùng disk S3 |
 | Docker + Compose | — | tùy chọn, chạy bằng container |
+| [Laravel CLI](https://laravel.com/rust/docs/installation#installing-the-laravel-cli) | — | tùy chọn, `laravel dev` và `laravel <lệnh>` thay cho `bun run dev` và `cargo run --` |
 | `optipng`, `pngquant` | — | tùy chọn, tối ưu thumbnail PNG |
 
 `cargo` và `bun` phải có trên `PATH`. Lần build đầu tiên biên dịch hàng trăm crate nên lâu; các lần
@@ -75,9 +77,8 @@ cd laranas
 bun install
 ```
 
-`bun install` đồng thời bật pre-commit hook (`.githooks/pre-commit`): mỗi commit chạy
-`bun run check`; khi stage file Rust thì thêm `cargo fmt --check` và `cargo clippy`; khi stage file
-TypeScript thì thêm `tsc --noEmit`.
+`bun install` đồng thời bật pre-commit hook (`.githooks/pre-commit`), xem
+[Phát triển hằng ngày](#phát-triển-hằng-ngày).
 
 ### 2. Tạo database
 
@@ -89,11 +90,12 @@ CREATE DATABASE laranas      OWNER laranas ENCODING 'UTF8' TEMPLATE template0;
 CREATE DATABASE laranas_test OWNER laranas ENCODING 'UTF8' TEMPLATE template0;
 ```
 
-- `CREATEDB`: `cargo test` tạo các bản sao của database test (`laranas_test_1`, `laranas_test_2`, …)
-  cho từng test chạy song song; `migrate` cũng cần quyền này để tự tạo database còn thiếu.
+- `CREATEDB`: `cargo test` tạo các bản sao database (`laranas_test_1`, `laranas_test_2`, …) cho từng
+  test chạy song song; `migrate` cũng cần quyền này để tự tạo database còn thiếu.
 - `ENCODING 'UTF8'`: tên tệp và thư mục có tiếng Việt. Trên cluster mặc định không phải UTF8 (ví dụ
   FlyEnv trên Windows khởi tạo `WIN1252`), thêm `LC_COLLATE 'C' LC_CTYPE 'C'` vào lệnh tạo.
-- `laranas_test` chỉ dành cho `cargo test` (xem [Môi trường test](#môi-trường-test)).
+- `laranas_test` là database cho `cargo test`; các bản sao của test được đặt theo tên nó (xem
+  [Môi trường test](#môi-trường-test)).
 
 Nếu `DATABASE_URL` trỏ qua PgBouncer (connection pooler ở chế độ transaction), thêm
 `?statement_cache_capacity=0` vào URL.
@@ -113,10 +115,13 @@ Các biến phải có trước lần chạy đầu tiên:
 | `DATABASE_URL` | `postgres://laranas:<mật-khẩu>@127.0.0.1:5432/laranas` |
 | `JWT_SECRET` | ≥ 32 ký tự: `openssl rand -hex 32`. Thiếu hoặc quá ngắn thì app không khởi động, kể cả cho lệnh console. |
 | `URL_SIGNER_KEY` | ≥ 32 ký tự: `openssl rand -hex 32`. Chỉ dùng cho module `url_signing` (link xem lại đăng nhập trong mail cảnh báo); không dùng chung với `APP_KEY` hay `JWT_SECRET`. |
-| `SEED_ADMIN_PASSWORD` | Mật khẩu của user `admin` đầu tiên; bắt buộc khi chạy lệnh seed ở bước 5. |
+| `SEED_ADMIN_PASSWORD` | Mật khẩu của user `admin` đầu tiên; bắt buộc khi chạy lệnh seed ở bước 5 (không cần khi khởi động). |
 
-Đặt `JWT_SECRET` và `URL_SIGNER_KEY` trước, rồi mới chạy `cargo run -- key:generate`, vì lệnh nào
-cũng phải khởi động app với hai biến đó.
+`APP_ENV` mặc định là `production` khi không đặt (production hỏi xác nhận trước khi chạy `migrate`);
+`.env.example` đặt `local`.
+
+Đặt `JWT_SECRET`, `URL_SIGNER_KEY` và `APP_URL` trước, rồi mới chạy `cargo run -- key:generate`,
+vì lệnh nào cũng phải khởi động app với đủ ba biến này.
 
 `.env` được nạp vào môi trường của tiến trình ngay trước khi app khởi động, nên các biến như
 `SEED_ADMIN_PASSWORD` hay `AWS_*` đặt trong `.env` là đủ, không cần thêm tiền tố trước lệnh.
@@ -130,8 +135,7 @@ Quy tắc nạp:
 
 Các nhóm biến tùy chọn còn lại: `REDIS_URL`, `AWS_*` (disk S3), `DISK_SOURCES` (nguồn ổ đĩa),
 `HEALTH_*`, `CSP_*`, `MAIL_*` có chú giải trong [`.env.example`](../.env.example);
-`SEARCH_CONTENT_INDEX` (bật chỉ mục nội dung) và `DASHBOARD_DISK_PATH` được nêu ở mục
-[Lưu trữ](#lưu-trữ).
+`SEARCH_CONTENT_INDEX` và `DASHBOARD_DISK_PATH` được nêu ở mục [Lưu trữ](#lưu-trữ).
 
 ### 4. Build frontend
 
@@ -163,25 +167,13 @@ cargo run -- laranas:db-seed --demo   # chỉ dành cho dev: thêm `Demo 1`…`D
 
 ### 6. Chạy
 
-Cách 1 — một lệnh, có hot reload (cần Node):
-
 ```bash
 bun run dev
 ```
 
-Chạy server, worker và Vite dev server; không cần `bun run build`. Tự build lại server và worker khi
-đổi code Rust, migration, `Cargo.toml`/`Cargo.lock` hoặc `.env`. Không có scheduler, nên mở terminal
-thứ hai chạy `cargo run -- schedule:work`.
-
-Cách 2 — thủ công, mỗi tiến trình một terminal:
-
-```bash
-cargo run
-cargo run -- queue:work
-cargo run -- schedule:work
-```
-
-Server đọc `public/build` nên cần `bun run build` trước, và build lại sau mỗi thay đổi frontend.
+`bun run dev` (cần Node) chạy server, queue worker và Vite dev server, có hot reload. Scheduler không
+nằm trong `bun run dev`: mở terminal thứ hai chạy `cargo run -- schedule:work`. Chạy từng tiến trình
+riêng, hoặc không có Node: xem [Phát triển hằng ngày](#phát-triển-hằng-ngày).
 
 Kiểm tra:
 
@@ -190,8 +182,8 @@ Kiểm tra:
 - `GET /health` trả trạng thái health (chỉ trạng thái); `GET /health/json` cần header
   `X-Secret-Token` bằng `HEALTH_SECRET_TOKEN` (để trống thì luôn `403`).
 
-Server mặc định chỉ lắng nghe loopback. Muốn nhận kết nối từ máy khác (ví dụ trong container), đặt
-`SERVER_HOST=0.0.0.0` và `SERVER_PORT`.
+Server mặc định chỉ lắng nghe loopback. Muốn nhận kết nối từ máy khác thì đặt `SERVER_HOST=0.0.0.0`
+và `SERVER_PORT` (Docker image đã đặt sẵn `SERVER_HOST`).
 
 ### Tổng hợp các bước
 
@@ -206,11 +198,193 @@ git clone https://github.com/TanNhatCMS/laranas.git && cd laranas
 bun install
 cp .env.example .env        # điền DATABASE_URL, JWT_SECRET, URL_SIGNER_KEY, SEED_ADMIN_PASSWORD, SEED_DEMO_PASSWORD
 cargo run -- key:generate   # ghi APP_KEY vào .env
-bun run build
+bun run build               # cần cho cargo test và khi chạy tay; bun run dev thì không cần
 cargo run -- migrate
 cargo run -- laranas:db-seed --demo
-bun run dev                 # server + worker + Vite; thêm `cargo run -- schedule:work` ở terminal khác
+bun run dev                 # cần Node; thêm `cargo run -- schedule:work` ở terminal khác
 ```
+
+Chạy `cargo test` cần `.env.testing`; nên tạo ngay khi setup (xem
+[Môi trường test](#môi-trường-test)).
+
+## Phát triển hằng ngày
+
+### Chạy và làm mới tự động
+
+```bash
+bun run dev
+```
+
+`bun run dev` chạy ba script sau cùng lúc qua `concurrently`. Cần Node (phiên bản xem bảng
+[Yêu cầu](#yêu-cầu)) vì `nodemon` và `concurrently` là chương trình Node.
+
+| Script | Chạy | Làm mới khi |
+| --- | --- | --- |
+| `bun run dev:server` | server, qua `nodemon` | đổi file trong `src/`, `database/migrations`, `database/schema`, `Cargo.toml`, `Cargo.lock` hoặc `.env`: build lại rồi khởi động lại |
+| `bun run dev:queue` | queue worker, qua `nodemon` | như trên |
+| `bun run dev:vite` | Vite dev server | đổi `resources/js`: hot reload; đổi `resources/views`: tải lại trang. View đổi có hiệu lực mà không cần khởi động lại server vì môi trường dev đặt `APP_DEBUG=true` |
+
+Biết một lần build lại đang chạy: terminal của `dev:server` hoặc `dev:queue` in dòng restart của
+`nodemon`, rồi output của `cargo run`; build xong thì tải lại trang. Terminal Vite in các bản cập
+nhật hot reload.
+
+- Script `dev:queue` dùng `--target-dir target/dev-queue`, nên bản build của worker nằm riêng với
+  `target/debug` của server.
+- Scheduler không có trong `bun run dev`: chạy `cargo run -- schedule:work` ở terminal khác (hậu quả
+  khi thiếu nó xem ở [đầu tài liệu](#một-bản-laranas-gồm-những-tiến-trình-nào)).
+- Đã cài Laravel CLI thì có thể dùng `laravel dev` thay `bun run dev` (cũng chạy server, queue worker
+  và Vite, không có scheduler). `laravel <lệnh>` (ví dụ `laravel migrate`, `laravel route:list`) thay
+  `cargo run -- <lệnh>`: CLI biên dịch rồi chạy lệnh, và chỉ in output biên dịch khi build lỗi.
+
+Chạy thủ công, không cần Node — mỗi tiến trình một terminal:
+
+```bash
+cargo run
+cargo run -- queue:work
+cargo run -- schedule:work
+```
+
+Server đọc `public/build` nên cần `bun run build` trước, và build lại sau mỗi thay đổi frontend.
+
+### Lệnh kiểm tra trước khi gửi pull request
+
+```bash
+cargo test
+cargo fmt                                   # format lại file Rust
+cargo clippy --all-targets -- -D warnings
+bun run types:check
+bun run check                               # báo lỗi lint và format frontend, không sửa
+bun run check:fix                           # tự sửa lỗi lint và format frontend
+```
+
+- `cargo test` cần `.env.testing` và `bun run build` đã chạy (xem
+  [Môi trường test](#môi-trường-test)). Chạy một nhóm test: `cargo test <tên>` (lọc theo tên test
+  hoặc file test).
+- Pre-commit hook (bật bởi `bun install`) đã chạy một phần trong lúc commit: `bun run check`;
+  `cargo fmt --check` và `cargo clippy --all-targets -- -D warnings` khi stage file Rust;
+  `tsc --noEmit` khi stage file TypeScript. Bỏ qua một lần bằng `git commit --no-verify`.
+- CI chạy trọn bộ: job Rust (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, build
+  asset frontend rồi `cargo test`); job Frontend (`bun install --frozen-lockfile`,
+  `bun run types:check`, `bun run check`, `bun run build`).
+
+### Quản lý artifact build và dung lượng ổ đĩa
+
+Cargo biên dịch mọi dependency từ mã nguồn, nên artifact build của LaraNAS chiếm hàng GB. Phần lớn
+dung lượng là các binary test: mỗi file test trong `tests/` là một binary riêng, link gần như toàn
+bộ ứng dụng.
+
+**Build dev đã được tinh gọn.** `Cargo.toml` đặt `[profile.dev] debug = "line-tables-only"` và
+`[profile.dev.package."*"] debug = false`: dependency không mang debug symbol, còn panic và backtrace
+của app vẫn có file và số dòng. Khi gắn debugger (`lldb`, `gdb`) vào tiến trình server mà cần xem
+biến cục bộ, đổi tạm `debug = "line-tables-only"` thành `debug = true`. Cần xem cả biến trong code
+của dependency thì đổi thêm `debug = false` của `[profile.dev.package."*"]` thành `debug = true`
+(build chậm và nặng hơn nhiều). Xong việc thì đổi lại.
+
+**Nơi chứa build.** Ứng dụng Laravel mặc định trỏ `build-dir` về một cache dùng chung
+(`{cargo-cache-home}/build/laravel-rust`) cho mọi dự án trên máy. LaraNAS không làm vậy:
+`.cargo/config.toml` của dự án để Cargo dùng mặc định, tức thư mục `target/` của dự án (đã gitignore),
+nơi chứa cả dependency đã biên dịch lẫn artifact của dự án. Lý do: giá trị ghi trong `config.toml`
+có quyền cao nhất nên không override được từ file cấu hình cá nhân, và một build dir dùng chung cho
+nhiều dự án từng khiến các lần build ghi đè lẫn trạng thái incremental.
+
+**Chuyển build sang ổ khác.** `.cargo/config.toml` có dòng `include` nạp thêm
+`.cargo/config.local.toml` khi file này tồn tại (đã gitignore). Tạo file đó và đặt `build-dir`:
+
+```toml
+[build]
+build-dir = "F:/cache/laranas/build"
+```
+
+Cargo tự tạo thư mục đích. Chỉ artifact trung gian chuyển đi: binary cuối vẫn nằm trong `target/`
+của dự án (`target/debug`, `target/release`, `target/dev-queue`), và `target/test-scratch` cũng ở đó.
+Giữ `build-dir` riêng cho từng dự án.
+
+**Dọn dẹp.** Xem trước bằng `--dry-run` trước khi xóa thật (con số tổng dung lượng in ra chỉ mang
+tính tham khảo):
+
+```bash
+cargo clean --dry-run     # xem trước sẽ xóa gì
+cargo clean --workspace   # chỉ artifact của các crate trong workspace (gồm binary test), giữ dependency đã biên dịch
+cargo clean --release     # chỉ build release, nếu đã chạy cargo build --release ở máy dev
+cargo clean               # mọi thứ, gồm cả dependency đã biên dịch
+```
+
+- Chưa đặt `build-dir`: mọi thứ nằm trong `target/`, nên `cargo clean` xóa cả thư mục này, gồm
+  `target/dev-queue` và `target/test-scratch`.
+- Đã đặt `build-dir` trong `config.local.toml`: `cargo clean` không cờ xóa cả thư mục đó, nên lần
+  build sau biên dịch lại toàn bộ dependency. Mọi biến thể `cargo clean`, kể cả khi chạy kèm
+  `--target-dir`, đều tác động tới `build-dir`; còn `target/dev-queue` và `target/test-scratch` không
+  theo `build-dir` — xóa tay hai thư mục đó khi cần.
+
+**Giữ cache gọn.**
+
+- Sau `rustup update`, chạy `cargo clean` một lần: artifact của toolchain cũ không còn dùng.
+- Gỡ toolchain không dùng: `rustup toolchain list`, rồi `rustup toolchain remove <tên>`.
+- Tránh build release ở máy dev khi không cần (ví dụ chỉ để thử chạy): build release là một bản biên
+  dịch riêng của toàn bộ dependency, chiếm thêm nhiều GB. Khi triển khai, build release ở nơi tạo
+  artifact triển khai — CI, image Docker, hoặc chính máy dev (xem [Đưa lên server](#đưa-lên-server)).
+- Khi ổ đầy, kiểm tra `target/`, thư mục `build-dir` (nếu đã đặt) và `~/.cargo/registry` (mã nguồn
+  crate đã tải về).
+
+### Làm việc với AI agent
+
+- `AGENTS.md` ở gốc dự án là chỉ dẫn cho coding agent: bố cục, quy ước, lệnh kiểm tra.
+  `CLAUDE.md` chỉ chứa dòng `@AGENTS.md` (cú pháp nhập nội dung của file khác, mà các công cụ agent
+  hiểu), để công cụ đọc file nào cũng thấy cùng một nội dung.
+- `.agents/skills/` chứa tám skill, agent nạp khi làm việc với vùng tương ứng:
+  `writing-laravel-rust-apps`, `database-and-models`, `validation-and-input`,
+  `auth-and-authorization`, `queues-and-workflows`, `testing-laravel-rust-apps`,
+  `inertia-frontend`, `upgrading-laravel-rust`.
+- Tài liệu framework đúng phiên bản: crate `laravel-rust` đi kèm toàn bộ hướng dẫn Markdown. In đường
+  dẫn tới thư mục docs đang cài bằng
+
+  ```bash
+  node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs   # bun chạy được thay node
+  ```
+
+  rồi mở `<docs>/documentation.md`. Tra tài liệu này trước khi dùng API của framework; API đoán theo
+  Laravel PHP hoặc phiên bản khác dễ sai.
+- Repo có GitHub Action cho `@claude`: nhắc `@claude` trong comment của issue hoặc pull request để
+  giao việc; chạy thủ công bằng `gh workflow run claude.yml -f prompt=...`.
+
+## Môi trường test
+
+`cargo test` đọc `.env.testing` khi file này tồn tại, và đọc `.env` khi không. Tạo `.env.testing`
+(đã gitignore) ngay khi setup:
+
+```ini
+DATABASE_URL=postgres://laranas:<mật-khẩu>@127.0.0.1:5432/laranas_test
+JWT_SECRET=<chuỗi tùy ý, dài ít nhất 32 ký tự, chỉ dùng cho test>
+FILESYSTEM_DISK=local
+```
+
+- Thiếu `.env.testing`, test chạy với `.env` của dev: upload trong test ghi thẳng vào bucket S3
+  thật (khi `FILESYSTEM_DISK=s3`), và các bản sao database mang tên DB dev (`laranas_1`, …).
+- Framework tạo bản sao đánh số của database test (`laranas_test_1`, …) cho từng test, nên role cần
+  `CREATEDB` và database trong `DATABASE_URL` không bị ghi. Bản sao giữ nguyên giữa các lần chạy và
+  được dựng lại khi code (kể cả migration) đổi.
+- Bản sao được tạo bằng `CREATE DATABASE` nên dùng encoding mặc định của cluster, không kế thừa từ
+  `laranas_test`. Trên cluster không phải UTF8, test nào lưu chữ tiếng Việt sẽ báo lỗi encoding.
+  Khi đó chỉ khắc phục được ở phía cluster: dùng cluster được khởi tạo với UTF8 ngay từ đầu
+  (`initdb -E UTF8` — chỉ dành cho cluster mới, khởi tạo lại cluster đang có sẽ mất dữ liệu), hoặc
+  nhờ người quản trị PostgreSQL tạo lại `template1` từ `template0` với `ENCODING 'UTF8'` và locale
+  phù hợp (`LC_COLLATE`, `LC_CTYPE`).
+- Tệp và disk local dùng trong test nằm ở `target/test-scratch`.
+- `src/testing.rs` ép `QUEUE_CONNECTION=sync`, `CACHE_STORE=memory`, `CSP_ENABLED=false` và đặt sẵn
+  `APP_URL`, `URL_SIGNER_KEY`. Thứ tự ưu tiên: biến trong shell > các biến `src/testing.rs` ghi đè >
+  `.env.testing`.
+
+Chạy:
+
+```bash
+cargo test                      # toàn bộ (cần `bun run build` đã chạy ít nhất một lần)
+cargo test --test unit          # test unit của `src/`
+cargo test login                # lọc theo tên
+bun run test                    # test frontend (Vitest qua runner Vite Plus, source ở tests/js)
+bun run test:e2e                # Playwright: tự `cargo run` nếu chưa có app ở cổng 8000
+```
+
+`E2E_BASE_URL` đổi địa chỉ app cho Playwright; `E2E_NO_SERVER=1` để không tự khởi động server.
 
 ## Lưu trữ
 
@@ -237,14 +411,17 @@ AWS_USE_PATH_STYLE_ENDPOINT=true
 `Default_Disk` trong bảng `storage_disks` được đồng bộ lại với `FILESYSTEM_DISK` ở mỗi lần khởi
 động, nên đổi từ `local` sang `s3` không cần seed lại.
 
-Nếu trình duyệt tải tệp từ một origin S3 khác với origin của app (URL presigned), thêm nguồn đó vào
-`EXTRA_SOURCES` (`media-src`, `frame-src`, `connect-src`) trong `src/modules/csp/service.rs`.
+Nếu trình duyệt tải tệp từ một origin S3 khác với origin của app (URL presigned), phải thêm nguồn đó
+vào chính sách CSP: hằng số `EXTRA_SOURCES` (không phải biến môi trường) trong
+`src/modules/csp/service.rs`, các directive `media-src`, `frame-src`, `connect-src`.
 
 ### Dung lượng trên dashboard
 
 Widget dung lượng của dashboard đo thư mục `storage/app/private` (disk `local` mặc định). Khi dữ
-liệu nằm ở một mount khác (ví dụ `/mnt/nas`), đặt `DASHBOARD_DISK_PATH` trỏ tới thư mục đó. Các ổ
-thêm qua `/admin/disks` được đo tại `mount_path` của từng ổ, không cần biến này.
+liệu của disk mặc định nằm ở một thư mục khác (ví dụ `/mnt/nas`), đặt `DASHBOARD_DISK_PATH` trỏ tới
+thư mục đó. Biến này chỉ đổi chỗ đo, không chuyển dữ liệu: disk mặc định luôn đọc và ghi ở
+`storage/app/private`. Các ổ thêm qua `/admin/disks` được đo tại `mount_path` của từng ổ, không cần
+biến này.
 
 ### Thêm ổ đĩa
 
@@ -259,10 +436,13 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
   `RemoteSyncJob` mỗi phút. Khóa riêng là đường dẫn tệp trên máy chủ chạy LaraNAS, không lưu trong DB.
 - `DISKS_MAX_LOCAL_MOUNT_ROOT` (tùy chọn): giới hạn `mount_path` của ổ local phải nằm trong thư mục
   này.
-- `SEARCH_CONTENT_INDEX=true` bật chỉ mục nội dung txt/pdf/docx, lập sau khi upload, để tìm theo
-  nội dung tệp. Mặc định tắt.
 
 Thumbnail luôn nằm trên `FILESYSTEM_DISK`; `MEDIA_DISK` chỉ đặt khi muốn tách riêng.
+
+### Chỉ mục nội dung tệp
+
+`SEARCH_CONTENT_INDEX=true` (mặc định tắt) bật chỉ mục nội dung txt, pdf và docx: văn bản được trích
+ra sau khi upload và lưu đã bỏ dấu, để tìm kiếm tìm được theo nội dung tệp.
 
 ### Redis
 
@@ -274,20 +454,24 @@ Thumbnail luôn nằm trên `FILESYSTEM_DISK`; `MEDIA_DISK` chỉ đặt khi mu�
 
 Hai service trong `compose.yaml`: `app` (server, publish cổng `8000`) và `worker` (`queue:work`).
 Image `laranas:local` build từ `Dockerfile`: stage build `rust:1.100-slim-bookworm` (mặc định profile
-`debug`), runtime `debian:bookworm-slim` có `optipng` và `pngquant`, chạy dưới user `laranas`, đã
-đặt `SERVER_HOST=0.0.0.0`.
+`debug`), runtime `debian:bookworm-slim` có `optipng` và `pngquant`, chạy dưới user `laranas`.
+`Dockerfile` đã đặt `SERVER_HOST=0.0.0.0` nên container nhận kết nối từ ngoài.
 
 Điều kiện trước:
 
-- `.env` đã có đủ các biến bắt buộc như [bước 3](#3-tạo-env), và `APP_KEY` đã điền. Tạo khóa trên
-  máy chủ (`cargo run -- key:generate`, hoặc `openssl rand -base64 32` với tiền tố `base64:`): file
-  `.env` không được chép vào image, nên `key:generate` chạy trong container không sửa được `.env` của
-  máy chủ.
-- `.env` cần thêm `DB_PASSWORD` (mật khẩu của role `laranas`): `compose.yaml` dùng biến này để dựng
-  `DATABASE_URL` trỏ về `host.docker.internal`. Biến này không có trong `.env.example`.
-- PostgreSQL phải lắng nghe trên máy chủ ở cổng `5432`; S3 ở cổng `9000` chỉ cần khi
-  `FILESYSTEM_DISK=s3`. `compose.yaml` ghi đè `DATABASE_URL`, `AWS_ENDPOINT` về `host.docker.internal`
-  và để trống `DASHBOARD_DISK_PATH`. Khác vậy thì sửa phần `environment` trong `compose.yaml`.
+- `.env` đã có đủ các biến bắt buộc như [bước 3](#3-tạo-env), gồm `APP_KEY`. Container nhận các biến
+  này qua `env_file` của `compose.yaml` (biến được đưa vào môi trường container; file `.env` không
+  được chép vào image). Vì vậy tạo khóa trên máy chủ (`cargo run -- key:generate`, hoặc
+  `openssl rand -base64 32` với tiền tố `base64:`): `key:generate` chạy trong container không sửa
+  được `.env` của máy chủ.
+- `.env` cần thêm tay `DB_PASSWORD` (mật khẩu của role `laranas`; không có trong `.env.example`):
+  `compose.yaml` dùng biến này để dựng `DATABASE_URL` trỏ về `host.docker.internal`.
+- Không đặt `SERVER_HOST` khác `0.0.0.0` trong `.env`: biến từ `.env` (nạp qua `env_file`) ghi đè
+  `SERVER_HOST=0.0.0.0` của `Dockerfile`, và container sẽ không nhận kết nối từ ngoài.
+- `host.docker.internal` là tên mà Docker cho phép container dùng để trỏ về máy chủ. PostgreSQL phải
+  lắng nghe trên máy chủ ở cổng `5432`; S3 ở cổng `9000` chỉ cần khi `FILESYSTEM_DISK=s3`.
+  `compose.yaml` ghi đè `DATABASE_URL`, `AWS_ENDPOINT` về `host.docker.internal` và để trống
+  `DASHBOARD_DISK_PATH`. Khác vậy thì sửa phần `environment` trong `compose.yaml`.
 - Trên Linux, `host.docker.internal` không có sẵn: thêm
   `extra_hosts: ["host.docker.internal:host-gateway"]` vào từng service.
 
@@ -295,7 +479,7 @@ Image `laranas:local` build từ `Dockerfile`: stage build `rust:1.100-slim-book
 bun run build
 docker compose build                        # bản release: docker compose build --build-arg PROFILE=release
 docker compose run --rm app migrate
-docker compose run --rm app laranas:db-seed --demo
+docker compose run --rm app laranas:db-seed --demo   # cần SEED_DEMO_PASSWORD trong .env
 docker compose up -d                        # http://127.0.0.1:8000
 ```
 
@@ -318,7 +502,9 @@ Lưu ý:
    Tải lên nằm ở `storage/` chỉ bền khi server giữ thư mục đó; nên dùng disk S3.
 4. Migrate trước khi phiên bản mới nhận request: `./laranas migrate --force` (`--force` vì ở
    production lệnh này hỏi xác nhận). Nếu có nhiều server, chỉ chạy migrate trên một server.
-5. Giữ server và worker chạy dưới process manager, scheduler chạy bằng cron:
+5. Chạy server và worker dưới process manager, scheduler bằng cron. Cả ba chạy dưới cùng một user
+   (user đó phải đọc được `.env` và ghi được `storage/`); cron của user đó (`crontab -e`). Ví dụ dưới
+   đây chạy dưới user hệ thống `laranas`:
 
 ```ini
 # /etc/systemd/system/laranas.service
@@ -327,6 +513,7 @@ Description=LaraNAS server
 After=network.target
 
 [Service]
+User=laranas
 WorkingDirectory=/srv/laranas
 ExecStart=/srv/laranas/laranas
 Restart=always
@@ -342,6 +529,7 @@ Description=LaraNAS queue worker
 After=network.target
 
 [Service]
+User=laranas
 WorkingDirectory=/srv/laranas
 ExecStart=/srv/laranas/laranas queue:work --concurrency=4
 Restart=always
@@ -376,48 +564,14 @@ Reverse proxy và cache:
 - App chưa khai báo `trust_proxies`: đứng sau reverse proxy, `request.ip()` là IP của proxy, nên giới
   hạn đăng nhập sai (`LOGIN_MAX_FAILED_ATTEMPTS_PER_MINUTE`, tính theo cặp username|IP) và geoIP của
   suspicious-login (khi bật) đều thấy IP proxy. Cần IP thật của client thì thêm
-  `middleware.trust_proxies([...])` trong `src/app.rs`.
+  `middleware.trust_proxies(["10.0.0.0/8"])` trong `src/app.rs`, với dải IP của proxy (sửa code,
+  build lại).
 - Không đặt cache HTML ở reverse proxy cho trang có nonce CSP: nonce nằm trong HTML và header, bản
   cache sẽ phát lại nonce cũ. (`response_cache` của app đã tự bỏ qua các trang này.)
 - Reverse proxy nên giới hạn body của `POST /csp-report` (giới hạn mặc định của framework là 2 MB;
   handler từ chối trên 16 KiB bằng 413).
 - Bật CSP lần đầu: đặt `CSP_REPORT_ONLY=true`, xem log `csp violation reported`, chỉnh chính sách rồi
   mới chuyển về `false`.
-
-## Môi trường test
-
-`cargo test` đọc `.env.testing` khi file này tồn tại, và đọc `.env` khi không. Tạo `.env.testing`
-(đã gitignore) ngay khi setup:
-
-```ini
-DATABASE_URL=postgres://laranas:<mật-khẩu>@127.0.0.1:5432/laranas_test
-JWT_SECRET=<chuỗi tùy ý, dài ít nhất 32 ký tự, chỉ dùng cho test>
-FILESYSTEM_DISK=local
-```
-
-- Thiếu `.env.testing`, test chạy với `.env` của dev: upload trong test ghi thẳng vào bucket S3
-  thật (khi `FILESYSTEM_DISK=s3`), và các bản sao database mang tên DB dev (`laranas_1`, …).
-- Framework tạo bản sao đánh số của database test (`laranas_test_1`, …) cho từng test, nên role cần
-  `CREATEDB` và database trong `DATABASE_URL` không bị ghi. Bản sao giữ nguyên giữa các lần chạy và
-  được dựng lại khi code (kể cả migration) đổi.
-- Bản sao được tạo bằng `CREATE DATABASE` nên dùng encoding mặc định của server, không kế thừa từ
-  `laranas_test`.
-- Tệp tạm của test nằm ở `target/test-scratch`.
-- `src/testing.rs` ép `QUEUE_CONNECTION=sync`, `CACHE_STORE=memory`, `CSP_ENABLED=false` và đặt sẵn
-  `APP_URL`, `URL_SIGNER_KEY`. Thứ tự ưu tiên: biến trong shell > các biến `src/testing.rs` ghi đè >
-  `.env.testing`.
-
-Chạy:
-
-```bash
-cargo test                      # toàn bộ (cần `bun run build` đã chạy ít nhất một lần)
-cargo test --test unit          # test unit của `src/`
-cargo test login                # lọc theo tên
-bun run test                    # test frontend (Vitest qua runner Vite Plus, source ở tests/js)
-bun run test:e2e                # Playwright: tự `cargo run` nếu chưa có app ở cổng 8000
-```
-
-`E2E_BASE_URL` đổi địa chỉ app cho Playwright; `E2E_NO_SERVER=1` để không tự khởi động server.
 
 ## Các lệnh hữu ích
 
@@ -481,13 +635,15 @@ WHERE m.model_id = <id>;
 
 Kết quả phải có `guard_name='api'` và `model_type='App\Models\User'`.
 
-**Tải lên trả `413`.** Form multipart (`POST /api/v1/file/upload`) giới hạn bởi `UPLOAD_MAX_SIZE_MB`
-(mặc định 100 MiB, tính trên cả body). Upload từ web đi qua delta sync: ghi đè tệp đã có tối đa
-64 MiB; tệp mới không giới hạn ngoài quota.
+**Tải lên trả `413`.** Đường multipart (`POST /api/v1/file/upload`: form tải lên cũ mở qua
+`?new=upload`, tạo mục link, và các client API) giới hạn bởi `UPLOAD_MAX_SIZE_MB` (mặc định 100 MiB,
+tính trên cả body). Đường delta sync (nút Mới, kéo-thả): ghi đè tệp đã có tối đa 64 MiB; tệp mới
+không giới hạn ngoài quota.
 
 **Postgres báo lỗi encoding khi lưu tên tiếng Việt.** Database không tạo bằng `UTF8`; tạo lại với
 `ENCODING 'UTF8' TEMPLATE template0` (thêm `LC_COLLATE 'C' LC_CTYPE 'C'` trên cluster không phải
-UTF8).
+UTF8). Riêng các bản sao database của test không tạo tay được — xem
+[Môi trường test](#môi-trường-test).
 
 **Thư mục lạ trong `storage/app/tmp`.** Tiến trình bị chết giữa chừng để lại thư mục tạm (đã
 gitignore); xóa tay được khi không có request đang chạy.

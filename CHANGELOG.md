@@ -56,8 +56,9 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Tài liệu
 
-- Hướng dẫn cài đặt và vận hành ([`docs/setup.md`](docs/setup.md)), file changelog này và README
-  cập nhật theo trạng thái hiện tại.
+- Hướng dẫn cài đặt và vận hành ([`docs/setup.md`](docs/setup.md)), gồm quy trình phát triển hằng
+  ngày theo hướng dẫn Development của framework; file changelog này và README cập nhật theo trạng
+  thái hiện tại.
 - Đặc tả trong `.kiro/specs/`: Drive parity, feature proposals (R17/21, quản lý ổ đĩa).
 
 ## 2026-12-13 — merge `dev` → `master` (PR #27)
@@ -73,10 +74,10 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
      `POST /api/v1/changes/cursor`; client có cursor quá cũ nhận `410`.
   4. API upload delta: `POST /api/v1/chunk-negotiations`, `PUT/POST /api/v1/chunks`,
      `POST /api/v1/file-commits`, `POST /api/v1/files/manifest`.
-  5. Web upload bằng delta sync và làm mới thư mục theo thời gian thực.
+  5. Web upload file qua delta sync (FastCDC ở client); thư mục đang mở làm mới theo thời gian thực.
   6. Bảo trì chunk: `ChunkGcJob` hằng ngày, `ChunkReconcileJob` hằng tuần, `ChunkTierJob` chuyển
      chunk của phiên bản cũ sang ổ `tier=cold`; nén zstd khi tiết kiệm ≥ 10 %; lệnh `laranas:chunks:*`.
-  7. Web chỉ còn upload qua delta sync (FastCDC ở client); `/api/v1/upload/*` giữ lại cho các client
+  7. Hoàn tất việc chuyển upload trên web sang delta sync; `/api/v1/upload/*` giữ lại cho các client
      API khác.
 - Lưu trữ đa ổ đĩa: các bảng `storage_disks`, `disk_migrations`, `placement_rules`, cột `tier` và
   `files.disk_id`; trang `/admin/disks`; thêm, sửa, xóa, đặt ổ mặc định, quét lại, tình trạng sức

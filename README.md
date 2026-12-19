@@ -12,14 +12,14 @@ File manager kiểu NAS, dùng qua giao diện web: quản lý file, thư mục,
 
 - File và thư mục: tạo, đổi tên, di chuyển, xóa, thùng rác (tự xóa vĩnh viễn sau 30 ngày), khôi phục, xóa vĩnh viễn; shortcut cho file và thư mục.
 - Giao diện kiểu Drive: lưới và danh sách, xem trước, panel thông tin, kéo thả, phím tắt, đổi tên tại chỗ; các trang `Home`, `MyDrive`, `Recent`, `Starred`, `Shared with me`.
-- Upload delta sync: file được cắt theo nội dung (FastCDC), chỉ gửi các chunk còn thiếu; nội dung lưu theo địa chỉ nên trùng lặp giữa các phiên bản chỉ giữ một bản, nén zstd khi tiết kiệm đáng kể; thay đổi được đẩy tới các tab đang mở. Upload resumable theo phiên dành cho các client API khác.
+- Upload delta sync: file được cắt theo nội dung (FastCDC), chỉ gửi các chunk còn thiếu; nội dung lưu theo địa chỉ nên trùng lặp giữa các phiên bản chỉ giữ một bản, nén zstd khi tiết kiệm đáng kể; thay đổi được đẩy tới các tab đang mở. Nút Mới và kéo-thả dùng delta sync; form tải lên cũ và tạo mục link vẫn gửi multipart lên `POST /api/v1/file/upload`.
 - Phiên bản file (mặc định giữ 20) và khôi phục phiên bản cũ.
 - Chia sẻ: link có token, có thể đặt hạn dùng; Drive dùng chung (thành viên, vai trò, quota); trang yêu cầu upload công khai `/file-request/{token}`; comment kèm @mention; gắn sao.
 - Tìm kiếm không phân biệt dấu tiếng Việt, lọc theo loại, thời gian, chủ sở hữu; chỉ mục nội dung txt/pdf/docx (tùy chọn).
 - Thumbnail và xem trước ảnh, tạo bằng queue và tối ưu PNG.
 - Lưu trữ nhiều ổ đĩa: local, S3 tương thích, SFTP; quy tắc đặt file, chuyển file giữa các ổ, phân tầng `hot`/`cold`, kiểm tra sức khỏe, quota theo user và theo Drive dùng chung (`/admin/disks`).
 - Phân quyền: vai trò toàn cục `member` / `manager` / `admin` và vai trò theo thư mục (`Folder.{id}.{role}`), kế thừa xuống thư mục con.
-- Bảo mật: JWT hai token cho API kèm session cho web; CSRF; CSP; phát hiện đăng nhập khả nghi kèm lịch sử đăng nhập; nhật ký hoạt động và audit log; endpoint `/health`.
+- Bảo mật: JWT hai token cho API kèm session cho web; CSRF; CSP; phát hiện đăng nhập khả nghi kèm lịch sử đăng nhập; nhật ký hoạt động và audit log; health check `/up` và `/health`.
 - Quản trị: user, ổ đĩa, health, dashboard widget theo vai trò, thông báo trong app.
 
 ## Công nghệ
@@ -49,13 +49,13 @@ git clone https://github.com/TanNhatCMS/laranas.git && cd laranas
 bun install
 cp .env.example .env        # điền DATABASE_URL, JWT_SECRET, URL_SIGNER_KEY, SEED_ADMIN_PASSWORD, SEED_DEMO_PASSWORD
 cargo run -- key:generate   # ghi APP_KEY vào .env
-bun run build
+bun run build               # cần cho cargo test và khi chạy tay; bun run dev thì không cần
 cargo run -- migrate
 cargo run -- laranas:db-seed --demo
-bun run dev                 # server + worker + Vite; thêm `cargo run -- schedule:work` ở terminal khác
+bun run dev                 # cần Node; thêm `cargo run -- schedule:work` ở terminal khác
 ```
 
-Mở [http://127.0.0.1:8000](http://127.0.0.1:8000) và đăng nhập bằng user `admin`, mật khẩu là `SEED_ADMIN_PASSWORD`. Hướng dẫn đầy đủ — các biến bắt buộc, disk S3, Redis, Docker, triển khai, môi trường test, xử lý sự cố — nằm ở [docs/setup.md](docs/setup.md).
+Mở [http://127.0.0.1:8000](http://127.0.0.1:8000) và đăng nhập bằng user `admin`, mật khẩu là `SEED_ADMIN_PASSWORD`. Hướng dẫn đầy đủ — các biến bắt buộc, disk S3, Redis, Docker, triển khai, môi trường test, xử lý sự cố — nằm ở [docs/setup.md](docs/setup.md). Chạy `cargo test` cần `.env.testing`: xem [Kiểm thử](#kiểm-thử).
 
 `bun run dev` chạy server, queue worker và Vite dev server. Một bản chạy đầy đủ còn cần scheduler (`cargo run -- schedule:work`, hoặc cron gọi `schedule:run` mỗi phút trên server): thiếu nó thì thùng rác không được dọn, ổ đĩa không được kiểm tra và `/admin/health` báo lỗi.
 
@@ -68,9 +68,11 @@ Mở [http://127.0.0.1:8000](http://127.0.0.1:8000) và đăng nhập bằng use
 | `DATABASE_URL` | `postgres://laranas:<mật-khẩu>@127.0.0.1:5432/laranas` |
 | `JWT_SECRET` | ≥ 32 ký tự, `openssl rand -hex 32`; thiếu là app không khởi động |
 | `URL_SIGNER_KEY` | ≥ 32 ký tự, `openssl rand -hex 32`; chỉ dùng cho module `url_signing` (link xem lại đăng nhập trong mail cảnh báo), không dùng chung với `APP_KEY` hay `JWT_SECRET` |
-| `SEED_ADMIN_PASSWORD` | Mật khẩu của user `admin` đầu tiên; bắt buộc khi chạy lệnh seed |
 
-Phần lớn biến khác được chú giải trong [`.env.example`](.env.example). Các biến chưa có trong file đó (`SEARCH_CONTENT_INDEX`, `DASHBOARD_DISK_PATH`, `DB_PASSWORD`, `DISKS_MAX_LOCAL_MOUNT_ROOT`) được nêu trong [docs/setup.md](docs/setup.md).
+`SEED_ADMIN_PASSWORD` chỉ cần khi chạy lệnh seed, không cần khi khởi động. Phần lớn biến khác được
+chú giải trong [`.env.example`](.env.example). Các biến chưa có trong file đó
+(`SEARCH_CONTENT_INDEX`, `DASHBOARD_DISK_PATH`, `DB_PASSWORD`, `DISKS_MAX_LOCAL_MOUNT_ROOT`) được
+nêu trong [docs/setup.md](docs/setup.md).
 
 ### Seed database (`laranas:db-seed`)
 
@@ -127,7 +129,7 @@ Bốn khu vực (`AREA_ROUTES` trong `src/routes/areas.rs`; component trang nằ
 
 | Khu vực | Guard | Trang | API |
 | --- | --- | --- | --- |
-| Public | không | `/login`, `/health`, `/file-request/{token}`; `POST /csp-report` | — |
+| Public | không | `/login`, `/health`, `/up`, `/file-request/{token}`; `POST /csp-report` | — |
 | Member | `JwtAuth` (API), `Authenticate` (trang) | `/member/dashboard`, `/share-links`, `/security/logins` | `/api/v1/share-links`, `/api/v1/security/logins` |
 | Manager | `require_manager_or_admin` | `/manager/dashboard`, `/manager/share-links`, `/manager/login-attempts` | `/api/v1/manager/*` |
 | Admin | `require_admin` | `/admin/dashboard`, `/admin/users`, `/admin/login-attempts`, `/admin/health`, `/admin/disks` | `/api/v1/admin/*` |
@@ -144,14 +146,14 @@ Mọi route API nằm trong nhóm `web` (session + CSRF), tiền tố `/api/v1` 
 
 Lỗi validation trả 400 với `{ "success": false, "message": "..." }`. Route `/api/v1/*` chấp nhận Bearer JWT; không có Bearer thì fallback sang session. `POST /api/v1/auth/refresh` và `POST /api/v1/auth/logout` nằm ngoài nhóm guard để token hết hạn vẫn dùng được.
 
-Upload từ web đi qua delta sync: `POST /api/v1/chunk-negotiations` → `PUT /api/v1/chunks?hash=` → `POST /api/v1/file-commits`; client giữ đồng bộ bằng `POST /api/v1/changes` (long-poll). Thiết kế và các giai đoạn nằm ở [docs/ke-hoach-delta-sync.md](docs/ke-hoach-delta-sync.md).
+Upload file từ web (nút Mới, kéo-thả) đi qua delta sync: `POST /api/v1/chunk-negotiations` → `PUT /api/v1/chunks?hash=` → `POST /api/v1/file-commits`; client giữ đồng bộ bằng `POST /api/v1/changes` (long-poll). Upload resumable theo phiên (`/api/v1/upload/*`) dành cho các client API khác. Thiết kế và các giai đoạn nằm ở [docs/ke-hoach-delta-sync.md](docs/ke-hoach-delta-sync.md).
 
 ## Kiểm thử
 
 ```bash
 cargo test                  # feature test và test unit, chạy trên PostgreSQL
 cargo test --test unit      # chỉ test unit của src/
-cargo clippy --all-targets  # phải 0 warning
+cargo clippy --all-targets -- -D warnings  # 0 warning
 cargo fmt --check
 bun run types:check         # tsc --noEmit
 bun run test                # Vitest qua runner Vite Plus, source ở tests/js
@@ -172,17 +174,24 @@ Ba tiến trình của cùng một binary:
 | Queue worker | `cargo run -- queue:work` | `./laranas queue:work` dưới process manager (tùy chọn `--concurrency=N`) |
 | Scheduler | `cargo run -- schedule:work` | cron gọi `./laranas schedule:run` mỗi phút |
 
-Chạy thủ công (không dùng `bun run dev`) thì cần `bun run build` trước. Lệnh riêng của app: `laranas:seed-admin`, `laranas:db-seed`, `laranas:thumbnails:regenerate`, `laranas:chunks:{gc,reconcile,tier,backfill}`. `cargo run -- list` liệt kê mọi lệnh; `cargo run -- schedule:list -v` in lịch trình. Checklist deploy, Docker và xử lý sự cố: [docs/setup.md](docs/setup.md).
+Chạy tay thì mỗi tiến trình một terminal, và cần `bun run build` trước. Lệnh riêng của app:
+`laranas:seed-admin`, `laranas:db-seed`, `laranas:thumbnails:regenerate`,
+`laranas:chunks:{gc,reconcile,tier,backfill}`. `cargo run -- list` liệt kê mọi lệnh;
+`cargo run -- schedule:list -v` in lịch trình.
+
+Quy trình phát triển hằng ngày (hot reload, lệnh kiểm tra trước khi gửi pull request, quản lý
+`target/` và dung lượng ổ đĩa, làm việc với AI agent), checklist deploy, Docker và xử lý sự cố nằm ở
+[docs/setup.md](docs/setup.md).
 
 ## Trạng thái
 
-- Giới hạn upload: form multipart (`POST /api/v1/file/upload`) bị chặn trên `UPLOAD_MAX_SIZE_MB` (mặc định 100 MiB, tính trên cả body) với 413. Upload từ web đi qua delta sync: mỗi lần gửi tối đa 8 MiB, file mới ghi theo luồng không giới hạn ngoài quota, ghi đè file đã có tối đa 64 MiB.
+- Giới hạn upload: đường multipart (`POST /api/v1/file/upload`) bị chặn trên `UPLOAD_MAX_SIZE_MB` (mặc định 100 MiB, tính trên cả body) với 413. Đường delta sync: mỗi lần gửi tối đa 8 MiB, file mới ghi theo luồng không giới hạn ngoài quota, ghi đè file đã có tối đa 64 MiB.
 - Request tới được guard trên `/api/v1/*` luôn trả 401 JSON dạng envelope `{success:false, message:...}` kể cả khi client không gửi `Accept: application/json` (không còn redirect về `/login`); request không có Bearer, không có token XSRF và không gửi `Sec-Fetch-Site: same-origin` sẽ chạm CSRF trước và trả 419 — dạng HTML nếu thiếu `Accept: application/json`, dạng JSON nếu có.
 - App chưa khai báo `trust_proxies`: đứng sau reverse proxy, IP của client là IP của proxy.
 
 ## Tài liệu
 
-- [docs/setup.md](docs/setup.md) — cài đặt, Docker, triển khai, môi trường test, xử lý sự cố
+- [docs/setup.md](docs/setup.md) — cài đặt, quy trình phát triển hằng ngày, Docker, triển khai, môi trường test, xử lý sự cố
 - [CHANGELOG.md](CHANGELOG.md) — lịch sử thay đổi
 - [docs/ke-hoach-delta-sync.md](docs/ke-hoach-delta-sync.md) — thiết kế delta sync
 - [docs/laranas-drive-parity.md](docs/laranas-drive-parity.md) — so sánh tính năng với Google Drive
