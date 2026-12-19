@@ -46,7 +46,7 @@ spatie-laravel-health = { version = "0.1.6", features = ["database-postgres"] }
 # Not used directly. Health 0.1.7 (its latest release) does not compile against package-tools 0.1.10,
 # whose `Package` became generic, and the newest releases of the other Spatie packages require 0.1.10.
 # This holds them on the last versions that build together; drop it once Health releases for 0.1.10.
-spatie-laravel-package-tools = ">=0.1.9, <0.1.10"
+spatie-laravel-package-tools = ">=0.1.9, <0.1.11"
 spatie-image-optimizer = "1.0.3"
 spatie-url-signer = "1.0.1"
 spatie-temporary-directory = "1.0.2"
