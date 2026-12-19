@@ -6039,9 +6039,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-missing-page-redirector"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3982609b5b1b333eea05b7ad8ab26ea78ec8d818d3fcec6087ead42c53fe12bc"
+checksum = "2a6e45507f54e1d1a9ee207f55cdfc15b6f189dea726e4df09a3770294898ee3"
 dependencies = [
  "laravel-rust",
  "regex",
@@ -6052,9 +6052,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-package-tools"
-version = "0.1.9"
+version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1139c5727e77cfca9958193f07263cde8f7a099cbda85f345ff2138bbbe3044"
+checksum = "877f33653bdccd70b2d278df93b9994a0e262b669a441114c1841c4e7774edcd"
 dependencies = [
  "laravel-rust",
  "laravel-rust-database-macros",
@@ -6331,7 +6331,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
