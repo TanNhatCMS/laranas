@@ -14,8 +14,24 @@
 
 # Local environment
 .env
+.env.backup
+.env.production
 .env.testing
 /.cargo/config.local.toml
+
+# Session files of the `file` session driver
+/storage/framework/sessions/
+
+# Logs, OS files and editor settings
+*.log
+.DS_Store
+Thumbs.db
+/.codex
+/.cursor/
+/.idea
+/.nova
+/.vscode
+/.zed
 
 # Tam: ban giao noi bo day chuyen 4 chang (khong commit)
 .bangiao/
@@ -26,3 +42,5 @@
 # Temporary directories (spatie-temporary-directory scratch files)
 /storage/app/tmp
 /public/build.ci-off
+.vitest/
+.v2c/plugin_root

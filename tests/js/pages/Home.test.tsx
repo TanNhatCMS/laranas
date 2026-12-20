@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { shortDate } from '@/components/drive/fileIcon';
 import Home, { suggestions, type DriveEntry } from '@/pages/Home';
 import { readDriveParams } from '@/pages/MyDrive';

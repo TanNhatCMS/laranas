@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { FileItem } from '@/types/models';
 import type { ItemKey } from '@/lib/browser/selection';
 import BrowserShell from '@/components/BrowserShell';

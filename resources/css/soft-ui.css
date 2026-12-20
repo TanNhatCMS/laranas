@@ -1,0 +1,1152 @@
+/* DL Soft UI for LaraNAS (dl-soft-ui skill: references/tokens.css, components.css, assets/starter/shell.css).
+   Scoped to `.soft-ui` so pages that do not opt in keep their current look. One upper-left light source:
+   raised = pressable/floating, recessed = typeable/selected. Components reference tokens only. */
+.soft-ui {
+    color-scheme: light;
+    --font-ui: 'Geist', var(--font-sans), system-ui, sans-serif;
+    --canvas: #e1e5e2;
+    --surface: #ebeeeb;
+    --card: #eef1ee;
+    --control: #eef0ee;
+    --well: #e4e8e5;
+    --overlay: #f2f4f2;
+    --hover: #e4e9e6;
+    --selected: #dfe7e7;
+    --line: #ccd3ce;
+    --rim: #dee4df;
+    --face-light: #f5f7f4;
+    --face-shade: #e5e9e5;
+    --recess-light: #edf1ed;
+    --recess-shade: #dae1dc;
+    --edge-light: #fcfdfb;
+    --edge-shade: #bfcac2;
+    --highlight: #ffffffe0;
+    --shade: #405a4849;
+    --overlay-shade: #1c2c2654;
+    --ink: #232b28;
+    --muted: #52605a;
+    --accent: #38586b;
+    --accent-hover: #294758;
+    --action-ink: #fff;
+    --focus-accent: #376680;
+    --focus-glow: #37668029;
+    --info-bg: #dde8ed;
+    --info-ink: #315369;
+    --violet-bg: #e6e1eb;
+    --violet-ink: #5d476c;
+    --success-bg: #dce9df;
+    --success-ink: #325b43;
+    --warning-bg: #efe6d8;
+    --warning-ink: #79552e;
+    --danger-bg: #efdee0;
+    --danger-ink: #873e4c;
+    --danger-rim: #bc8791;
+    --edge-direction: to bottom right;
+    --raised-face: linear-gradient(148deg, var(--face-light), var(--face-shade));
+    --recessed-face: linear-gradient(148deg, var(--recess-shade), var(--recess-light));
+    --raised-border: linear-gradient(
+        var(--edge-direction),
+        var(--edge-light) 12%,
+        var(--rim) 54%,
+        var(--edge-shade) 94%
+    );
+    --recessed-border: linear-gradient(
+        var(--edge-direction),
+        var(--edge-shade) 6%,
+        var(--rim) 46%,
+        var(--edge-light) 88%
+    );
+    --raised-background: var(--raised-face) padding-box, var(--raised-border) border-box;
+    --recessed-background: var(--recessed-face) padding-box, var(--recessed-border) border-box;
+    --frame-shadow: 11px 13px 24px -7px var(--shade), -9px -9px 20px -6px var(--highlight);
+    --workspace-shadow: 6px 8px 13px -5px var(--shade), -4px -4px 11px -5px var(--highlight);
+    --button-shadow: 3px 4px 6px -2px var(--shade), -2px -2px 5px -1px var(--highlight);
+    --button-hover-shadow: 4px 6px 8px -2px var(--shade), -2px -2px 6px -1px var(--highlight);
+    --well-shadow: inset 6px 7px 12px -3px var(--shade), inset -5px -5px 11px -2px var(--highlight);
+    --inset-shadow: inset 3px 4px 6px -2px var(--shade), inset -2px -2px 5px -1px var(--highlight);
+    --overlay-shadow: 12px 20px 40px -12px var(--overlay-shade);
+    --action-face: linear-gradient(148deg, var(--accent), var(--accent-hover));
+    --action-well: linear-gradient(148deg, var(--accent-hover), var(--accent));
+    --action-light: color-mix(in srgb, var(--accent) 55%, white);
+    --action-shade: color-mix(in srgb, var(--accent-hover) 65%, black);
+    --radius-panel: clamp(22px, 2.6vw, 40px);
+    --radius-card: 20px;
+    --radius-sheet: 18px;
+    --radius-stat: 14px;
+    --radius-control: 12px;
+    --radius-input: 11px;
+    --radius-small: 10px;
+    --radius-pill: 999px;
+    --fx-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --dur-press: 160ms;
+    --dur-popover: 230ms;
+
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+    accent-color: var(--accent);
+}
+
+/* Dark is its own palette: blue-grey rims, lighter accent, dark ink on the primary action. */
+@media screen {
+    :root[data-theme='dark'] .soft-ui {
+        color-scheme: dark;
+        --canvas: #111110;
+        --surface: #191b1b;
+        --card: #242729;
+        --control: #25282a;
+        --well: #151616;
+        --overlay: #25292c;
+        --hover: #2b3238;
+        --selected: #252f3a;
+        --line: #34414d;
+        --rim: #334658;
+        --face-light: #282c2f;
+        --face-shade: #1e2020;
+        --recess-light: #1a1d20;
+        --recess-shade: #111212;
+        --edge-light: #4a637c;
+        --edge-shade: #121516;
+        --highlight: #8bb8ea32;
+        --shade: #030405dc;
+        --overlay-shade: #05080bcc;
+        --ink: #e7edf5;
+        --muted: #a5b3c1;
+        --accent: #77a9ea;
+        --accent-hover: #568dcc;
+        --action-ink: #101922;
+        --action-face: linear-gradient(
+            148deg,
+            color-mix(in srgb, var(--accent) 72%, white),
+            var(--accent) 45%,
+            var(--accent-hover)
+        );
+        --focus-accent: #94bbef;
+        --focus-glow: #94bbef38;
+        --info-bg: #25313d;
+        --info-ink: #9abcf3;
+        --violet-bg: #382d43;
+        --violet-ink: #e4d2f2;
+        --success-bg: #253b32;
+        --success-ink: #bfe1ce;
+        --warning-bg: #40382e;
+        --warning-ink: #eddac4;
+        --danger-bg: #442b30;
+        --danger-ink: #f6c5cb;
+        --danger-rim: #98626d;
+    }
+}
+
+.soft-ui :focus-visible {
+    outline: 2px solid var(--focus-accent);
+    outline-offset: 2px;
+}
+.soft-ui a {
+    color: var(--accent);
+}
+.soft-ui a:hover {
+    color: var(--accent-hover);
+}
+
+/* ---------- Buttons ---------- */
+.soft-ui .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 9px 14px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    color: var(--ink);
+    background: var(--raised-background);
+    box-shadow: var(--button-shadow);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 550;
+    white-space: nowrap;
+    cursor: pointer;
+    text-decoration: none;
+    transition:
+        scale var(--dur-press) var(--fx-ease),
+        box-shadow var(--dur-press) ease;
+}
+.soft-ui .btn:hover:not(:disabled) {
+    color: var(--ink);
+    box-shadow: var(--button-hover-shadow);
+}
+.soft-ui .btn:active:not(:disabled) {
+    scale: 0.97;
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none;
+}
+.soft-ui .btn-primary {
+    background:
+        var(--action-face) padding-box,
+        linear-gradient(var(--edge-direction), var(--action-light), var(--accent) 55%, var(--action-shade)) border-box;
+    color: var(--action-ink);
+    font-weight: 600;
+}
+.soft-ui .btn-primary:hover:not(:disabled) {
+    color: var(--action-ink);
+}
+.soft-ui .btn-primary:active:not(:disabled) {
+    background:
+        var(--action-well) padding-box,
+        linear-gradient(var(--edge-direction), var(--action-shade), var(--accent) 55%, var(--action-light)) border-box;
+}
+.soft-ui .btn-danger,
+.soft-ui .btn-danger:hover:not(:disabled) {
+    color: var(--danger-ink);
+}
+.soft-ui .btn-danger {
+    background:
+        linear-gradient(148deg, color-mix(in srgb, var(--danger-bg) 65%, var(--face-light)), var(--danger-bg))
+            padding-box,
+        linear-gradient(var(--edge-direction), var(--edge-light), var(--danger-rim)) border-box;
+}
+.soft-ui .btn-sm {
+    min-height: 32px;
+    padding: 6px 10px;
+    font-size: 13px;
+    border-radius: var(--radius-small);
+}
+.soft-ui .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-small);
+    color: var(--ink);
+    background: var(--raised-background);
+    box-shadow: var(--button-shadow);
+    cursor: pointer;
+    font-size: 18px;
+    transition:
+        scale var(--dur-press) var(--fx-ease),
+        box-shadow var(--dur-press) ease;
+}
+.soft-ui .icon-btn:active {
+    scale: 0.95;
+    box-shadow: var(--inset-shadow);
+}
+
+/* ---------- Surfaces ---------- */
+.soft-ui :is(.card, .sheet, .table-shell) {
+    border: 1px solid transparent;
+    background: var(--raised-background);
+    box-shadow: var(--workspace-shadow);
+    min-width: 0;
+}
+.soft-ui .card {
+    border-radius: var(--radius-card);
+    padding: 22px;
+}
+.soft-ui .sheet {
+    border-radius: var(--radius-sheet);
+    padding: 20px;
+}
+.soft-ui .well {
+    border: 1px solid transparent;
+    border-radius: var(--radius-stat);
+    background: var(--recessed-background);
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui .section-title {
+    margin: 0 0 12px;
+    font-size: 16px;
+    font-weight: 620;
+    letter-spacing: -0.02em;
+}
+.soft-ui .eyebrow {
+    margin: 0;
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+.soft-ui .muted {
+    color: var(--muted);
+}
+
+/* ---------- Badges & notices: tint + deep ink pairs ---------- */
+.soft-ui .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--raised-background);
+    box-shadow: var(--button-shadow);
+    font-size: 11.5px;
+    font-weight: 630;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--ink);
+}
+.soft-ui :is(.badge, .notice)[data-tone='info'] {
+    background: var(--info-bg);
+    color: var(--info-ink);
+}
+.soft-ui :is(.badge, .notice)[data-tone='success'] {
+    background: var(--success-bg);
+    color: var(--success-ink);
+}
+.soft-ui :is(.badge, .notice)[data-tone='warning'] {
+    background: var(--warning-bg);
+    color: var(--warning-ink);
+}
+.soft-ui :is(.badge, .notice)[data-tone='danger'] {
+    background: var(--danger-bg);
+    color: var(--danger-ink);
+}
+.soft-ui :is(.badge, .notice)[data-tone='violet'] {
+    background: var(--violet-bg);
+    color: var(--violet-ink);
+}
+.soft-ui .notice {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: var(--radius-small);
+    font-size: 13px;
+}
+.soft-ui .notice[data-tone='danger'] {
+    border: 1px solid var(--danger-rim);
+}
+
+/* ---------- Forms: inputs are recessed wells ---------- */
+.soft-ui .form-field {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+}
+.soft-ui .form-field label {
+    font-size: 12px;
+    line-height: 1.5;
+    font-weight: 650;
+}
+.soft-ui :is(.form-field :is(input, select, textarea), .soft-input) {
+    display: block;
+    width: 100%;
+    min-height: 43px;
+    padding: 11px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-input);
+    background: var(--recessed-background);
+    color: var(--ink);
+    font: 400 13px/1.5 var(--font-ui);
+    box-shadow: var(--inset-shadow);
+    transition:
+        border-color 0.16s,
+        box-shadow 0.16s;
+}
+.soft-ui :is(.form-field :is(input, textarea), .soft-input)::placeholder {
+    color: var(--muted);
+    opacity: 1;
+}
+.soft-ui :is(.form-field :is(input, select, textarea), .soft-input):focus-visible {
+    outline: 0;
+    border-color: var(--focus-accent);
+    box-shadow:
+        var(--inset-shadow),
+        0 0 0 2px var(--focus-glow);
+}
+.soft-ui :is(.form-field :is(input, select, textarea), .soft-input):user-invalid {
+    border-color: var(--danger-rim);
+}
+.soft-ui .form-hint {
+    font-size: 11px;
+    color: var(--muted);
+}
+.soft-ui .form-stack {
+    display: grid;
+    gap: 16px;
+}
+.soft-ui .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.soft-ui .switch {
+    appearance: none;
+    margin: 0;
+    width: 38px;
+    height: 22px;
+    border-radius: 14px;
+    background: var(--recessed-background);
+    position: relative;
+    border: 1px solid transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui .switch::after {
+    content: '';
+    position: absolute;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    left: 2px;
+    top: 2px;
+    border: 1px solid transparent;
+    background: var(--raised-background);
+    border-radius: 50%;
+    box-shadow: var(--button-shadow);
+    transition: transform 0.15s;
+}
+.soft-ui .switch:checked {
+    background:
+        var(--action-well) padding-box,
+        linear-gradient(var(--edge-direction), var(--action-shade) 6%, var(--accent) 46%, var(--action-light) 88%)
+            border-box;
+}
+.soft-ui .switch:checked::after {
+    transform: translateX(16px);
+}
+
+/* ---------- Table ---------- */
+.soft-ui .table-shell {
+    border-radius: var(--radius-card);
+    overflow-x: auto;
+}
+.soft-ui .data-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 14px;
+}
+.soft-ui .data-table th {
+    height: 48px;
+    padding: 10px 14px;
+    text-align: left;
+    font-weight: 550;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--line);
+    background: none;
+}
+.soft-ui .data-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+}
+.soft-ui .data-table tbody tr {
+    transition: background 0.12s;
+}
+.soft-ui .data-table tbody tr:hover {
+    background: var(--hover);
+}
+.soft-ui .data-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+.soft-ui .data-table tbody tr[data-highlighted='true'] {
+    background: var(--selected);
+}
+.soft-ui .data-table .num {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+.soft-ui .data-table .empty {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--muted);
+}
+.soft-ui .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.soft-ui .pager {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.soft-ui .list-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.soft-ui .list-rows > li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+}
+.soft-ui .list-rows > li:last-child {
+    border-bottom: 0;
+}
+
+/* ---------- Shell: canvas, icon dock, floating panel, submenu rail ---------- */
+.soft-ui.shell {
+    min-height: 100svh;
+    padding: max(20px, 3vh) max(20px, 3.8vw) max(22px, 4.3vh) calc(max(14px, 2.8vw) + 92px);
+}
+.soft-ui .panel {
+    position: relative;
+    min-height: calc(100svh - max(42px, 7.3vh));
+    padding: 18px clamp(18px, 3vw, 40px) 34px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-panel);
+    background:
+        linear-gradient(148deg, var(--surface), var(--card)) padding-box,
+        var(--raised-border) border-box;
+    box-shadow: var(--frame-shadow);
+}
+.soft-ui .dock {
+    position: fixed;
+    z-index: 30;
+    left: max(14px, 2.8vw);
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    gap: 16px;
+    justify-items: center;
+    padding: 20px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--raised-background);
+    box-shadow: var(--frame-shadow);
+}
+.soft-ui .dock-items {
+    display: grid;
+    gap: 16px;
+}
+.soft-ui .dock-logo {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    font-size: 24px;
+    color: var(--accent);
+}
+.soft-ui .nav-button {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    font-size: 20px;
+    cursor: pointer;
+    transition:
+        scale var(--dur-press) var(--fx-ease),
+        box-shadow var(--dur-press) ease,
+        color 0.22s;
+}
+.soft-ui .nav-button:hover {
+    color: var(--ink);
+}
+.soft-ui .nav-button:active {
+    scale: 0.95;
+}
+.soft-ui .nav-button:is([aria-current='page'], [aria-pressed='true']) {
+    color: var(--accent);
+    background: var(--recessed-background);
+    box-shadow: var(--inset-shadow);
+}
+
+.soft-ui .topbar {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+.soft-ui .panel-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    font-size: 18px;
+    font-weight: 590;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+.soft-ui .panel-title .anticon {
+    color: var(--muted);
+    font-size: 18px;
+}
+.soft-ui .account-pill {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    padding: 6px 14px 6px 6px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--raised-background);
+    box-shadow: var(--button-shadow);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        scale var(--dur-press) var(--fx-ease),
+        box-shadow var(--dur-press) ease;
+}
+.soft-ui .account-pill:hover {
+    box-shadow: var(--button-hover-shadow);
+}
+.soft-ui .account-pill:active {
+    scale: 0.97;
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui .avatar {
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: var(--recessed-background);
+    box-shadow: var(--inset-shadow);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 620;
+}
+.soft-ui .account-copy small {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.3;
+}
+.soft-ui .account-copy strong {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 620;
+    line-height: 1.3;
+}
+.soft-ui .account-pill .anticon {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.soft-ui .layout {
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    gap: clamp(18px, 2.6vw, 38px);
+    margin-top: 26px;
+}
+.soft-ui .layout > * {
+    min-width: 0;
+}
+.soft-ui .rail {
+    align-self: start;
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    padding: 14px 10px;
+    min-height: 420px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-card);
+    background: var(--recessed-background);
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui .rail .eyebrow {
+    padding: 4px 13px 6px;
+}
+.soft-ui .rail a {
+    display: flex;
+    align-items: center;
+    padding: 11px 13px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 500;
+}
+.soft-ui .rail a:hover {
+    color: var(--ink);
+    background: var(--hover);
+}
+.soft-ui .rail a[aria-current='page'] {
+    color: var(--accent);
+    font-weight: 600;
+    background: var(--raised-background);
+    box-shadow: var(--workspace-shadow);
+}
+
+.soft-ui .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px;
+    padding-bottom: 20px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+}
+.soft-ui .page-head h1 {
+    margin: 0;
+    font-size: clamp(32px, 4.6vw, 44px);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1.08;
+}
+.soft-ui .page-head p {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+}
+.soft-ui .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-left: auto;
+    align-items: center;
+}
+.soft-ui .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 14px;
+}
+.soft-ui .toolbar > :is(input, select) {
+    width: auto;
+    min-width: 200px;
+}
+.soft-ui .stack {
+    display: grid;
+    gap: 16px;
+}
+
+@media (max-width: 1050px) {
+    .soft-ui .layout {
+        grid-template-columns: 1fr;
+    }
+    /* ponytail: the rail turns into a scrolling row instead of the starter's overlay sheet; add the menu toggle if the rail grows past one row. */
+    .soft-ui .rail {
+        display: flex;
+        min-height: 0;
+        overflow-x: auto;
+        padding: 8px;
+    }
+    .soft-ui .rail .eyebrow {
+        display: none;
+    }
+    .soft-ui .rail a {
+        flex: none;
+        white-space: nowrap;
+    }
+    .soft-ui .account-copy {
+        display: none;
+    }
+}
+@media (max-width: 650px) {
+    .soft-ui.shell {
+        padding: 10px 10px 104px;
+    }
+    .soft-ui .panel {
+        min-height: auto;
+        padding: 16px 16px 26px;
+        border-radius: 28px;
+    }
+    .soft-ui .dock {
+        inset: auto auto 14px 50%;
+        transform: translateX(-50%);
+        grid-auto-flow: column;
+        gap: 6px;
+        padding: 8px 12px;
+    }
+    .soft-ui .dock-items {
+        grid-auto-flow: column;
+        gap: 6px;
+    }
+    .soft-ui .dock-logo {
+        display: none;
+    }
+    .soft-ui .nav-button {
+        width: 44px;
+        height: 44px;
+    }
+    .soft-ui .head-actions {
+        margin-left: 0;
+    }
+}
+
+/* ---------- antd inside the shell (dashboard): antd emits `:where(.css-…)`, so two classes win ---------- */
+.soft-ui .ant-card.ant-card {
+    border: 1px solid transparent;
+    border-radius: var(--radius-card);
+    background: var(--raised-background);
+    box-shadow: var(--workspace-shadow);
+    color: var(--ink);
+}
+.soft-ui .ant-card .ant-card-head {
+    border-bottom-color: var(--line);
+    color: var(--ink);
+}
+.soft-ui .ant-statistic .ant-statistic-title,
+.soft-ui .ant-typography.ant-typography-secondary {
+    color: var(--muted);
+}
+.soft-ui :is(.ant-statistic .ant-statistic-content, .ant-typography, .ant-empty-description) {
+    color: var(--ink);
+}
+.soft-ui .ant-statistic .ant-statistic-content {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+}
+.soft-ui .ant-progress .ant-progress-text {
+    color: var(--ink);
+}
+.soft-ui .ant-progress .ant-progress-rail {
+    background: var(--well);
+}
+.soft-ui .ant-table-wrapper .ant-table {
+    background: transparent;
+    color: var(--ink);
+}
+.soft-ui .ant-table-wrapper .ant-table-thead > tr > th {
+    background: transparent;
+    color: var(--ink);
+    font-weight: 550;
+    border-bottom-color: var(--line);
+}
+.soft-ui .ant-table-wrapper .ant-table-tbody > tr > td {
+    border-bottom-color: var(--line);
+}
+.soft-ui .ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td {
+    background: var(--hover);
+}
+.soft-ui .ant-alert.ant-alert {
+    border-radius: var(--radius-small);
+}
+.soft-ui .ant-alert.ant-alert-warning {
+    background: var(--warning-bg);
+    border-color: transparent;
+    color: var(--warning-ink);
+}
+.soft-ui .ant-alert.ant-alert-error {
+    background: var(--danger-bg);
+    border-color: var(--danger-rim);
+    color: var(--danger-ink);
+}
+
+/* ponytail: disk sub-panels (PlacementRules, MigrationProgress, DiskFolders) and the listing toolbars are still
+   Tailwind markup; this block maps their utility classes onto the system. This file is unlayered, so it beats
+   Tailwind's `@layer utilities`. Upgrade path: move them to the classes above, then delete this block. */
+.soft-ui :is(div, form, section, li).bg-white {
+    border-color: transparent;
+    background: var(--raised-background);
+    box-shadow: var(--workspace-shadow);
+}
+.soft-ui :is(div, section).bg-gray-50 {
+    background: var(--recessed-background);
+    box-shadow: var(--inset-shadow);
+    border-color: transparent;
+}
+.soft-ui
+    :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']), select, textarea):not(
+        [class*='ant-']
+    ) {
+    border-color: transparent;
+    background: var(--recessed-background);
+    box-shadow: var(--inset-shadow);
+    color: var(--ink);
+}
+.soft-ui
+    :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']), select, textarea):not(
+        [class*='ant-']
+    ):focus-visible {
+    outline: 0;
+    border-color: var(--focus-accent);
+    box-shadow:
+        var(--inset-shadow),
+        0 0 0 2px var(--focus-glow);
+}
+.soft-ui button.bg-blue-600 {
+    border: 1px solid transparent;
+    color: var(--action-ink);
+    background:
+        var(--action-face) padding-box,
+        linear-gradient(var(--edge-direction), var(--action-light), var(--accent) 55%, var(--action-shade)) border-box;
+    box-shadow: var(--button-shadow);
+}
+.soft-ui button.bg-gray-200 {
+    border: 1px solid transparent;
+    background: var(--raised-background);
+    box-shadow: var(--button-shadow);
+    color: var(--ink);
+}
+.soft-ui :is(button.bg-blue-600, button.bg-gray-200):not(:disabled):active {
+    scale: 0.97;
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui div.bg-gray-200 {
+    background: var(--well);
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui div.bg-blue-600 {
+    background: var(--accent);
+}
+.soft-ui .bg-green-50 {
+    background: var(--success-bg);
+    color: var(--success-ink);
+}
+.soft-ui .bg-red-50 {
+    background: var(--danger-bg);
+    color: var(--danger-ink);
+}
+.soft-ui .bg-yellow-50 {
+    background: var(--warning-bg);
+    color: var(--warning-ink);
+}
+.soft-ui .text-blue-600 {
+    color: var(--accent);
+}
+.soft-ui :is(.text-red-600, .text-red-700) {
+    color: var(--danger-ink);
+}
+.soft-ui .text-green-700 {
+    color: var(--success-ink);
+}
+.soft-ui :is(.text-gray-500, .text-gray-600) {
+    color: var(--muted);
+}
+.soft-ui :is(.border-gray-200, .border-gray-300) {
+    border-color: var(--line);
+}
+
+/* ---------- Dashboard widgets ---------- */
+.soft-ui .widget-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: 16px;
+    align-items: start;
+}
+.soft-ui .widget {
+    display: grid;
+    gap: 12px;
+    align-content: start;
+}
+.soft-ui .widget[data-wide] {
+    grid-column: span 2;
+}
+.soft-ui .widget .section-title,
+.soft-ui .widget p {
+    margin: 0;
+}
+.soft-ui .widget-more {
+    justify-self: start;
+    font-size: 13px;
+    font-weight: 550;
+}
+.soft-ui .widget-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 18px;
+}
+.soft-ui .num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.soft-ui .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    margin: 0;
+}
+.soft-ui .stat {
+    padding: 12px 14px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-stat);
+    background: var(--recessed-background);
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui .stat dt {
+    font-size: 12px;
+    color: var(--muted);
+}
+.soft-ui .stat dd {
+    margin: 2px 0 0;
+    font-size: 22px;
+    font-weight: 590;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+.soft-ui .stat dd[data-tone='success'] {
+    color: var(--success-ink);
+}
+.soft-ui .stat dd[data-tone='warning'] {
+    color: var(--warning-ink);
+}
+.soft-ui .stat dd[data-tone='danger'] {
+    color: var(--danger-ink);
+}
+.soft-ui .meter {
+    display: block;
+    width: 100%;
+    height: 10px;
+    appearance: none;
+    border: 0;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--well);
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui .meter::-webkit-progress-bar {
+    background: transparent;
+}
+.soft-ui .meter::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: var(--radius-pill);
+}
+.soft-ui .meter::-moz-progress-bar {
+    background: var(--accent);
+    border-radius: var(--radius-pill);
+}
+.soft-ui .meter[data-level='warning']::-webkit-progress-value {
+    background: var(--warning-ink);
+}
+.soft-ui .meter[data-level='warning']::-moz-progress-bar {
+    background: var(--warning-ink);
+}
+.soft-ui .meter[data-level='danger']::-webkit-progress-value {
+    background: var(--danger-ink);
+}
+.soft-ui .meter[data-level='danger']::-moz-progress-bar {
+    background: var(--danger-ink);
+}
+.soft-ui .list-rows > li.disk-row {
+    flex-wrap: wrap;
+}
+.soft-ui .cell-sub {
+    display: block;
+    font-size: 12px;
+}
+.soft-ui .list-rows > li[data-unread] > span:first-child {
+    font-weight: 600;
+}
+.soft-ui .list-rows > li[data-unread] > span:first-child::before {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: middle;
+}
+.soft-ui .disk-row .meter {
+    flex-basis: 100%;
+}
+.soft-ui .day-bars {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 6px;
+    height: 90px;
+}
+.soft-ui .day-bars > div {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    align-items: end;
+    justify-items: center;
+    gap: 4px;
+    min-height: 0;
+}
+.soft-ui .day-bars span {
+    width: 70%;
+    min-height: 2px;
+    border-radius: 6px 6px 2px 2px;
+    background: var(--accent);
+}
+.soft-ui .day-bars small {
+    font-size: 11px;
+    color: var(--muted);
+}
+.soft-ui .quick-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: min(260px, 100%);
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: var(--recessed-background);
+    box-shadow: var(--inset-shadow);
+    color: var(--muted);
+}
+.soft-ui .quick-search:focus-within {
+    border-color: var(--focus-accent);
+    box-shadow:
+        var(--inset-shadow),
+        0 0 0 2px var(--focus-glow);
+}
+/* Beats the generic input mapping above (same specificity, later in the file). */
+.soft-ui .quick-search input.quick-search-input {
+    width: 100%;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    box-shadow: none;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+}
+@media (max-width: 760px) {
+    .soft-ui .widget[data-wide] {
+        grid-column: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .soft-ui :is(.btn, .icon-btn, .nav-button, .account-pill, .data-table tbody tr) {
+        transition: none;
+    }
+    .soft-ui .switch::after {
+        transition: none;
+    }
+    .soft-ui :is(.btn, .icon-btn, .nav-button, .account-pill):active {
+        scale: none;
+    }
+}
+@media (forced-colors: active) {
+    .soft-ui
+        :is(
+            .btn,
+            .icon-btn,
+            .card,
+            .sheet,
+            .table-shell,
+            .badge,
+            .panel,
+            .dock,
+            .rail,
+            .account-pill,
+            .ant-card,
+            .soft-input
+        ),
+    .soft-ui .form-field :is(input, select, textarea) {
+        border-color: CanvasText;
+    }
+    .soft-ui .switch {
+        border-color: ButtonText;
+    }
+    .soft-ui .switch:checked {
+        border-color: Highlight;
+    }
+    .soft-ui :is(.nav-button, .rail a):is([aria-current='page'], [aria-pressed='true']) {
+        border-color: Highlight;
+    }
+}

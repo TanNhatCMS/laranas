@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { chunkBytes, chunkFile, sha256Hex, type ChunkerParams } from '@/lib/browser/chunker';
 
 const SMALL: ChunkerParams = { min: 64, avg: 256, max: 1024 };

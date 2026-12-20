@@ -95,8 +95,9 @@ pub async fn login(
     let body = validate::body(&request).await;
     let username = validate::as_str(&body, "username").unwrap_or("");
     let password = validate::as_str(&body, "password").unwrap_or("");
+    let remember = validate::as_bool(&body, "remember").unwrap_or(false);
 
-    let user = match suspicious_login::authenticate(&monitor, &auth, &request, username, password).await {
+    let user = match suspicious_login::authenticate(&monitor, &auth, &request, username, password, remember).await {
         Ok(user) => user,
         Err(LoginFailure::Rejected) => return Ok(respond::fail(401, messages::credentials())),
         Err(LoginFailure::Blocked) => return Ok(respond::fail(403, messages::login_blocked())),
@@ -484,14 +485,14 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
     })))
 }
 
-async fn role_sets() -> laravel::Result<(HashSet<u64>, HashSet<u64>)> {
+pub(crate) async fn role_sets() -> laravel::Result<(HashSet<u64>, HashSet<u64>)> {
     Ok((
         permissions::user_ids_with_role("admin").await?,
         permissions::user_ids_with_role("manager").await?,
     ))
 }
 
-fn user_with_role(user: &User, admins: &HashSet<u64>, managers: &HashSet<u64>) -> Value {
+pub(crate) fn user_with_role(user: &User, admins: &HashSet<u64>, managers: &HashSet<u64>) -> Value {
     let role = if admins.contains(&user.id) {
         "admin"
     } else if managers.contains(&user.id) {

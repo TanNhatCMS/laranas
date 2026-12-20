@@ -20,6 +20,15 @@ pub struct StorageDisk {
     /// `hot` | `cold` (P6): chunk cu, lau khong doc chuyen sang disk `cold`.
     #[default]
     pub tier: String,
+    /// Gioi han dung luong LaraNAS duoc luu len disk; `None` = khong gioi han.
+    pub quota_bytes: Option<i64>,
+    /// Loai nguon (`minio`, `rustfs`, `r2`, ...): chon cach doc dung luong that.
+    pub provider: Option<String>,
+    /// Tham so API dung luong cua nha cung cap; token luon o dang ma hoa.
+    pub provider_config: Option<serde_json::Value>,
+    /// `storage` | `cache` (o local lam cache cho o tu xa SFTP/FTP/WebDAV).
+    #[default]
+    pub role: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -71,6 +80,25 @@ impl StorageDiskFactory {
                     .await?;
                 Ok(())
             })
+    }
+
+    /// SFTP disk pointing at a closed local port, so a real connection fails fast. Tests serve it
+    /// from memory with `remote_disk::fake(disk.id)`.
+    pub fn sftp(self) -> Self {
+        self.state(|disk, _| {
+            disk.driver("sftp").config(serde_json::json!({
+                "host": "127.0.0.1",
+                "port": 1,
+                "username": "laranas-test",
+                "root": "",
+                "known_hosts": "accept",
+            }))
+        })
+    }
+
+    /// Local disk that caches remote disks.
+    pub fn cache(self) -> Self {
+        self.state(|disk, _| disk.role("cache"))
     }
 
     pub fn offline(self) -> Self {

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { followChanges, touchesFolder, type Change } from '@/lib/browser/changeFeed';
 
 function change(partial: Partial<Change>): Change {

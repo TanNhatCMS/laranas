@@ -3,7 +3,7 @@
 //! by test crates, so this file is included there with #[path].
 
 use laravel::config::filesystems::{DiskConfig, Filesystems};
-use laravel::db::{self, values};
+use laravel::db::{self, Transaction};
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
@@ -31,11 +31,15 @@ pub fn configured_default() -> (String, &'static str, Value) {
     (name, driver, disk_config)
 }
 
-/// Tao dung mot Default_Disk tu `FILESYSTEM_DISK` / `AWS_*` neu bang
-/// `storage_disks` con trong (Req 1.2, 7.1). Tra ve `true` khi da tao.
-/// Dung chung cho migration seed `2026_12_10_000200` va luc khoi dong.
-pub async fn ensure_default_disk() -> laravel::Result<bool> {
-    let existing = db::query!("SELECT COUNT(*) FROM storage_disks")
+/// Tạo đúng một Default_Disk từ `FILESYSTEM_DISK` / `AWS_*` nếu bảng `storage_disks`
+/// còn trống (Req 1.2, 7.1), ghi qua `tx`: rollback `tx` thì bỏ luôn dòng vừa tạo.
+/// Trả về `true` khi đã tạo.
+///
+/// Migration seed `2026_12_10_000200` gọi thẳng hàm này vì truy vấn qua một kết nối
+/// khác không gia nhập giao dịch của migration; test còn chạy các migration trên một
+/// kết nối không phải kết nối mặc định, mà SQLite đã giữ khóa ghi từ lúc giao dịch bắt đầu.
+pub async fn ensure_default_disk_in(tx: &mut Transaction<'_>) -> laravel::Result<bool> {
+    let existing = db::query!(tx, "SELECT COUNT(*) FROM storage_disks")
         .scalar::<i64>()
         .await?
         .unwrap_or(0);
@@ -44,18 +48,19 @@ pub async fn ensure_default_disk() -> laravel::Result<bool> {
     }
     let (name, driver, disk_config) = configured_default();
     let now: Timestamp = laravel::now().into();
-    db::table("storage_disks")
-        .insert(values! {
-            name: name,
-            driver: driver,
-            config: disk_config,
-            is_default: true,
-            is_enabled: true,
-            read_only: false,
-            health_status: "online",
-            created_at: now,
-            updated_at: now,
-        })
-        .await?;
+    db::query!(
+        tx,
+        "INSERT INTO storage_disks (name, driver, config, is_default, is_enabled, read_only, \
+         health_status, created_at, updated_at) \
+         VALUES ({name}, {driver}, {disk_config}, TRUE, TRUE, FALSE, 'online', {now}, {now})"
+    )
+    .insert()
+    .await?;
     Ok(true)
+}
+
+/// Như `ensure_default_disk_in`, trong một giao dịch riêng trên kết nối mặc định
+/// (lúc khởi động).
+pub async fn ensure_default_disk() -> laravel::Result<bool> {
+    db::transaction(async |tx| ensure_default_disk_in(tx).await).await
 }

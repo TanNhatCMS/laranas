@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from 'vite-plus';
 // Frontend tests live in tests/js and import app code through the `@` alias (resources/js).
 const alias = { '@': fileURLToPath(new URL('./resources/js', import.meta.url)) };
 const exclude = ['**/node_modules/**'];

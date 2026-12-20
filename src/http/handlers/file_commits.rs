@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::config::UploadConfig;
-use crate::http::handlers::common::check_folder_permission;
+use crate::http::handlers::common::{check_folder_permission, on_own_task};
 use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::User;
@@ -83,7 +83,13 @@ pub async fn store(
     if let Some(err) = check_folder_permission(&user, negotiation.folder_id, permission, false).await? {
         return Ok(err);
     }
-    let committed = match SyncCommits::commit(&user, &negotiation, copy, upload_config.max_file_versions).await {
+    let max_file_versions = upload_config.max_file_versions;
+    let task_user = user.clone();
+    let committed = match on_own_task(move || async move {
+        SyncCommits::commit(&task_user, &negotiation, copy, max_file_versions).await
+    })
+    .await?
+    {
         Ok(committed) => committed,
         Err(err) => return sync_error_response(err),
     };

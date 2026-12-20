@@ -26,7 +26,8 @@ impl ContentIndexJob {
         if !crate::services::search::content_index_enabled() {
             return;
         }
-        if let Err(err) = Self::dispatch(Self { file_id }).await {
+        // Boxed: with the sync queue the whole job runs inside this future.
+        if let Err(err) = Box::pin(async { Self::dispatch(Self { file_id }).await }).await {
             tracing::error!(file_id, error = %err, "cannot queue content index job for file {file_id}");
         }
     }

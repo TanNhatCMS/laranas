@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { apiPost } from '@/lib/api';
 import { createUploadQueue } from '@/lib/browser/uploadQueue';
 import UploadMenu from '@/components/UploadMenu';

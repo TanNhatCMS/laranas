@@ -61,29 +61,12 @@ pub async fn show_login() -> Page {
     inertia::render("Login", props! {})
 }
 
-/// GET /register — form tao user (chi admin thay link; server chan
-/// non-admin o API register).
-pub async fn show_register() -> Page {
-    inertia::render("Register", props! {})
-}
-
 /// GET /admin/disks — quan ly o dia (chi admin; non-admin ve `/`).
 pub async fn admin_disks(request: Request) -> laravel::Result<Response> {
     let user: Option<User> = request.user().await?;
     match user {
         Some(user) if user.has_role("admin").await.unwrap_or(false) => {
             Ok(inertia::render("AdminDisks", props! {}).into_response())
-        }
-        _ => Ok(laravel::http::Redirect::to("/").into_response()),
-    }
-}
-
-/// GET /user-manager — quan ly user (chi admin; non-admin ve `/`).
-pub async fn user_manager(request: Request) -> laravel::Result<Response> {
-    let user: Option<User> = request.user().await?;
-    match user {
-        Some(user) if user.has_role("admin").await.unwrap_or(false) => {
-            Ok(inertia::render("UserManager", props! {}).into_response())
         }
         _ => Ok(laravel::http::Redirect::to("/").into_response()),
     }

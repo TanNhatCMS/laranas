@@ -26,8 +26,6 @@ pub fn routes(route: &mut Router) {
     });
     areas::mount_public(route);
     areas::mount_pages(route);
-    route.get("/register", pages::show_register).middleware(Authenticate);
-    route.get("/user-manager", pages::user_manager).middleware(Authenticate);
     route.get("/admin/disks", pages::admin_disks).middleware(Authenticate);
     route.get("/", pages::home).middleware(Authenticate);
     route.get("/dashboard", dashboard::redirect).middleware(Authenticate);

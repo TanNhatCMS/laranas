@@ -1,5 +1,5 @@
-import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vite-plus/test';
 import { nextSort, type SortColumn, type SortState } from '@/lib/browser/sort';
 
 const column = fc.constantFrom<SortColumn>('name', 'size', 'modified');
@@ -12,7 +12,7 @@ describe('sort toggle', () => {
     // Feature: laranas-drive-parity, Property 58: Selecting a sort header toggles direction
     // **Validates: Requirements 18.3**
     it('Property 58: Selecting a sort header toggles direction', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(state, column, (s, c) => {
                 const next = nextSort(s, c);
                 expect(next.column).toBe(c);

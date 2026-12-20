@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import { describe, expect, it } from 'vite-plus/test';
+import * as fc from 'fast-check';
 import { admitBatch } from '@/lib/browser/admission';
 
 // Feature: laranas-drive-parity, Property 64: Batch admission partitions files and keeps valid ones
@@ -33,7 +33,7 @@ function allowed(f: { name: string; type: string }, types: readonly string[] | n
 
 describe('admitBatch properties', () => {
     it('partitions every file exactly once, bounds quota, and keeps valid files', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(
                 batchArb,
                 fc.integer({ min: 0, max: 5000 }),

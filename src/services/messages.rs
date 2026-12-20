@@ -59,6 +59,27 @@ pub fn last_admin() -> String {
     "Không thể gỡ quản trị viên cuối cùng của hệ thống.".to_string()
 }
 
+pub fn remote_disk_no_cache() -> String {
+    "Ổ từ xa cần một ổ local làm bộ nhớ đệm. Hãy thêm ổ local vai trò cache, hoặc dùng FILESYSTEM_DISK=local."
+        .to_string()
+}
+
+pub fn notification_ids_invalid() -> String {
+    "Danh sách thông báo không hợp lệ (tối đa 100 id).".to_string()
+}
+
+pub fn disk_low_space_title(disk_name: &str) -> String {
+    format!("Ổ đĩa {disk_name} sắp đầy")
+}
+
+pub fn disk_low_space_body(free_percent: f64) -> String {
+    format!("Chỉ còn trống {free_percent:.1}% dung lượng.")
+}
+
+pub fn dashboard_widget_failed() -> String {
+    "Không tải được mục này.".to_string()
+}
+
 pub fn invalid_role() -> String {
     "Vai trò không hợp lệ. Chỉ chấp nhận member, manager hoặc admin.".to_string()
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Task 21.6: grid tiles show a thumbnail for images and a file-type icon otherwise.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import MainList from '@/components/MainList';
 import { makeFile, makeFolder } from './shellTestFixtures';
 

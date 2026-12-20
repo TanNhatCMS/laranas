@@ -1,6 +1,7 @@
+# Per-machine overrides live in config.local.toml (gitignored). Cargo merges this file's own values
+# on top of the included one with the highest precedence, so a key set here cannot be overridden
+# there. The build dir is therefore left to Cargo's default, the project's `target/` (gitignored),
+# and a machine that keeps the build cache elsewhere (another disk) sets `[build] build-dir` in the
+# local file. Keep it per project: a build dir shared across projects in the cargo cache let the
+# dev server and other builds overwrite each other's incremental state.
 include = [{ path = "config.local.toml", optional = true }]
-
-# Build inside the project (`target/`, gitignored). A build dir shared across projects in the
-# cargo cache let the dev server and other builds overwrite each other's incremental state.
-[build]
-build-dir = "{workspace-root}/target"

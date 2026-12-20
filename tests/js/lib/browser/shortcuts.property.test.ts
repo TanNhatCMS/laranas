@@ -1,5 +1,5 @@
-import { describe, it } from 'vitest';
-import fc from 'fast-check';
+import { describe, it } from 'vite-plus/test';
+import * as fc from 'fast-check';
 import { resolveShortcut, type KeyEventLike } from '@/lib/browser/shortcuts';
 
 // Feature: laranas-drive-parity, Property 69: Shortcuts are suppressed while typing
@@ -36,7 +36,7 @@ const typingFocus = fc
 
 describe('Property 69: Shortcuts are suppressed while typing', () => {
     it('returns no command for guarded keys in text fields or dialogs', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(fc.constantFrom(...guarded), typingFocus, (event, focus) => {
                 return resolveShortcut(event, focus) === null;
             }),
@@ -57,7 +57,7 @@ describe('Property 69: Shortcuts are suppressed while typing', () => {
         });
         const mod = fc.constantFrom<'ctrlKey' | 'metaKey'>('ctrlKey', 'metaKey');
         const upper = fc.boolean();
-        fc.assert(
+        return fc.assert(
             fc.property(listFocus, mod, upper, (focus, m, up) => {
                 const k = (c: string): KeyEventLike => ({ key: up ? c.toUpperCase() : c, [m]: true });
                 const single = { ...focus, selectionCount: 1 };

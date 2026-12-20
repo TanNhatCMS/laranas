@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod admin_disk_folders;
 pub mod admin_disk_tiers;
 pub mod admin_disks;
 pub mod auth;
@@ -16,6 +17,7 @@ pub mod file_manifests;
 pub mod file_requests;
 pub mod files;
 pub mod folders;
+pub mod notifications;
 pub mod pages;
 pub mod quota;
 pub mod share_links;

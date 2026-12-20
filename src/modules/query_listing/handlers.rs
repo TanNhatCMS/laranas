@@ -113,8 +113,11 @@ pub async fn admin_users(Authenticated(user): Authenticated<User>, request: Requ
         Ok(builder) => builder,
         Err(error) => return into_response(error),
     };
+    let (admins, managers) = crate::http::handlers::auth::role_sets().await?;
     match run(builder, params).await {
-        Ok(page) => Ok(envelope("users", &page, user_json)),
+        Ok(page) => Ok(envelope("users", &page, |u| {
+            crate::http::handlers::auth::user_with_role(u, &admins, &managers)
+        })),
         Err(error) => into_response(error),
     }
 }

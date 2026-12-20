@@ -5,7 +5,7 @@ mod thumbnail;
 mod trash_purge;
 mod upload_session_expiry;
 
-pub use chunk_maintenance::{ChunkGcJob, ChunkReconcileJob, ChunkTierJob, TIER_BATCH};
+pub use chunk_maintenance::{ChunkGcJob, ChunkReconcileJob, ChunkTierJob, TIER_BATCH, run_gc, run_reconcile, run_tier};
 pub use content_index::ContentIndexJob;
 pub use disk_health_check::DiskHealthCheckJob;
 pub use thumbnail::ThumbnailJob;
@@ -14,3 +14,6 @@ pub use upload_session_expiry::UploadSessionExpiryJob;
 
 mod disk_migration;
 pub use disk_migration::DiskMigrationJob;
+
+mod remote_sync;
+pub use remote_sync::RemoteSyncJob;

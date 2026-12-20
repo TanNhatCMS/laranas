@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { webcrypto } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { sha256Bytes } from '@/lib/browser/sha256';
 
 function hex(bytes: Uint8Array): string {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import * as fc from 'fast-check';
 import { resolveConflicts } from '@/lib/browser/conflicts';
 import type { ConflictDecision } from '@/lib/browser/types-admission';
@@ -22,7 +22,7 @@ describe('conflicts resolution properties', () => {
     // Feature: laranas-drive-parity, Property 65: Conflict resolution applies decisions and keeps names unique
     /** **Validates: Requirements 11.17, 11.18, 11.19** */
     it('applies decisions and keeps names unique', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(
                 fc.uniqueArray(nameArb, { maxLength: 5 }),
                 fc.uniqueArray(nameArb, { maxLength: 5 }),

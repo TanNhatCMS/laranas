@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { apiGet } from '../lib/api';
 import Spinner from './Spinner';
+import AdminShell from './AdminShell';
 import TopMenu from './TopMenu';
 
 interface Paged<Row> {
@@ -26,6 +27,10 @@ interface Props<Row extends { id: number | string }> {
     toolbar?: ReactNode;
     highlightId?: number | string;
     emptyText?: string;
+    /** Render inside the Soft UI admin shell (`AdminShell`). */
+    soft?: boolean;
+    /** Bump to re-fetch the current page (e.g. after creating a row). */
+    refreshKey?: number;
 }
 
 /** Read-only listing page: loads one paginated GET endpoint and shows the Envelope `message` on failure. */
@@ -38,6 +43,8 @@ export default function AreaListing<Row extends { id: number | string }>({
     toolbar,
     highlightId,
     emptyText = 'Không có dữ liệu.',
+    soft = false,
+    refreshKey,
 }: Props<Row>) {
     const [rows, setRows] = useState<Row[]>([]);
     const [page, setPage] = useState(1);
@@ -80,7 +87,75 @@ export default function AreaListing<Row extends { id: number | string }>({
         return () => {
             cancelled = true;
         };
-    }, [endpoint, dataKey, paramsKey, page]);
+    }, [endpoint, dataKey, paramsKey, page, refreshKey]);
+
+    if (soft) {
+        const isHighlighted = (row: Row) => highlightId !== undefined && String(row.id) === String(highlightId);
+        return (
+            <AdminShell title={title}>
+                {error && (
+                    <p role="alert" className="notice" data-tone="danger">
+                        {error}
+                    </p>
+                )}
+                {toolbar && <div className="toolbar">{toolbar}</div>}
+                {isLoading ? (
+                    <Spinner />
+                ) : (
+                    <div className="table-shell">
+                        <table className="data-table">
+                            <thead>
+                                <tr>
+                                    {columns.map((column) => (
+                                        <th key={column.header}>{column.header}</th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows.map((row) => (
+                                    <tr key={row.id} data-highlighted={isHighlighted(row)}>
+                                        {columns.map((column) => (
+                                            <td key={column.header}>{column.cell(row)}</td>
+                                        ))}
+                                    </tr>
+                                ))}
+                                {rows.length === 0 && (
+                                    <tr>
+                                        <td colSpan={columns.length} className="empty">
+                                            {emptyText}
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+                {lastPage > 1 && (
+                    <div className="pager">
+                        <button
+                            type="button"
+                            disabled={page <= 1}
+                            onClick={() => setPage((p) => p - 1)}
+                            className="btn btn-sm"
+                        >
+                            Trước
+                        </button>
+                        <span>
+                            Trang {page} / {lastPage}
+                        </span>
+                        <button
+                            type="button"
+                            disabled={page >= lastPage}
+                            onClick={() => setPage((p) => p + 1)}
+                            className="btn btn-sm"
+                        >
+                            Sau
+                        </button>
+                    </div>
+                )}
+            </AdminShell>
+        );
+    }
 
     return (
         <div className="min-h-screen bg-gray-50 pt-16">

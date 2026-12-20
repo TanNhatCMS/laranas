@@ -1,12 +1,12 @@
-import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vite-plus/test';
 import { createUploadQueue, missingParts, type UploadTransport } from '@/lib/browser/uploadQueue';
 
 describe('upload retry parts', () => {
     // Feature: laranas-drive-parity, Property 66: Retry sends exactly the missing parts
     // **Validates: Requirements 11.13**
     it('Property 66: Retry sends exactly the missing parts (pure)', () => {
-        fc.assert(
+        return fc.assert(
             fc.property(
                 fc.integer({ min: 0, max: 60 }),
                 fc.array(fc.integer({ min: -5, max: 70 })),
