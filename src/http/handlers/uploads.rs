@@ -15,7 +15,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::config::UploadConfig;
-use crate::http::handlers::common::check_folder_permission;
+use crate::http::handlers::common::{check_folder_permission, on_own_task};
 use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, User};
@@ -227,7 +227,13 @@ pub async fn complete(
     if let Some(err) = check_upload_permission(&user, session.folder_id, &session.file_name).await? {
         return Ok(err);
     }
-    let completed = match UploadSessionService::complete(session_id, user.id, upload_config.max_file_versions).await {
+    let user_id = user.id;
+    let max_file_versions = upload_config.max_file_versions;
+    let completed = match on_own_task(move || async move {
+        UploadSessionService::complete(session_id, user_id, max_file_versions).await
+    })
+    .await?
+    {
         Ok(completed) => completed,
         Err(err) => return upload_error_response(err),
     };

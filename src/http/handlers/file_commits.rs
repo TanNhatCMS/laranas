@@ -3,10 +3,9 @@ use laravel::auth::Authenticated;
 use laravel::config::Section;
 use laravel::prelude::*;
 use serde_json::{Value, json};
-use std::future::Future;
 
 use crate::config::UploadConfig;
-use crate::http::handlers::common::check_folder_permission;
+use crate::http::handlers::common::{check_folder_permission, on_own_task};
 use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::User;
@@ -18,20 +17,6 @@ use crate::services::sync_commits::{Committed, SyncCommits, SyncError};
 
 fn fail_with(status: u16, message: &str, data: Value) -> Response {
     Json(json!({ "success": false, "message": message, "data": data })).with_status(status)
-}
-
-/// Chạy `work` trên một task riêng (dùng chung cho các handler P4): lồng trong request,
-/// future của nó làm tràn stack 2 MiB của test thread. `work` là closure để future lớn
-/// chỉ được tạo bên trong task, không phải trên stack của handler.
-pub(crate) async fn on_own_task<T, F, Fut>(work: F) -> laravel::Result<Result<T, SyncError>>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T, SyncError>> + Send + 'static,
-{
-    laravel::task::spawn(async move { work().await })
-        .await
-        .map_err(|err| laravel::Error::msg(format!("đồng bộ chạy trên task bị panic: {err}")))
 }
 
 /// Anh xa loi delta upload sang envelope (dung chung cho cac handler P4).

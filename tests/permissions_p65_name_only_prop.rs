@@ -49,6 +49,8 @@ const CHANGES_PARENT: &str = "2026_12_12_000800_add_parent_folder_id_to_changes_
 const NEGOTIATIONS: &str = "2026_12_12_000600_create_chunk_negotiations_table";
 const NEGOTIATION_CHECKSUM: &str = "2026_12_12_000900_make_negotiation_checksum_nullable";
 const STORAGE_DISKS_TIER: &str = "2026_12_13_000100_add_tier_to_storage_disks_table";
+const STORAGE_DISKS_QUOTA: &str = "2026_12_14_000100_add_quota_and_provider_to_storage_disks_table";
+const STORAGE_DISKS_ROLE: &str = "2026_12_17_000200_add_role_to_storage_disks_and_create_remote_syncs_table";
 
 const PERMISSION_TABLES: &[&str] = &[
     "roles",
@@ -127,6 +129,8 @@ async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], c
         recorded[index(SEED_DISK)].0 = true;
         recorded[index(FILES_DISK_ID)].0 = true;
         recorded[index(STORAGE_DISKS_TIER)].0 = true;
+        recorded[index(STORAGE_DISKS_QUOTA)].0 = true;
+        recorded[index(STORAGE_DISKS_ROLE)].0 = true;
     }
     if recorded[index(ACTIVITY_LOG)].0 {
         recorded[index(ACTIVITY_LOG_EVENT)].0 = true;
@@ -279,6 +283,8 @@ async fn run_cases() {
         CHANGES_PARENT,
         NEGOTIATIONS,
         NEGOTIATION_CHECKSUM,
+        STORAGE_DISKS_QUOTA,
+        STORAGE_DISKS_ROLE,
     ] {
         assert!(names.contains(&required), "`{required}` must be registered");
     }

@@ -2,6 +2,7 @@ use laravel::auth::Authenticated;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::http::handlers::common::on_own_task;
 use crate::http::{respond, serialize, validate};
 use crate::models::User;
 use crate::services::messages;
@@ -100,7 +101,9 @@ async fn member_change(request: Request, op: MemberOp) -> respond::ApiResult {
     };
     let role = validate::as_str(&body, "role");
     let result = match op {
-        MemberOp::Remove => SharedDriveService::remove_member(drive_id, user_id).await,
+        MemberOp::Remove => {
+            on_own_task(move || async move { SharedDriveService::remove_member(drive_id, user_id).await }).await?
+        }
         MemberOp::Add | MemberOp::Change => {
             let Some(role) = role else {
                 return Ok(respond::bad_request(messages::required("role")));
