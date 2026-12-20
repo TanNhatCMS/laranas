@@ -57,8 +57,8 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 ### Tài liệu
 
 - Hướng dẫn cài đặt và vận hành ([`docs/setup.md`](docs/setup.md)), gồm quy trình phát triển hằng
-  ngày theo hướng dẫn Development của framework; file changelog này và README cập nhật theo trạng
-  thái hiện tại.
+  ngày theo hướng dẫn Development của framework và mục Cài đặt trên Windows (Rust qua rustup;
+  PostgreSQL, Bun, Redis qua FlyEnv); file changelog này và README cập nhật theo trạng thái hiện tại.
 - Đặc tả trong `.kiro/specs/`: Drive parity, feature proposals (R17/21, quản lý ổ đĩa).
 
 ## 2026-12-13 — merge `dev` → `master` (PR #27)

@@ -55,7 +55,7 @@ cargo run -- laranas:db-seed --demo
 bun run dev                 # cần Node; thêm `cargo run -- schedule:work` ở terminal khác
 ```
 
-Mở [http://127.0.0.1:8000](http://127.0.0.1:8000) và đăng nhập bằng user `admin`, mật khẩu là `SEED_ADMIN_PASSWORD`. Hướng dẫn đầy đủ — các biến bắt buộc, disk S3, Redis, Docker, triển khai, môi trường test, xử lý sự cố — nằm ở [docs/setup.md](docs/setup.md). Chạy `cargo test` cần `.env.testing`: xem [Kiểm thử](#kiểm-thử).
+Mở [http://127.0.0.1:8000](http://127.0.0.1:8000) và đăng nhập bằng user `admin`, mật khẩu là `SEED_ADMIN_PASSWORD`. Hướng dẫn đầy đủ — các biến bắt buộc, disk S3, Redis, Docker, triển khai, môi trường test, xử lý sự cố — nằm ở [docs/setup.md](docs/setup.md). Chạy `cargo test` cần `.env.testing`: xem [Kiểm thử](#kiểm-thử). Trên Windows, cách cài Rust qua rustup và PostgreSQL, Bun, Redis qua FlyEnv ghi ở mục [Cài đặt trên Windows](docs/setup.md#cài-đặt-trên-windows).
 
 `bun run dev` chạy server, queue worker và Vite dev server. Một bản chạy đầy đủ còn cần scheduler (`cargo run -- schedule:work`, hoặc cron gọi `schedule:run` mỗi phút trên server): thiếu nó thì thùng rác không được dọn, ổ đĩa không được kiểm tra và `/admin/health` báo lỗi.
 
@@ -191,7 +191,7 @@ Quy trình phát triển hằng ngày (hot reload, lệnh kiểm tra trước kh
 
 ## Tài liệu
 
-- [docs/setup.md](docs/setup.md) — cài đặt, quy trình phát triển hằng ngày, Docker, triển khai, môi trường test, xử lý sự cố
+- [docs/setup.md](docs/setup.md) — cài đặt (kèm mục riêng cho Windows), quy trình phát triển hằng ngày, Docker, triển khai, môi trường test, xử lý sự cố
 - [CHANGELOG.md](CHANGELOG.md) — lịch sử thay đổi
 - [docs/ke-hoach-delta-sync.md](docs/ke-hoach-delta-sync.md) — thiết kế delta sync
 - [docs/laranas-drive-parity.md](docs/laranas-drive-parity.md) — so sánh tính năng với Google Drive
