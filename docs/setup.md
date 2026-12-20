@@ -1,7 +1,8 @@
 # Hướng dẫn cài đặt và vận hành LaraNAS
 
 Tài liệu này đi từ máy trống đến một bản LaraNAS chạy được, rồi quy trình phát triển hằng ngày:
-cài local, chạy bằng Docker, đưa lên server, chuẩn bị môi trường test và xử lý sự cố thường gặp.
+cài local (Windows có mục riêng), chạy bằng Docker, đưa lên server, chuẩn bị môi trường test và xử
+lý sự cố thường gặp.
 Tổng quan tính năng nằm ở [README](../README.md). Phần lớn biến môi trường được chú giải trong
 [`.env.example`](../.env.example); các biến chưa có trong file đó (`DASHBOARD_DISK_PATH`,
 `DB_PASSWORD`, `SEARCH_CONTENT_INDEX`, `DISKS_MAX_LOCAL_MOUNT_ROOT`) được nêu ở chỗ cần dùng trong
@@ -12,6 +13,7 @@ Mục lục
 - [Một bản LaraNAS gồm những tiến trình nào](#một-bản-laranas-gồm-những-tiến-trình-nào)
 - [Yêu cầu](#yêu-cầu)
 - [Cài đặt local](#cài-đặt-local)
+- [Cài đặt trên Windows](#cài-đặt-trên-windows)
 - [Phát triển hằng ngày](#phát-triển-hằng-ngày)
 - [Môi trường test](#môi-trường-test)
 - [Lưu trữ](#lưu-trữ)
@@ -68,6 +70,9 @@ Scheduler không bù lại các phút bị lỡ khi tiến trình không chạy.
 sau nhanh nhờ cache.
 
 ## Cài đặt local
+
+Trên Windows, cách cài Rust, PostgreSQL, Bun và những chỗ cần làm khác (tạo database, build, chạy
+test) nằm ở [Cài đặt trên Windows](#cài-đặt-trên-windows).
 
 ### 1. Clone và cài dependency
 
@@ -207,6 +212,140 @@ bun run dev                 # cần Node; thêm `cargo run -- schedule:work` ở
 Chạy `cargo test` cần `.env.testing`; nên tạo ngay khi setup (xem
 [Môi trường test](#môi-trường-test)).
 
+## Cài đặt trên Windows
+
+Các bước của [Cài đặt local](#cài-đặt-local) áp dụng được trên Windows. Mục này nêu cách cài công cụ
+và những chỗ cần làm khác: tạo database, build và chạy test. Cài theo thứ tự trong bảng (Git trước,
+vì bước 1 cần `git`):
+
+| Công cụ | Cài qua | Dùng để |
+| --- | --- | --- |
+| [Git for Windows](https://git-scm.com/install/windows) | trình cài của Git | `git`, và Git Bash để chạy các lệnh trong tài liệu này |
+| Rust | [rustup](https://rustup.rs) | `cargo`, `rustc` |
+| Visual Studio Build Tools | xem mục Rust bên dưới | linker cho toolchain Rust |
+| PostgreSQL, Bun | [FlyEnv](https://flyenv.com/download) | database; cài dependency và build frontend |
+| Redis, RustFS, Node.js (tùy chọn) | FlyEnv | Redis cho cache và queue; RustFS làm disk S3; Node chỉ cần cho `bun run dev` |
+| Docker (tùy chọn) | Docker Desktop | chạy bằng container ([Chạy bằng Docker](#chạy-bằng-docker)) |
+
+Chạy các lệnh trong tài liệu này bằng **Git Bash**: script pre-commit của repo là script `sh`, và
+`openssl` dùng để sinh khóa ở bước 3 có sẵn trong Git Bash. Quy ước đường dẫn: `C:\…` là đường dẫn
+Windows, gõ trong PowerShell; `/c/…` là cùng đường dẫn đó trong Git Bash; trong `.env` luôn viết
+`C:/…`.
+
+### Rust: cài qua rustup
+
+Tải và chạy `rustup-init.exe` từ [rustup.rs](https://rustup.rs), rồi làm theo hướng dẫn trên màn
+hình. Mặc định là toolchain `stable-x86_64-pc-windows-msvc`; `cargo`, `rustc`, `rustup` nằm ở
+`%USERPROFILE%\.cargo\bin`, và rustup tự thêm thư mục này vào `PATH`. Mở lại terminal nếu
+`rustc --version` chưa chạy. Cập nhật Rust bằng `rustup update`.
+
+Toolchain này cần linker của Visual Studio. Chưa có Visual Studio thì `rustup-init` đề nghị cài hộ;
+cài tay thì chọn workload *Desktop development with C++* (Visual Studio hoặc Build Tools; lệnh
+WinGet ghi ở [MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html)).
+Cargo báo không tìm thấy `link.exe` nghĩa là còn thiếu phần này.
+
+### PostgreSQL, Bun, Redis: cài qua FlyEnv
+
+[FlyEnv](https://flyenv.com) là môi trường phát triển cục bộ mã nguồn mở cho Windows, macOS và
+Linux. Nó cài và chạy các service thẳng trên máy, không qua container. Tải bản Windows Installer ở
+[flyenv.com/download](https://flyenv.com/download) (bản Portable giải nén là chạy cũng được). Lần
+chạy đầu, FlyEnv cài một chương trình helper để quản lý service và `PATH`; bước này thất bại thì
+chạy FlyEnv với quyền Administrator. Tên nút dưới đây lấy theo
+[Quick Start](https://flyenv.com/guide/getting-started) của FlyEnv.
+
+Trong mỗi module: tab **Version Manager** để cài một phiên bản (chọn rồi bấm **Install**), tab
+**Service** để bấm **Start**, và nút **Set to System Path** để đưa chương trình của phiên bản đó vào
+`PATH` (mở lại terminal sau khi đặt). LaraNAS cần:
+
+- **PostgreSQL**: cài một phiên bản bất kỳ (CI dùng 19; ví dụ ở mục Tạo database dùng 17.11) rồi bấm
+  **Start**; server nghe ở cổng 5432.
+- **Bun**: cài 1.5 rồi bấm **Set to System Path** và chọn phiên bản đó, để lệnh `bun` trỏ tới bản
+  này. Bun không chạy nền nên không cần Start.
+- **Redis** (tùy chọn): cài rồi bấm **Start**. Nghe ở `127.0.0.1:6379`, không mật khẩu. LaraNAS không
+  bắt buộc Redis: để trống `REDIS_URL` thì session, cache và queue dùng database.
+- **Node.js** (chỉ khi dùng `bun run dev`): phiên bản theo bảng [Yêu cầu](#yêu-cầu).
+- **RustFS** (khi dùng disk S3): API ở `http://127.0.0.1:9000`, giao diện quản lý ở
+  `http://127.0.0.1:9001`. Tạo bucket `laranas` trong giao diện này rồi điền các biến `AWS_*` như
+  mục [Disk S3](#disk-s3). Access key và secret key nằm trong `rustfs.conf` (tab **Config File** của
+  module RustFS); file để trống thì RustFS dùng tài khoản mặc định của nó, `rustfsadmin` /
+  `rustfsadmin`. Dùng RustFS làm disk mặc định thì widget dung lượng cần `DASHBOARD_DISK_PATH` trỏ
+  tới thư mục dữ liệu của nó, ví dụ `C:/FlyEnv-Data/server/rustfs/data`.
+
+Kiểm tra trong terminal mới: `cargo --version`, `bun --version`, và `node --version` nếu đã cài Node.
+
+FlyEnv giữ mọi thứ trong thư mục `FlyEnv-Data` cạnh `FlyEnv.exe` (ví dụ `C:\FlyEnv-Data`):
+`app\` chứa từng phiên bản (`app\postgresql-17.11\`, `app\bun\1.5.0\`), `server\` chứa dữ liệu và
+cấu hình (`server\postgresql\`, `server\rustfs\data`).
+
+### Tạo database
+
+PostgreSQL do FlyEnv khởi tạo có superuser tên `root`, chưa có mật khẩu (xem
+[tài khoản mặc định của FlyEnv](https://flyenv.com/guide/database-user-password)); bản cài EDB thì
+superuser tên `postgres`. `psql` không có trong `PATH`: gọi bằng đường dẫn đầy đủ, số phiên bản theo
+thư mục trong `C:\FlyEnv-Data\app`; hoặc bấm **pgAdmin 4** trong tab **Service** của module để mở
+giao diện web:
+
+```bash
+"/c/FlyEnv-Data/app/postgresql-17.11/pgsql/bin/psql.exe" -h 127.0.0.1 -p 5432 -U root -d postgres
+```
+
+Rồi chạy:
+
+```sql
+CREATE ROLE laranas LOGIN PASSWORD '<mật-khẩu>' CREATEDB;
+CREATE DATABASE laranas      OWNER laranas ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
+CREATE DATABASE laranas_test OWNER laranas ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
+```
+
+Hai lệnh `CREATE DATABASE` có thêm `LC_COLLATE 'C' LC_CTYPE 'C'` so với bước 2. FlyEnv chạy
+`initdb` theo locale của Windows, nên encoding mặc định của cluster thường không phải `UTF8` (máy
+dùng để kiểm chứng mục này ra `WIN1252`; kiểm tra bằng `SHOW server_encoding;`); cluster đã là `UTF8`
+thì hai tùy chọn đó vẫn vô hại. Hệ quả với `cargo test` — các bản sao database của test kế thừa
+encoding và locale của cluster — ghi ở [Môi trường test](#môi-trường-test).
+
+### Khác biệt khi build và chạy test
+
+- **Build chậm.** Lần đầu `cargo test` phải link khoảng 200 binary test; trên máy 8 nhân, 32 GB RAM
+  lần này mất khoảng 90 phút (với `-j 3`). `cargo test <tên>` vẫn build đủ mọi binary; chỉ build một
+  test thì dùng `cargo test --test <tên-file-test>`. rustc hết bộ nhớ
+  (`memory allocation of N bytes failed`) thì giới hạn số tiến trình biên dịch bằng `-j`, đặt trước
+  `--`: `cargo test -j 3`, `cargo clippy --all-targets -j 3 -- -D warnings`.
+- **Server đang chạy thì không build lại được.** Windows khóa file đang chạy, nên khi `laranas.exe`
+  còn sống (server hoặc queue worker quên tắt) bước link thường fail với
+  `linking with 'link.exe' failed` (`LNK1104`). Dừng server trước khi build. Tìm và dừng tiến trình
+  sót trong PowerShell:
+
+  ```powershell
+  Get-Process laranas             # còn tiến trình laranas.exe nào không
+  netstat -ano | findstr :8000    # tiến trình nào giữ cổng 8000; cột cuối là PID
+  Stop-Process -Name laranas      # dừng mọi laranas.exe
+  Stop-Process -Id <pid>          # hoặc dừng đúng tiến trình đang giữ cổng
+  ```
+
+- **File tạm của test.** Phần lớn test ghi vào `target/<tên-test>` của dự án; một số test khác ghi
+  vào thư mục tạm của Windows (các thư mục con `laranas-*`). Muốn giữ ổ hệ thống sạch, trỏ `TMP` và
+  `TEMP` sang ổ khác trước khi chạy test (có hiệu lực trong terminal hiện tại):
+
+  ```bash
+  mkdir -p /f/cache/laranas/tmp
+  export TMP='F:\cache\laranas\tmp' TEMP='F:\cache\laranas\tmp'
+  ```
+
+  Giá trị của `TMP` và `TEMP` viết theo kiểu Windows (`F:\…`) vì rustc và test là chương trình
+  Windows.
+
+- **Stack của test.** Mỗi test chạy trong một thread có stack 2 MiB, và cùng một code ở build debug
+  tốn stack trên Windows nhiều hơn trên Linux. Một test qua ở CI mà trên Windows báo
+  `has overflowed its stack` thường do chuỗi gọi lồng nhau quá sâu trong request. Sửa trong code
+  ứng dụng, kèm thay đổi làm chuỗi gọi sâu ra: chạy phần service sâu trên task riêng
+  (`on_own_task` trong `src/http/handlers/common.rs`), như `uploads::complete` và các handler delta
+  sync đang làm.
+- **Git Bash và Docker.** Git Bash đổi đối số bắt đầu bằng `/` thành đường dẫn Windows; với lệnh
+  `docker` có đối số dạng đó (`-v /app/storage`, `/bin/sh`) thêm `MSYS_NO_PATHCONV=1` trước lệnh.
+  Docker Desktop có sẵn `host.docker.internal` nên không cần `extra_hosts` như trên Linux (xem
+  [Chạy bằng Docker](#chạy-bằng-docker)).
+- Cách khác: cài WSL2 và làm theo đúng các bước cho Linux; môi trường này gần với CI hơn.
+
 ## Phát triển hằng ngày
 
 ### Chạy và làm mới tự động
@@ -296,8 +435,8 @@ build-dir = "F:/cache/laranas/build"
 ```
 
 Cargo tự tạo thư mục đích. Chỉ artifact trung gian chuyển đi: binary cuối vẫn nằm trong `target/`
-của dự án (`target/debug`, `target/release`, `target/dev-queue`), và `target/test-scratch` cũng ở đó.
-Giữ `build-dir` riêng cho từng dự án.
+của dự án (`target/debug`, `target/release`, `target/dev-queue`), và dữ liệu tạm của test
+(`target/<tên-test>`) cũng ở đó. Giữ `build-dir` riêng cho từng dự án.
 
 **Dọn dẹp.** Xem trước bằng `--dry-run` trước khi xóa thật (con số tổng dung lượng in ra chỉ mang
 tính tham khảo):
@@ -310,11 +449,11 @@ cargo clean               # mọi thứ, gồm cả dependency đã biên dịch
 ```
 
 - Chưa đặt `build-dir`: mọi thứ nằm trong `target/`, nên `cargo clean` xóa cả thư mục này, gồm
-  `target/dev-queue` và `target/test-scratch`.
+  `target/dev-queue` và dữ liệu tạm của test (`target/<tên-test>`).
 - Đã đặt `build-dir` trong `config.local.toml`: `cargo clean` không cờ xóa cả thư mục đó, nên lần
   build sau biên dịch lại toàn bộ dependency. Mọi biến thể `cargo clean`, kể cả khi chạy kèm
-  `--target-dir`, đều tác động tới `build-dir`; còn `target/dev-queue` và `target/test-scratch` không
-  theo `build-dir` — xóa tay hai thư mục đó khi cần.
+  `--target-dir`, đều tác động tới `build-dir`; còn `target/dev-queue` và `target/<tên-test>` không
+  theo `build-dir` — xóa tay khi cần.
 
 **Giữ cache gọn.**
 
@@ -363,13 +502,15 @@ FILESYSTEM_DISK=local
 - Framework tạo bản sao đánh số của database test (`laranas_test_1`, …) cho từng test, nên role cần
   `CREATEDB` và database trong `DATABASE_URL` không bị ghi. Bản sao giữ nguyên giữa các lần chạy và
   được dựng lại khi code (kể cả migration) đổi.
-- Bản sao được tạo bằng `CREATE DATABASE` nên dùng encoding mặc định của cluster, không kế thừa từ
-  `laranas_test`. Trên cluster không phải UTF8, test nào lưu chữ tiếng Việt sẽ báo lỗi encoding.
+- Bản sao được tạo bằng `CREATE DATABASE` nên dùng encoding và locale mặc định của cluster, không kế
+  thừa từ `laranas_test`. Trên cluster không phải UTF8, test nào lưu chữ tiếng Việt sẽ báo lỗi encoding.
   Khi đó chỉ khắc phục được ở phía cluster: dùng cluster được khởi tạo với UTF8 ngay từ đầu
   (`initdb -E UTF8` — chỉ dành cho cluster mới, khởi tạo lại cluster đang có sẽ mất dữ liệu), hoặc
   nhờ người quản trị PostgreSQL tạo lại `template1` từ `template0` với `ENCODING 'UTF8'` và locale
   phù hợp (`LC_COLLATE`, `LC_CTYPE`).
-- Tệp và disk local dùng trong test nằm ở `target/test-scratch`.
+- Tệp và disk local dùng trong test nằm ở `target/<tên-test>` của dự án, ở thư mục tạm của hệ
+  điều hành (các thư mục con `laranas-*`; trên Windows là `%TEMP%`), và một số test ghi vào chính
+  `storage/app/private` của dự án.
 - `src/testing.rs` ép `QUEUE_CONNECTION=sync`, `CACHE_STORE=memory`, `CSP_ENABLED=false` và đặt sẵn
   `APP_URL`, `URL_SIGNER_KEY`. Thứ tự ưu tiên: biến trong shell > các biến `src/testing.rs` ghi đè >
   `.env.testing`.
@@ -640,10 +781,20 @@ Kết quả phải có `guard_name='api'` và `model_type='App\Models\User'`.
 tính trên cả body). Đường delta sync (nút Mới, kéo-thả): ghi đè tệp đã có tối đa 64 MiB; tệp mới
 không giới hạn ngoài quota.
 
-**Postgres báo lỗi encoding khi lưu tên tiếng Việt.** Database không tạo bằng `UTF8`; tạo lại với
+**Postgres báo lỗi encoding khi lưu tên tiếng Việt** (`character with byte sequence 0x… in encoding
+"UTF8" has no equivalent in encoding "WIN1252"`). Database không tạo bằng `UTF8`; tạo lại với
 `ENCODING 'UTF8' TEMPLATE template0` (thêm `LC_COLLATE 'C' LC_CTYPE 'C'` trên cluster không phải
 UTF8). Riêng các bản sao database của test không tạo tay được — xem
-[Môi trường test](#môi-trường-test).
+[Môi trường test](#môi-trường-test). Trong test, lỗi này còn gặp ở `to_char()`: trên cluster có
+locale tiếng Việt (`Vietnamese_Vietnam.1252`, như cluster FlyEnv trên Windows), `to_char()` báo lỗi
+này trong mọi database `WIN1252` dù chạy được ở database `laranas` (đã tạo `UTF8`), nên dễ tưởng là
+lỗi của test. Không dùng `to_char` trong SQL của app; cast bằng `::date::text`.
 
 **Thư mục lạ trong `storage/app/tmp`.** Tiến trình bị chết giữa chừng để lại thư mục tạm (đã
 gitignore); xóa tay được khi không có request đang chạy.
+
+**`disk_p16_hash_verify_prop` báo `a different object already exists at versions/N/N on the target
+disk`, chỉ ở máy dev.** Test chuyển file vào disk mặc định, tức thư mục thật `storage/app/private`
+của dự án; object còn sót từ những lần chạy trước nằm sẵn ở đường dẫn `versions/<id>/<n>`. CI luôn
+bắt đầu từ thư mục trống nên không gặp. Xóa các object đó sau khi chắc DB dev không còn tham chiếu
+(bảng `file_versions`).
