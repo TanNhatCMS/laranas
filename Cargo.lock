@@ -5963,9 +5963,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-csp"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d969cb68faad3d942fd7ec28dffef16d294c0fe7a2328160e5dfe40cf7969fe"
+checksum = "8814804b8847fec418cd57c84ba6358b875e4969f8584b570b4f51e841327c23"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
