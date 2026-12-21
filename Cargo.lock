@@ -5948,9 +5948,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-activitylog"
-version = "0.2.5"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9443ea4b0613b2416648a38773acd6f47bed7ff9f1af8eed9e74c791c94fc11"
+checksum = "32c6d9ccbb5780bcb606a908170335a6405b1f6306cebd6cc27e69f8b83005ee"
 dependencies = [
  "laravel-rust",
  "regex",
