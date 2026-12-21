@@ -6111,9 +6111,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-suspicious-login"
-version = "0.1.6"
+version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81563ee506f426f54a7d11ef8260bc3be78cfe84e7b35aa1e8a35448414043ac"
+checksum = "81b451b965fbff374c4ff380d20a5ae658e05926bd9b331d047bb6cfc8108a76"
 dependencies = [
  "hex",
  "laravel-rust",
@@ -6332,7 +6332,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
