@@ -6089,9 +6089,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-responsecache"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5b4d82ea0b1b95f79eac5f5587c98b72826c29c850515043d053128af542e1b"
+checksum = "a19f7c12599f99200e4221b68e622f4694cc8bc29cb90f44b785d30fbd9e9400"
 dependencies = [
  "axum",
  "clap",
