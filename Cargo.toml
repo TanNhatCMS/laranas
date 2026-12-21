@@ -35,22 +35,22 @@ lopdf = { version = "0.48", default-features = false }
 fs4 = { version = "1.1.1", features = ["sync"] }
 # Remote storage disks (SFTP; FTP and WebDAV follow), proxied through a local cache disk.
 opendal = { version = "0.60", features = ["services-sftp"] }
-spatie-laravel-medialibrary = { version = "0.1.6", features = ["s3"] }
-spatie-laravel-permission = { version = "0.1.3" }
-spatie-laravel-activitylog = "0.2.5"
-spatie-laravel-responsecache = "0.1.4"
-spatie-laravel-query-builder = "0.1.2"
-spatie-laravel-suspicious-login = { version = "0.1.3", features = ["postgres"] }
-spatie-laravel-missing-page-redirector = "0.1.2"
-spatie-laravel-health = { version = "0.1.6", features = ["database-postgres"] }
-# Not used directly. Health 0.1.7 (its latest release) does not compile against package-tools 0.1.10,
-# whose `Package` became generic, and the newest releases of the other Spatie packages require 0.1.10.
-# This holds them on the last versions that build together; drop it once Health releases for 0.1.10.
-spatie-laravel-package-tools = ">=0.1.9, <0.1.11"
+spatie-laravel-medialibrary = { version = "0.1.13", features = ["s3"] }
+spatie-laravel-permission = { version = "0.1.7" }
+spatie-laravel-activitylog = "0.2.6"
+spatie-laravel-responsecache = "0.1.5"
+spatie-laravel-query-builder = "0.1.3"
+spatie-laravel-suspicious-login = { version = "0.1.7", features = ["postgres"] }
+spatie-laravel-missing-page-redirector = "0.1.3"
+spatie-laravel-health = { version = "0.1.7", features = ["database-postgres"] }
 spatie-image-optimizer = "1.0.3"
 spatie-url-signer = "1.0.1"
 spatie-temporary-directory = "1.0.2"
-spatie-laravel-csp = "0.1.1"
+spatie-laravel-csp = "0.1.2"
+
+# Health 0.1.7 does not compile against spatie-laravel-package-tools 0.1.10 (see patches/spatie-laravel-health/PATCHED.md).
+[patch.crates-io]
+spatie-laravel-health = { path = "patches/spatie-laravel-health" }
 
 [dev-dependencies]
 # Property tests; SQLite is enabled for tests only (the app itself targets Postgres).

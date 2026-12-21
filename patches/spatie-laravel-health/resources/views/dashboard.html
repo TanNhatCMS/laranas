@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="{{ theme }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>{{ application }} health</title>
+    <link rel="stylesheet" href="{{ vendor_asset('health', 'dashboard.css') }}">
+</head>
+<body>
+<main>
+    <header><span class="wordmark">spatie<span class="brand-dot">.</span></span><span>Application health</span></header>
+    <section aria-labelledby="health-heading">
+        <p class="application">{{ application }}</p>
+        <h1 id="health-heading">{{ heading }}</h1>
+        <p class="checked">{{ description }}</p>
+    </section>
+    <div class="results">
+        <table>
+            <caption>Health check results</caption>
+            <thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Result</th></tr></thead>
+            <tbody>
+            {% for result in results %}
+                <tr>
+                    <th scope="row">{{ result.label }}</th>
+                    <td><span class="status {{ result.status }}">{{ result.status }}</span></td>
+                    <td><strong>{{ result.shortSummary or result.status }}</strong><p>{{ result.notificationMessage }}</p></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <footer>Spatie Health &middot; Results reflect the last completed run, not live availability.</footer>
+</main>
+</body>
+</html>

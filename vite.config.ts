@@ -7,7 +7,7 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 
 export default defineConfig(({ isSsrBuild }) => ({
     lint: {
-        ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
+        ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**', 'patches/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },
     fmt: {
@@ -15,7 +15,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         tabWidth: 4,
         singleQuote: true,
         // `.claude/` holds local agent settings rewritten by tools, not project source.
-        ignorePatterns: ['**/*.md', 'resources/views/**', '.claude/**'],
+        ignorePatterns: ['**/*.md', 'resources/views/**', '.claude/**', 'patches/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({
