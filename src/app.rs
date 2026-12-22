@@ -1,20 +1,18 @@
 use laravel::config::filesystems::Filesystems;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{LimitUploads, PreventRequestForgery, TokenMismatch};
-use laravel::model::Model;
 use laravel::prelude::Redirect;
 use laravel::{Application, inertia, model};
-use spatie_medialibrary::{DefaultPathGenerator, MediaLibrary};
 
 use crate::config::UploadConfig;
 use crate::http::guards::AuthFailure;
 use crate::http::middleware::{BearerSkipsForgery, HandleInertiaRequests};
 use crate::http::respond;
-use crate::models::{File, User, thumbnail_collection};
+use crate::models::User;
 use crate::routes;
 use crate::services::activity_log::LOG_NAME;
 use crate::services::disk_registry::{FrameworkDisks, boot_disks};
-use crate::services::messages;
+use crate::services::{media_disks, messages};
 
 /// Thoi gian giu nhat ky hoat dong (ngay) cho `activitylog:clean`, khi
 /// `ACTIVITYLOG_CLEAN_AFTER_DAYS` khong dat.
@@ -44,7 +42,10 @@ pub fn configure() -> ApplicationBuilder {
             // hop LaraNAS: thumbnail nam tren FILESYSTEM_DISK nhu truoc, job
             // don file media chay tren queue `default` cua worker hien co.
             let mut media = config.section::<spatie_medialibrary::Config>().clone();
-            if env.get::<String>("MEDIA_DISK").is_none() {
+            if env
+                .get::<String>("MEDIA_DISK")
+                .is_none_or(|disk| disk.trim().is_empty())
+            {
                 media.disk = config.section::<Filesystems>().default.clone();
             }
             if env.get::<String>("MEDIA_QUEUE").is_none() {
@@ -73,13 +74,7 @@ pub fn configure() -> ApplicationBuilder {
             app.instance(FrameworkDisks::default());
             app.instance(crate::services::remote_disk::RemoteFakes::default());
             crate::modules::url_signing::register(app);
-            app.singleton(|app| async move {
-                let mut library = MediaLibrary::from_config(app.config());
-                library
-                    .path_generator(DefaultPathGenerator { prefix: "media".into() })
-                    .register_collection(File::META.morph, thumbnail_collection());
-                Ok(library)
-            });
+            app.singleton(|app| async move { Ok(media_disks::library(app.config())) });
         })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))

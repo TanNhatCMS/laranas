@@ -8,6 +8,7 @@
 //!   nguon), nen khong bi dem lai (Req 5.6).
 //! - Phien ban (`versions/{file}/{n}`) nam tren disk cua file nen duoc di chuyen
 //!   cung: chi khi file chinh va moi phien ban deu khop hash moi doi `disk_id`.
+//! - Thumbnail nam tren nguon di sau cac file; dich la o tu xa thi ve `FILESYSTEM_DISK`.
 //! - Dich la Default_Disk thi luu `disk_id = NULL` (quy uoc cua `file_disk`).
 use laravel::db::{self, col, values};
 use laravel::model::create;
@@ -19,7 +20,8 @@ use crate::models::{DiskMigration, File, StorageDisk};
 use crate::services::activity_log::{ActivityLogService, SUBJECT_TYPE_FILE};
 use crate::services::file_versions::{FileVersionService, hash_content};
 use crate::services::quota::parse_size;
-use crate::services::{disk_usage, file_disk, messages};
+use crate::services::thumbnails::ThumbnailService;
+use crate::services::{disk_usage, file_disk, media_disks, messages};
 
 pub const ACTION_MIGRATION_FAILED: &str = "disk_migration_failed";
 
@@ -205,6 +207,15 @@ impl DiskMigrationService {
                 .await?;
         }
 
+        let failed_thumbnails = Self::move_thumbnails(migration_id, &source, &target).await?;
+        if failed_thumbnails > 0 {
+            failed += failed_thumbnails;
+            db::table("disk_migrations")
+                .filter(col("id").eq(migration_id))
+                .update(values! { failed_files: failed })
+                .await?;
+        }
+
         let final_status = if failed > 0 { STATUS_FAILED } else { STATUS_COMPLETED };
         let now: Timestamp = laravel::now().into();
         db::query!(
@@ -222,6 +233,22 @@ impl DiskMigrationService {
         disk_usage::invalidate(source.id);
         disk_usage::invalidate(target.id);
         Ok(())
+    }
+
+    /// Chuyen thumbnail dang nam tren nguon, tra ve so ban loi (giu nguyen o nguon).
+    async fn move_thumbnails(migration_id: u64, source: &StorageDisk, target: &StorageDisk) -> laravel::Result<i64> {
+        let disk = media_disks::name_for(target);
+        let mut failed = 0_i64;
+        for media_id in media_disks::media_on(source).await? {
+            if current_status(migration_id).await? != STATUS_RUNNING {
+                break;
+            }
+            if let Err(err) = Box::pin(ThumbnailService::move_to(media_id, &disk)).await {
+                failed += 1;
+                tracing::warn!(migration_id, media_id, error = %err, "could not move thumbnail");
+            }
+        }
+        Ok(failed)
     }
 
     /// Copy file va moi phien ban -> so hash tung object -> doi `disk_id` ->
