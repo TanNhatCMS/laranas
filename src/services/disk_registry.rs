@@ -578,7 +578,7 @@ impl DiskRegistry {
             }
         }
         if input.is_enabled == Some(false) {
-            ensure_no_thumbnails(id).await?;
+            ensure_no_thumbnails(&disk).await?;
         }
 
         let name = match input.name.as_deref().map(str::trim) {
@@ -661,7 +661,7 @@ impl DiskRegistry {
         if files > 0 || version_count(&disk).await? > 0 || blob_count(&disk).await? > 0 {
             return Err(DiskError::HasFiles(files));
         }
-        ensure_no_thumbnails(id).await?;
+        ensure_no_thumbnails(&disk).await?;
         // `placement_rules.disk_id` khong co ON DELETE: xoa luc con rule se loi FK.
         let rules = db::query!("SELECT COUNT(*) FROM placement_rules WHERE disk_id = {id}")
             .scalar::<i64>()
@@ -915,8 +915,8 @@ impl DiskRegistry {
     }
 }
 
-async fn ensure_no_thumbnails(id: u64) -> Result<(), DiskError> {
-    match media_disks::media_count(id).await? {
+async fn ensure_no_thumbnails(disk: &StorageDisk) -> Result<(), DiskError> {
+    match media_disks::media_count(disk).await? {
         0 => Ok(()),
         count => Err(DiskError::HasThumbnails(count)),
     }

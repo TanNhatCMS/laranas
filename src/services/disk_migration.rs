@@ -239,7 +239,7 @@ impl DiskMigrationService {
     async fn move_thumbnails(migration_id: u64, source: &StorageDisk, target: &StorageDisk) -> laravel::Result<i64> {
         let disk = media_disks::name_for(target);
         let mut failed = 0_i64;
-        for media_id in media_disks::media_on(source.id).await? {
+        for media_id in media_disks::media_on(source).await? {
             if current_status(migration_id).await? != STATUS_RUNNING {
                 break;
             }

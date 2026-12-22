@@ -3,6 +3,7 @@
 mod support;
 
 use app::models::{DiskMigration, File, StorageDisk, THUMBNAIL_COLLECTION, User};
+use app::services::default_disk_seed::ensure_default_disk;
 use app::services::disk_migration::DiskMigrationService;
 use app::services::disk_registry::{DiskError, DiskRegistry, UpdateDiskInput, framework_disk, framework_disk_name};
 use app::services::media_disks;
@@ -231,5 +232,63 @@ async fn thumbnails_that_cannot_be_read_fail_the_migration_and_stay(app: Applica
 
     assert_eq!((done.status.as_str(), done.failed_files), ("failed", 1));
     assert_eq!(thumbnail_of(&file).await?.expect("thumbnail").id, media.id);
+    Ok(())
+}
+
+async fn default_disk() -> laravel::Result<StorageDisk> {
+    ensure_default_disk().await?;
+    StorageDisk::query()
+        .filter(StorageDisk::is_default.eq(true))
+        .first_or_fail()
+        .await
+}
+
+/// With `MEDIA_DISK` unset the row names `FILESYSTEM_DISK`, not `disk_<id>`.
+#[laravel::test]
+async fn thumbnails_of_the_default_disk_block_disabling_and_move_with_a_migration(
+    _app: Application,
+) -> laravel::Result<()> {
+    let _local = storage::fake(DEFAULT_DISK)?;
+    let default = default_disk().await?;
+    let (files, target) = (support::local_disk().await?, support::local_disk().await?);
+    let file = image_on(&files).await?;
+    ThumbnailService::generate(file.id).await?;
+    let before = thumbnail_of(&file).await?.expect("thumbnail");
+    assert_eq!(before.disk, DEFAULT_DISK);
+
+    let disable = UpdateDiskInput {
+        is_enabled: Some(false),
+        ..UpdateDiskInput::default()
+    };
+    assert!(matches!(
+        DiskRegistry::update(None, default.id, disable).await,
+        Err(DiskError::HasThumbnails(1))
+    ));
+
+    let done = migrate(&default, &target).await?;
+
+    assert_eq!(done.status, "completed");
+    let after = thumbnail_of(&file).await?.expect("thumbnail");
+    assert_eq!(after.disk, framework_disk_name(target.id));
+    assert!(framework_disk(&target)?.exists(&after.original_path).await?);
+    assert!(!storage::exists(&before.original_path).await?);
+    Ok(())
+}
+
+#[laravel::test]
+async fn migrating_the_default_disk_to_a_remote_disk_leaves_its_thumbnails(_app: Application) -> laravel::Result<()> {
+    let _local = storage::fake(DEFAULT_DISK)?;
+    let default = default_disk().await?;
+    let files = support::local_disk().await?;
+    let remote = StorageDisk::factory().sftp().create().await?;
+    let file = image_on(&files).await?;
+    ThumbnailService::generate(file.id).await?;
+    let before = thumbnail_of(&file).await?.expect("thumbnail");
+
+    let done = migrate(&default, &remote).await?;
+
+    assert_eq!(done.status, "completed");
+    assert_eq!(thumbnail_of(&file).await?.expect("thumbnail").id, before.id);
+    assert!(storage::exists(&before.original_path).await?);
     Ok(())
 }

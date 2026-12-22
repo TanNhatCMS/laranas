@@ -171,7 +171,7 @@ impl ThumbnailService {
         Ok(())
     }
 
-    /// Chuyen dong media `media_id` sang disk `disk`. Object da mat thi chi xoa dong: lan
+    /// Chuyen dong media `media_id` sang disk `disk` (da o do thi bo qua). Object da mat thi chi xoa dong: lan
     /// xem sau xep job tao lai. Dong bi khoa de lan sinh lai cung luc khong bi ghi de.
     pub async fn move_to(media_id: i64, disk: &str) -> laravel::Result<()> {
         let library = library().await?;
@@ -184,6 +184,9 @@ impl ThumbnailService {
             let Some(media) = locked.map(|row| row.data) else {
                 return Ok(());
             };
+            if media.disk == disk {
+                return Ok(());
+            }
             if !media_disks::open(&media.disk)
                 .await?
                 .exists(&media.original_path)

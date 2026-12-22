@@ -88,19 +88,27 @@ pub async fn open(name: &str) -> laravel::Result<storage::Disk> {
     framework_disk(&disk)
 }
 
-/// Ten disk nhan thumbnail khi du lieu chuyen sang `disk` (Default_Disk la `FILESYSTEM_DISK`).
+/// Ten disk nhan thumbnail khi du lieu chuyen sang `disk`: Default_Disk la
+/// `FILESYSTEM_DISK`, o tu xa khong giu thumbnail nen cung ve do.
 pub fn name_for(disk: &StorageDisk) -> String {
-    if disk.is_default {
+    if disk.is_default || is_remote_driver(&disk.driver) {
         default_name()
     } else {
         framework_disk_name(disk.id)
     }
 }
 
-/// Id cac dong `media` nam tren Storage_Disk `disk_id`.
-pub async fn media_on(disk_id: u64) -> laravel::Result<Vec<i64>> {
-    let name = framework_disk_name(disk_id);
-    db::query!("SELECT id FROM media WHERE data ->> 'disk' = {name} ORDER BY id")
+/// Hai ten ma dong `media` co the ghi cho `disk`: `disk_<id>`, va `FILESYSTEM_DISK` khi la Default_Disk.
+fn saved_names(disk: &StorageDisk) -> (String, String) {
+    let name = framework_disk_name(disk.id);
+    let alias = if disk.is_default { default_name() } else { name.clone() };
+    (name, alias)
+}
+
+/// Id cac dong `media` nam tren `disk`.
+pub async fn media_on(disk: &StorageDisk) -> laravel::Result<Vec<i64>> {
+    let (name, alias) = saved_names(disk);
+    db::query!("SELECT id FROM media WHERE data ->> 'disk' IN ({name}, {alias}) ORDER BY id")
         .select()
         .await?
         .iter()
@@ -108,10 +116,12 @@ pub async fn media_on(disk_id: u64) -> laravel::Result<Vec<i64>> {
         .collect()
 }
 
-pub async fn media_count(disk_id: u64) -> laravel::Result<i64> {
-    let name = framework_disk_name(disk_id);
-    Ok(db::query!("SELECT COUNT(*) FROM media WHERE data ->> 'disk' = {name}")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0))
+pub async fn media_count(disk: &StorageDisk) -> laravel::Result<i64> {
+    let (name, alias) = saved_names(disk);
+    Ok(
+        db::query!("SELECT COUNT(*) FROM media WHERE data ->> 'disk' IN ({name}, {alias})")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(0),
+    )
 }
