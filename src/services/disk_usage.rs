@@ -124,14 +124,14 @@ pub async fn usage(disk: &StorageDisk) -> laravel::Result<DiskUsage> {
                 },
             }
         }
-        // Remote disks report no free space; the admin sets `quota_bytes` and LaraNAS counts its own files.
+        // SFTP reports no free space; the admin sets `quota_bytes` and LaraNAS counts its own files.
         DiskConfig::Sftp(_) => DiskUsage {
             total: None,
             free: None,
             used: used_by_files,
             files_count,
         },
-        DiskConfig::S3(_) => match disk_capacity::fetch(disk).await {
+        DiskConfig::S3(_) | DiskConfig::Webdav(_) => match disk_capacity::fetch(disk).await {
             Some(space) => DiskUsage {
                 total: space.total,
                 free: space.free,

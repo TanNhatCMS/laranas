@@ -1,4 +1,4 @@
-//! Remote disks (SFTP; FTP and WebDAV follow) proxied through a local cache disk.
+//! Remote disks (SFTP and WebDAV; FTP follows) proxied through a local cache disk.
 //!
 //! - Writes land in the cache disk's `remote/<id>/upload/` area and a `remote_syncs` row; the
 //!   request returns at once and `RemoteSyncJob` pushes the bytes later. An `upload` row keeps its
@@ -19,10 +19,12 @@ use opendal::{ErrorKind, Operator};
 
 use crate::models::StorageDisk;
 use crate::services::disk_registry::{
-    DiskConfig, DiskError, ROLE_CACHE, SftpDiskConfig, decrypt_secret, framework_disk, is_remote_driver,
+    DiskConfig, DiskError, ROLE_CACHE, SftpDiskConfig, WebdavDiskConfig, decrypt_secret, framework_disk,
+    is_remote_driver,
 };
 use crate::services::disk_usage;
 use crate::services::storage::StorageError;
+use crate::services::webdav_disk;
 
 pub const STATUS_UPLOAD: &str = "upload";
 pub const STATUS_DELETE: &str = "delete";
@@ -266,17 +268,35 @@ pub fn sftp_operator(config: &SftpDiskConfig) -> Result<Operator, DiskError> {
     Operator::new(builder).map_err(|err| DiskError::InvalidConfig(format!("Cấu hình SFTP không hợp lệ: {err}")))
 }
 
-async fn operator_for(disk: &StorageDisk) -> Result<Operator, DiskError> {
+pub fn operator(config: &DiskConfig) -> Result<Operator, DiskError> {
+    match config {
+        DiskConfig::Sftp(config) => sftp_operator(config),
+        DiskConfig::Webdav(config) => webdav_disk::operator(config),
+        DiskConfig::Local(_) | DiskConfig::S3(_) => {
+            Err(DiskError::InvalidConfig("Ổ đĩa không phải ổ từ xa.".to_string()))
+        }
+    }
+}
+
+/// The operator of a remote disk, plus its config when uploads go through `webdav_disk::put_file`.
+async fn connect(disk: &StorageDisk) -> Result<(Operator, Option<WebdavDiskConfig>), DiskError> {
     if let Some(operator) = faked(disk.id).await {
-        return Ok(operator);
+        return Ok((operator, None));
     }
-    match DiskConfig::from_json(&disk.driver, &disk.config)? {
-        DiskConfig::Sftp(config) => sftp_operator(&config),
-        _ => Err(DiskError::InvalidConfig(format!(
-            "Ổ đĩa {} không phải ổ từ xa.",
-            disk.id
-        ))),
+    let config = DiskConfig::from_json(&disk.driver, &disk.config)?;
+    let operator = operator(&config)?;
+    let webdav = match config {
+        DiskConfig::Webdav(config) => Some(config),
+        _ => None,
+    };
+    Ok((operator, webdav))
+}
+
+fn probe_error(action: &str, err: &opendal::Error) -> String {
+    if err.kind() == ErrorKind::PermissionDenied {
+        return format!("{action}: máy chủ từ chối, hãy kiểm tra tài khoản, mật khẩu và quyền ghi.");
     }
+    format!("{action}: {err}")
 }
 
 /// Write, read back and delete a probe object directly on the remote (no cache).
@@ -287,15 +307,15 @@ pub async fn probe_operator(operator: &Operator) -> Result<(), String> {
     operator
         .write(&key, payload)
         .await
-        .map_err(|err| format!("Không ghi được tệp thử: {err}"))?;
+        .map_err(|err| probe_error("Không ghi được tệp thử", &err))?;
     let read = operator
         .read(&key)
         .await
-        .map_err(|err| format!("Không đọc lại được tệp thử: {err}"));
+        .map_err(|err| probe_error("Không đọc lại được tệp thử", &err));
     let removed = operator
         .delete(&key)
         .await
-        .map_err(|err| format!("Không xóa được tệp thử: {err}"));
+        .map_err(|err| probe_error("Không xóa được tệp thử", &err));
     if read?.to_bytes().as_ref() != payload.as_bytes() {
         return Err("Nội dung tệp thử đọc lại không khớp.".to_string());
     }
@@ -304,7 +324,7 @@ pub async fn probe_operator(operator: &Operator) -> Result<(), String> {
 
 /// Health probe of a remote disk, straight against the server.
 pub async fn probe(disk: &StorageDisk) -> Result<(), String> {
-    let operator = operator_for(disk).await.map_err(|err| err.to_string())?;
+    let (operator, _) = connect(disk).await.map_err(|err| err.to_string())?;
     probe_operator(&operator).await
 }
 
@@ -322,6 +342,7 @@ async fn ensure_parent(operator: &Operator, path: &str) {
 pub struct RemoteDisk {
     disk_id: u64,
     operator: Operator,
+    webdav: Option<WebdavDiskConfig>,
     cache: CacheDisk,
 }
 
@@ -352,12 +373,13 @@ pub async fn open(disk: &StorageDisk) -> Result<RemoteDisk, StorageError> {
     if !is_remote_driver(&disk.driver) {
         return Err(StorageError::Other(laravel::Error::msg("not a remote disk")));
     }
-    let operator = operator_for(disk)
+    let (operator, webdav) = connect(disk)
         .await
         .map_err(|err| StorageError::Other(laravel::Error::msg(err.to_string())))?;
     Ok(RemoteDisk {
         disk_id: disk.id,
         operator,
+        webdav,
         cache: cache_disk().await?,
     })
 }
@@ -517,8 +539,17 @@ impl RemoteDisk {
             };
         }
         let cache_path = pending.cache_path.as_deref().ok_or_else(|| not_found(&pending.path))?;
-        let mut file = self.cache.disk.read_stream(cache_path).await?;
         ensure_parent(&self.operator, &pending.path).await;
+        if let Some(webdav) = &self.webdav {
+            let file = self
+                .cache
+                .disk
+                .path(cache_path)?
+                .ok_or_else(|| laravel::Error::msg("Ổ cache của ổ WebDAV phải là ổ local."))?;
+            let size = self.cache.disk.size(cache_path).await?;
+            return webdav_disk::put_file(webdav, &pending.path, &file, size).await;
+        }
+        let mut file = self.cache.disk.read_stream(cache_path).await?;
         let mut writer = self
             .operator
             .writer(&pending.path)

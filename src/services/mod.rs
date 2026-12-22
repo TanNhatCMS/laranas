@@ -36,3 +36,4 @@ pub mod thumbnails;
 pub mod trash_purge;
 pub mod upload_paths;
 pub mod upload_sessions;
+pub mod webdav_disk;

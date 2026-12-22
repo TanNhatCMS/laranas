@@ -10,13 +10,15 @@ use serde_json::{Value, json};
 use crate::config::DiskSourcesConfig;
 use crate::services::disk_registry::{
     DiskConfig, DiskError, DiskExtras, KNOWN_HOSTS_STRATEGIES, LocalDiskConfig, ROLE_CACHE, S3DiskConfig,
-    SftpDiskConfig, encrypt_secret,
+    SftpDiskConfig, WebdavDiskConfig, encrypt_secret,
 };
+use crate::services::webdav_disk;
 
-/// Loai nguon da ho tro. `sftp` la o tu xa, doc/ghi qua o cache local (`remote_disk`).
-pub const KINDS: [&str; 8] = [
+/// Loai nguon da ho tro. `sftp` va `webdav` la o tu xa, doc/ghi qua o cache local (`remote_disk`).
+pub const KINDS: [&str; 9] = [
     "local",
     "sftp",
+    "webdav",
     "amazon_s3",
     "s3_compatible",
     "r2",
@@ -26,7 +28,7 @@ pub const KINDS: [&str; 8] = [
 ];
 
 /// Loai nam trong ke hoach nhung chua co lop ket noi.
-pub const PLANNED_KINDS: [&str; 2] = ["webdav", "ftp"];
+pub const PLANNED_KINDS: [&str; 1] = ["ftp"];
 
 /// Khoa cua nguon suy ra tu `AWS_*` (khong nam trong `DISK_SOURCES`).
 pub const ENV_SOURCE_KEY: &str = "env";
@@ -70,7 +72,7 @@ pub struct Source {
     pub password: Option<String>,
     #[serde(default)]
     pub key_path: Option<String>,
-    /// SFTP: thu muc goc tren may chu (rong = thu muc cua tai khoan).
+    /// SFTP, WebDAV: thu muc goc tren may chu (rong = thu muc cua tai khoan / goc cua `endpoint`).
     #[serde(default)]
     pub root: Option<String>,
     /// SFTP: `strict` | `add` (mac dinh) | `accept`.
@@ -79,6 +81,9 @@ pub struct Source {
     /// `cache`: o local lam bo nho dem cho o tu xa. Chi hop le voi `kind = local`.
     #[serde(default)]
     pub role: Option<String>,
+    /// WebDAV: so giay cho moi yeu cau (mac dinh 30).
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
     #[serde(skip)]
     pub from_env: bool,
 }
@@ -117,6 +122,7 @@ impl Source {
         match self.kind.as_str() {
             "local" => "local",
             "sftp" => "sftp",
+            "webdav" => "webdav",
             _ => "s3",
         }
     }
@@ -174,6 +180,9 @@ impl Source {
         }
         if self.kind == "sftp" {
             return Ok((DiskConfig::Sftp(self.to_sftp()?), extras));
+        }
+        if self.kind == "webdav" {
+            return Ok((DiskConfig::Webdav(self.to_webdav()?), extras));
         }
         let bucket = clean(&self.bucket).ok_or_else(|| incomplete("bucket"))?;
         let endpoint = self.endpoint();
@@ -239,6 +248,34 @@ impl Source {
             known_hosts,
         })
     }
+
+    /// WebDAV config: the endpoint is required. No username and no password means anonymous access;
+    /// a password alone is a mistake.
+    fn to_webdav(&self) -> Result<WebdavDiskConfig, DiskError> {
+        let incomplete = |field: &str| DiskError::InvalidConfig(format!("Nguồn \"{}\" thiếu {field}.", self.key));
+        let endpoint = clean(&self.endpoint).ok_or_else(|| incomplete("endpoint"))?;
+        webdav_disk::validate_endpoint(&endpoint)?;
+        let username = clean(&self.username);
+        let password = self.password.clone().filter(|p| !p.is_empty());
+        if username.is_none() && password.is_some() {
+            return Err(incomplete("username"));
+        }
+        let timeout_secs = self.timeout_secs.unwrap_or(webdav_disk::DEFAULT_TIMEOUT_SECS);
+        if !(1..=webdav_disk::MAX_TIMEOUT_SECS).contains(&timeout_secs) {
+            return Err(DiskError::InvalidConfig(format!(
+                "Nguồn \"{}\": thời gian chờ phải từ 1 đến {} giây.",
+                self.key,
+                webdav_disk::MAX_TIMEOUT_SECS
+            )));
+        }
+        Ok(WebdavDiskConfig {
+            endpoint,
+            root: clean(&self.root).unwrap_or_default(),
+            username,
+            password_encrypted: password.as_deref().map(encrypt_secret).transpose()?,
+            timeout_secs,
+        })
+    }
 }
 
 /// Nguon suy ra tu `AWS_*` / `FILESYSTEM_DISK=s3` neu bucket da duoc cau hinh.
@@ -277,6 +314,7 @@ fn env_source() -> Option<Source> {
         root: None,
         known_hosts: None,
         role: None,
+        timeout_secs: None,
         from_env: true,
     })
 }

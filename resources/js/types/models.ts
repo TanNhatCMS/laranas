@@ -81,7 +81,7 @@ export interface SharedProps {
     [key: string]: unknown;
 }
 
-export type DiskDriver = 'local' | 's3';
+export type DiskDriver = 'local' | 's3' | 'sftp' | 'webdav';
 export type DiskHealthStatus = 'online' | 'degraded' | 'offline';
 export type DiskUsageLevel = 'ok' | 'yellow' | 'red';
 

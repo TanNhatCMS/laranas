@@ -42,7 +42,7 @@ Lịch trình hiện có (`cargo run -- schedule:list -v`, giờ UTC):
 | Tác vụ | Nhịp |
 | --- | --- |
 | `DiskHealthCheckJob` | mỗi 5 phút |
-| `RemoteSyncJob` (đẩy ghi chờ lên ổ SFTP) | mỗi phút |
+| `RemoteSyncJob` (đẩy ghi chờ lên ổ SFTP, WebDAV) | mỗi phút |
 | `UploadSessionExpiryJob` | mỗi giờ |
 | `TrashPurgeJob` (xóa vĩnh viễn mục trong thùng rác quá hạn) | mỗi ngày, 00:00 |
 | `ChunkGcJob` / `ChunkTierJob` | mỗi ngày, 02:30 / 03:30 |
@@ -571,10 +571,15 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
 
 - Nguồn ổ đĩa do hệ thống khai báo qua `DISK_SOURCES` (một mảng JSON trên một dòng, xem ví dụ trong
   [`.env.example`](../.env.example)); khóa bí mật chỉ nằm trong biến này, không nhập trên giao diện.
-  Các `kind`: `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`
-  (`webdav` và `ftp` đã lên kế hoạch, chưa dùng được).
+  Các `kind`: `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`,
+  `webdav` (`ftp` đã lên kế hoạch, chưa dùng được).
 - Ổ từ xa `sftp` được đọc và ghi qua một ổ cache local; ghi chờ được đẩy lên máy chủ SFTP bởi
   `RemoteSyncJob` mỗi phút. Khóa riêng là đường dẫn tệp trên máy chủ chạy LaraNAS, không lưu trong DB.
+- Ổ `webdav` (Nextcloud, Synology, QNAP, Apache…) dùng cùng cơ chế cache và `RemoteSyncJob`. Khai báo
+  `endpoint` (`http(s)://máy-chủ[:cổng]`), `root` (đường dẫn, ví dụ `/remote.php/dav/files/tên`),
+  `username` và `password` (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Mật khẩu
+  được mã hóa bằng `APP_KEY`. Chứng chỉ HTTPS phải hợp lệ với hệ điều hành; chứng chỉ tự ký chưa thêm
+  vào kho tin cậy sẽ bị từ chối. Tệp có sẵn trên NAS không được nhập vào LaraNAS.
 - `DISKS_MAX_LOCAL_MOUNT_ROOT` (tùy chọn): giới hạn `mount_path` của ổ local phải nằm trong thư mục
   này.
 

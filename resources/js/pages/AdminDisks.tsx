@@ -95,6 +95,8 @@ export interface DiskSource {
     bucket: string | null;
     region: string;
     mount_path: string | null;
+    host?: string | null;
+    root?: string | null;
     capacity_api: boolean;
 }
 
@@ -112,7 +114,7 @@ export const SOURCE_KIND_LABEL: Record<string, string> = {
 };
 
 /** Loai ket noi chua co backend (dot 2): hien trong danh sach nhung khong chon duoc. */
-const PLANNED_KINDS = ['webdav', 'sftp', 'ftp'];
+const PLANNED_KINDS = ['sftp', 'ftp'];
 
 const KIND_ORDER = [
     'local',
@@ -157,9 +159,20 @@ interface DiskForm {
     secret_key: string;
     account_id: string;
     api_token: string;
+    /** WebDAV: dia chi tach thanh giao thuc, may chu, cong va duong dan. */
+    https: boolean;
+    host: string;
+    port: string;
+    root: string;
+    username: string;
+    password: string;
+    anonymous: boolean;
+    timeout_secs: string;
     /** Gioi han upload, GiB; chuoi rong = khong gioi han. */
     quota_gb: string;
 }
+
+type SetField = <K extends keyof DiskForm>(key: K, value: DiskForm[K]) => void;
 
 const EMPTY_FORM: DiskForm = {
     id: null,
@@ -179,8 +192,43 @@ const EMPTY_FORM: DiskForm = {
     secret_key: '',
     account_id: '',
     api_token: '',
+    https: true,
+    host: '',
+    port: '',
+    root: '',
+    username: '',
+    password: '',
+    anonymous: false,
+    timeout_secs: '30',
     quota_gb: '',
 };
+
+/** Tach dia chi day du (dan tu trinh duyet hoac trang cai dat NAS) vao tung o; `null` neu khong phai URL. */
+function splitAddress(value: string): Pick<DiskForm, 'https' | 'host' | 'port' | 'root'> | null {
+    if (!/^https?:\/\/./i.test(value.trim())) return null;
+    try {
+        const url = new URL(value.trim());
+        return {
+            https: url.protocol === 'https:',
+            host: url.hostname,
+            port: url.port,
+            root: url.pathname === '/' ? '' : decodeURIComponent(url.pathname),
+        };
+    } catch {
+        return null;
+    }
+}
+
+function webdavBody(form: DiskForm): Record<string, unknown> {
+    const port = form.port.trim();
+    return {
+        kind: 'webdav',
+        endpoint: `${form.https ? 'https' : 'http'}://${form.host.trim()}${port ? `:${port}` : ''}`,
+        root: form.root.trim(),
+        timeout_secs: Number(form.timeout_secs),
+        ...(form.anonymous ? {} : { username: form.username.trim(), password: form.password }),
+    };
+}
 
 /** Than yeu cau tao o dia theo che do dang chon; truong rong duoc bo de backend dung mac dinh theo loai. */
 function createBody(form: DiskForm): Record<string, unknown> {
@@ -191,6 +239,7 @@ function createBody(form: DiskForm): Record<string, unknown> {
     };
     if (form.mode === 'source') return { ...base, source: form.source };
     if (form.kind === 'local') return { ...base, kind: 'local', mount_path: form.mount_path };
+    if (form.kind === 'webdav') return { ...base, ...webdavBody(form) };
     const fields: Record<string, unknown> = {
         endpoint: form.endpoint,
         bucket: form.bucket,
@@ -228,6 +277,14 @@ function QuotaLine({ disk }: { disk: StorageDisk }) {
 
 const inputCls = 'soft-input';
 
+function sourceAddress(source: DiskSource): string {
+    if (source.driver === 'local') return `Thư mục: ${source.mount_path ?? '—'}`;
+    if (source.driver === 'webdav' || source.driver === 'sftp') {
+        return `Máy chủ ${source.endpoint ?? source.host ?? '—'}${source.root ? ` · Đường dẫn ${source.root}` : ''}`;
+    }
+    return `Bucket ${source.bucket ?? '—'} tại ${source.endpoint ?? 'Amazon S3'} (${source.region})`;
+}
+
 function SourcePicker({
     sources,
     value,
@@ -262,9 +319,7 @@ function SourcePicker({
             </select>
             {selected && (
                 <p className="text-xs text-gray-500">
-                    {selected.driver === 'local'
-                        ? `Thư mục: ${selected.mount_path ?? '—'}`
-                        : `Bucket ${selected.bucket ?? '—'} tại ${selected.endpoint ?? 'Amazon S3'} (${selected.region})`}
+                    {sourceAddress(selected)}
                     {selected.capacity_api ? ' · Đọc được dung lượng từ nhà cung cấp.' : ''}
                 </p>
             )}
@@ -272,16 +327,107 @@ function SourcePicker({
     );
 }
 
+/** Dia chi, tai khoan va thoi gian cho cua may chu WebDAV. */
+function WebdavFields({ form, set }: { form: DiskForm; set: SetField }) {
+    function setHost(value: string) {
+        const address = splitAddress(value);
+        if (!address) {
+            set('host', value);
+            return;
+        }
+        set('https', address.https);
+        set('host', address.host);
+        set('port', address.port);
+        set('root', address.root);
+    }
+    return (
+        <>
+            <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.https} onChange={(e) => set('https', e.target.checked)} />
+                Kết nối bảo mật (HTTPS)
+            </label>
+            {!form.https && (
+                <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
+                    HTTP gửi mật khẩu và dữ liệu không mã hóa. Chỉ dùng trong mạng nội bộ tin cậy.
+                </p>
+            )}
+            <div className="flex gap-2">
+                <input
+                    value={form.host}
+                    onChange={(e) => setHost(e.target.value)}
+                    placeholder="Máy chủ — nas.example.com, hoặc dán cả địa chỉ"
+                    aria-label="Máy chủ"
+                    required
+                    className={inputCls}
+                />
+                <input
+                    type="number"
+                    min="1"
+                    max="65535"
+                    value={form.port}
+                    onChange={(e) => set('port', e.target.value)}
+                    placeholder={form.https ? '443' : '80'}
+                    aria-label="Cổng"
+                    className={inputCls}
+                    style={{ maxWidth: 120 }}
+                />
+            </div>
+            <input
+                value={form.root}
+                onChange={(e) => set('root', e.target.value)}
+                placeholder="Đường dẫn — /remote.php/dav/files/tên (tùy chọn)"
+                aria-label="Đường dẫn"
+                className={inputCls}
+            />
+            <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.anonymous} onChange={(e) => set('anonymous', e.target.checked)} />
+                Ẩn danh (không cần tài khoản)
+            </label>
+            {!form.anonymous && (
+                <>
+                    <input
+                        value={form.username}
+                        onChange={(e) => set('username', e.target.value)}
+                        placeholder="Tên tài khoản"
+                        aria-label="Tên tài khoản"
+                        autoComplete="off"
+                        required
+                        className={inputCls}
+                    />
+                    <input
+                        value={form.password}
+                        onChange={(e) => set('password', e.target.value)}
+                        placeholder="Mật khẩu"
+                        aria-label="Mật khẩu"
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                        className={inputCls}
+                    />
+                </>
+            )}
+            <label className="block text-sm">
+                Thời gian chờ (giây)
+                <input
+                    type="number"
+                    min="1"
+                    max="600"
+                    required
+                    aria-label="Thời gian chờ (giây)"
+                    value={form.timeout_secs}
+                    onChange={(e) => set('timeout_secs', e.target.value)}
+                    className={`${inputCls} mt-1`}
+                />
+            </label>
+        </>
+    );
+}
+
 /** Chon loai ket noi va nhap thong tin cho mot o dia moi (moi o dia co bo thong tin rieng). */
-function ConnectionFields({
-    form,
-    set,
-}: {
-    form: DiskForm;
-    set: <K extends keyof DiskForm>(key: K, value: DiskForm[K]) => void;
-}) {
+function ConnectionFields({ form, set }: { form: DiskForm; set: SetField }) {
     const planned = PLANNED_KINDS.includes(form.kind);
     const isLocal = form.kind === 'local';
+    const isWebdav = form.kind === 'webdav';
     return (
         <div className="space-y-3">
             <select
@@ -314,7 +460,8 @@ function ConnectionFields({
                     className={inputCls}
                 />
             )}
-            {!isLocal && !planned && (
+            {isWebdav && <WebdavFields form={form} set={set} />}
+            {!isLocal && !isWebdav && !planned && (
                 <>
                     {form.kind !== 'amazon_s3' && (
                         <input
@@ -528,8 +675,7 @@ export default function AdminDisks() {
         if (done?.report) setReports((prev) => ({ ...prev, [disk.id]: done.report }));
     }
 
-    const set = <K extends keyof DiskForm>(key: K, value: DiskForm[K]) =>
-        setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
+    const set: SetField = (key, value) => setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
 
     return (
         <AdminShell

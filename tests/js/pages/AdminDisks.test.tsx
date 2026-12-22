@@ -74,7 +74,7 @@ describe('AdminDisks add disk', () => {
         for (const label of ['Amazon S3', 'S3 Compatible', 'Cloudflare R2', 'iDrive e2', 'MinIO', 'RustFS']) {
             expect(labels).toContain(label);
         }
-        expect(labels).toContain('NAS - WebDAV (chưa hỗ trợ)');
+        expect(labels).toContain('NAS - WebDAV');
 
         fireEvent.change(kind, { target: { value: 'rustfs' } });
         fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'RustFS 2' } });
@@ -99,6 +99,57 @@ describe('AdminDisks add disk', () => {
             access_key: 'ak',
             secret_key: 'sk',
         });
+    });
+
+    async function openWebdav() {
+        render(<AdminDisks />);
+        await screen.findByText('Archive');
+        fireEvent.click(screen.getByRole('button', { name: 'Thêm ổ đĩa' }));
+        fireEvent.change(await screen.findByRole('combobox', { name: 'Loại kết nối' }), {
+            target: { value: 'webdav' },
+        });
+        fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'NAS' } });
+    }
+
+    async function submitted() {
+        fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+        await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/admin/disks/create')).toBe(true));
+        return calls.find((c) => c.path === '/api/v1/admin/disks/create')?.body;
+    }
+
+    it('splits a pasted WebDAV address and sends the account', async () => {
+        await openWebdav();
+        fireEvent.change(screen.getByLabelText('Máy chủ'), {
+            target: { value: 'http://nas.local:5005/kho%20chung' },
+        });
+        expect((screen.getByLabelText('Máy chủ') as HTMLInputElement).value).toBe('nas.local');
+        screen.getByText(/HTTP gửi mật khẩu và dữ liệu không mã hóa/);
+        fireEvent.change(screen.getByLabelText('Tên tài khoản'), { target: { value: 'nas' } });
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: ' p w ' } });
+
+        expect(await submitted()).toEqual({
+            kind: 'webdav',
+            name: 'NAS',
+            read_only: false,
+            quota_bytes: null,
+            endpoint: 'http://nas.local:5005',
+            root: '/kho chung',
+            username: 'nas',
+            password: ' p w ',
+            timeout_secs: 30,
+        });
+    });
+
+    it('sends no account for an anonymous WebDAV disk', async () => {
+        await openWebdav();
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.example.com' } });
+        fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
+        expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
+
+        const body = await submitted();
+        expect(body).toMatchObject({ endpoint: 'https://nas.example.com', root: '' });
+        expect(body).not.toHaveProperty('username');
+        expect(body).not.toHaveProperty('password');
     });
 });
 
