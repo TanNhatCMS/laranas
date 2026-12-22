@@ -30,6 +30,8 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 - Thư mục gốc trên từng ổ đĩa kèm thành viên (`POST /api/v1/admin/disks/folders`,
   `/disks/folders/create`, `/disks/folders/members`): tệp trong thư mục được đặt lên ổ đó nhờ
   placement rule, quyền thành viên theo `Folder.{id}.{role}` như Drive dùng chung.
+- `MEDIA_DISK=disk_<id>` lưu thumbnail lên một ổ của `/admin/disks` (cần `spatie-laravel-medialibrary`
+  0.1.14). Ổ còn thumbnail không xóa hay tắt được; di chuyển dữ liệu giữa hai ổ mang theo thumbnail.
 - Quota và nhà cung cấp trên ổ đĩa; bảng `maintenance_runs` ghi lần chạy gần nhất của các tác vụ
   bảo trì chunk cho dashboard admin.
 

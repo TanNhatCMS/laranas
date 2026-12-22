@@ -20,6 +20,7 @@ pub mod file_requests;
 pub mod file_versions;
 pub mod jwt;
 pub mod maintenance_runs;
+pub mod media_disks;
 pub mod messages;
 pub mod permissions;
 pub mod placement;

@@ -1,6 +1,7 @@
 //! Thumbnail_Generator (Req 10.1, 10.3, 10.6, 10.7): LaraNAS tu sinh thumbnail
 //! bang crate `image`; ban PNG luu qua medialibrary (collection `thumbnail` cua
-//! File, chi giu 1 ban) tren disk mac dinh (`FILESYSTEM_DISK`).
+//! File, chi giu 1 ban) tren `MEDIA_DISK`: disk framework hoac Storage_Disk
+//! `disk_<id>` (`services::media_disks`); bo trong = `FILESYSTEM_DISK`.
 //!
 //! - Thumbnail toi da `THUMBNAIL_MAX_DIM` x `THUMBNAIL_MAX_DIM`, giu ti le,
 //!   khong phong to anh nho.
@@ -16,16 +17,16 @@ use std::io::Cursor;
 
 use image::ImageFormat;
 use image::imageops::FilterType;
-use laravel::config::filesystems::Filesystems;
 use laravel::container::Inject;
+use laravel::db;
 use laravel::time::ToSpan;
-use spatie_medialibrary::MediaLibrary;
+use spatie_medialibrary::{MediaLibrary, MediaRecord};
 
 use crate::jobs::ThumbnailJob;
 use crate::models::{File, THUMBNAIL_COLLECTION};
 use crate::modules::image_optimizer::{OptimizerSettings, optimize_png};
 use crate::modules::temp_dir::TempDirConfig;
-use crate::services::storage as storage_service;
+use crate::services::{media_disks, storage as storage_service};
 
 /// Canh toi da cua thumbnail (Req 10.1).
 pub const THUMBNAIL_MAX_DIM: u32 = 320;
@@ -170,6 +171,36 @@ impl ThumbnailService {
         Ok(())
     }
 
+    /// Chuyen dong media `media_id` sang disk `disk`. Object da mat thi chi xoa dong: lan
+    /// xem sau xep job tao lai. Dong bi khoa de lan sinh lai cung luc khong bi ghi de.
+    pub async fn move_to(media_id: i64, disk: &str) -> laravel::Result<()> {
+        let library = library().await?;
+        db::transaction(async |_| {
+            let locked = MediaRecord::query()
+                .filter(MediaRecord::id.eq(media_id))
+                .lock_for_update()
+                .first()
+                .await?;
+            let Some(media) = locked.map(|row| row.data) else {
+                return Ok(());
+            };
+            if !media_disks::open(&media.disk)
+                .await?
+                .exists(&media.original_path)
+                .await?
+            {
+                return Ok(library.delete_media(media_id).await?);
+            }
+            let bytes = library.download(&media, "").await?.bytes;
+            library
+                .add_media_from_bytes(&media.owner, &media.file_name, bytes)
+                .to_media_collection(THUMBNAIL_COLLECTION, Some(disk))
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Xoa thumbnail kieu cu cua file (Req 10.5). Goi SAU khi transaction xoa
     /// file da commit; loi chi ghi log (khong co thumbnail thi bo qua).
     pub async fn delete(file_id: u64) {
@@ -206,11 +237,10 @@ impl ThumbnailService {
         .await
         .map_err(|err| laravel::Error::msg(format!("thumbnail task failed: {err}")))?
         .map_err(|err| laravel::Error::msg(format!("cannot create thumbnail for file {file_id}: {err}")))?;
-        let disk = laravel::config().section::<Filesystems>().default.clone();
         let lib = library().await?;
         Box::pin(async move {
             lib.add_media_from_bytes(&owner, "thumb.png", png)
-                .to_media_collection(THUMBNAIL_COLLECTION, Some(&disk))
+                .to_media_collection(THUMBNAIL_COLLECTION, None)
                 .await
         })
         .await?;

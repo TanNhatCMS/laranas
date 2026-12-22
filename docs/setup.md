@@ -578,7 +578,16 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
 - `DISKS_MAX_LOCAL_MOUNT_ROOT` (tùy chọn): giới hạn `mount_path` của ổ local phải nằm trong thư mục
   này.
 
-Thumbnail luôn nằm trên `FILESYSTEM_DISK`; `MEDIA_DISK` chỉ đặt khi muốn tách riêng.
+Thumbnail nằm trên `FILESYSTEM_DISK`, trừ khi đặt `MEDIA_DISK`:
+
+- `MEDIA_DISK=disk_<id>` (id của ổ ở `/admin/disks`, ví dụ `disk_3`) lưu thumbnail mới lên ổ đó. Chỉ
+  dùng được ổ local hoặc S3 đang bật và ghi được; ổ không dùng được thì thumbnail mới về
+  `FILESYSTEM_DISK` kèm một cảnh báo trong log.
+- Thumbnail cũ vẫn đọc ở ổ cũ. Chuyển hết sang ổ mới bằng
+  `cargo run -- laranas:thumbnails:regenerate` sau khi khởi động lại ứng dụng.
+- Ổ còn thumbnail thì không xóa hay tắt được. Bỏ ổ đó khỏi `MEDIA_DISK`, khởi động lại, rồi chạy di
+  chuyển dữ liệu: thumbnail đi cùng sang ổ đích (đích là ổ SFTP thì về `FILESYSTEM_DISK`).
+- Dung lượng thumbnail không tính vào quota của ổ.
 
 ### Chỉ mục nội dung tệp
 
