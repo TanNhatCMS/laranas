@@ -18,6 +18,7 @@ pub(super) fn disk_error(err: DiskError) -> respond::ApiResult {
         DiskError::HasFiles(_)
         | DiskError::IsDefault
         | DiskError::DisableHasFiles(_)
+        | DiskError::HasThumbnails(_)
         | DiskError::HasPlacementRules(_) => respond::fail(409, err.to_string()),
         DiskError::DriverOrMountPathLocked
         | DiskError::InvalidMountPath(_)

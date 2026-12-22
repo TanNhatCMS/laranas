@@ -21,10 +21,10 @@ use crate::services::chunk_tier::{TIER_COLD, TIER_HOT};
 use crate::services::default_disk_seed::configured_default;
 pub use crate::services::default_disk_seed::ensure_default_disk;
 use crate::services::disk_usage::{self, DiskUsage};
-use crate::services::messages;
 use crate::services::remote_disk;
 pub use crate::services::remote_disk::DiskHandle;
 use crate::services::storage::StorageError;
+use crate::services::{media_disks, messages};
 
 /// Bien moi truong gioi han thu muc goc cho `mount_path` cua disk local.
 /// `.env` khong duoc export vao process env nen bien nay phai nam trong env that.
@@ -50,6 +50,8 @@ pub enum DiskError {
     Secret,
     #[error("Không thể vô hiệu hóa ổ đĩa còn {0} tệp. Hãy chuyển tệp sang ổ khác trước.")]
     DisableHasFiles(i64),
+    #[error("{}", messages::disk_has_thumbnails(*.0))]
+    HasThumbnails(i64),
     #[error("{}", messages::disk_not_found())]
     NotFound,
     #[error("{0}")]
@@ -575,6 +577,9 @@ impl DiskRegistry {
                 return Err(DiskError::DisableHasFiles(files));
             }
         }
+        if input.is_enabled == Some(false) {
+            ensure_no_thumbnails(&disk).await?;
+        }
 
         let name = match input.name.as_deref().map(str::trim) {
             Some("") => return Err(DiskError::InvalidConfig(messages::disk_name_required())),
@@ -656,6 +661,7 @@ impl DiskRegistry {
         if files > 0 || version_count(&disk).await? > 0 || blob_count(&disk).await? > 0 {
             return Err(DiskError::HasFiles(files));
         }
+        ensure_no_thumbnails(&disk).await?;
         // `placement_rules.disk_id` khong co ON DELETE: xoa luc con rule se loi FK.
         let rules = db::query!("SELECT COUNT(*) FROM placement_rules WHERE disk_id = {id}")
             .scalar::<i64>()
@@ -906,6 +912,13 @@ impl DiskRegistry {
 
         let orphan_disk = on_disk.into_iter().filter(|p| !known.contains(p)).collect();
         Ok(RescanReport { orphan_db, orphan_disk })
+    }
+}
+
+async fn ensure_no_thumbnails(disk: &StorageDisk) -> Result<(), DiskError> {
+    match media_disks::media_count(disk).await? {
+        0 => Ok(()),
+        count => Err(DiskError::HasThumbnails(count)),
     }
 }
 

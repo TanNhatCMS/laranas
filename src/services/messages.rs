@@ -128,6 +128,12 @@ pub fn disk_not_found() -> String {
     "Không tìm thấy ổ đĩa.".to_string()
 }
 
+pub fn disk_has_thumbnails(count: i64) -> String {
+    format!(
+        "Ổ đĩa còn {count} thumbnail. Hãy bỏ ổ này khỏi MEDIA_DISK (nếu đang dùng) rồi di chuyển dữ liệu sang ổ khác trước."
+    )
+}
+
 pub fn disk_name_required() -> String {
     "Tên ổ đĩa là bắt buộc.".to_string()
 }
