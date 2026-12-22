@@ -42,9 +42,8 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
   tránh tràn stack khi lồng trong request.
 - Cảnh báo lúc boot khi chưa nạp được ổ đĩa nêu luôn tên lệnh migrate.
 - Test frontend (Vitest) chạy bằng runner của Vite Plus (`vp test`); CI dùng Bun 1.5.0.
-- Ghim `spatie-laravel-package-tools` dưới `0.1.10`: `spatie-laravel-health` 0.1.7 chưa biên dịch
-  được với `package-tools` 0.1.10, trong khi các bản mới nhất của các gói Spatie khác lại cần nó.
-  Gỡ khi Health phát hành bản tương thích.
+- Nâng `spatie-laravel-health` lên 0.1.8 (tương thích `spatie-laravel-package-tools` 0.1.10) và gỡ
+  bản vá cục bộ `patches/spatie-laravel-health`.
 - Nâng phụ thuộc: Inertia `^3.12`, TypeScript `^7.1.2`, antd `^6.7.4`, `@vitejs/plugin-react`
   `^6.3.1`, Playwright `^1.66.1`, `fast-check` 5, `zip` 9.10.0 và các crate
   `spatie-laravel-*` (Renovate).
