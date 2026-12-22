@@ -74,7 +74,6 @@ Coder handoff, including every deliberate deviation from the original).
 - **Schema builder differences from Laravel PHP:** `.constrained()` takes no table argument; `.index([...])` / `.primary([...])` take no name argument (chain `.name("...")`); foreign keys use `.references("table", ["id"])` (no `.on(...)`).
 - **`#[laravel::input]` structs used with `Valid<T>` need `#[validate(authenticated)]`** (or another authorize rule) and must be `pub` when the handler is `pub`.
 - **Migrations are forward-only** (trừ migration permission ở trên); `folders.permission` is a VARCHAR CSV (MySQL SET does not exist on PG).
-- **Commit identity (global law):** every commit in every repo is `KietNT <113796420+TanNhatCMS@users.noreply.github.com>` — never the Jarvis identity. This repo has no commits yet; do not commit/push unless the user asks.
 
 ## Spatie Rust crates (`src/modules/`)
 
