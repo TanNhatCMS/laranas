@@ -76,6 +76,7 @@ describe('AdminDisks add disk', () => {
         }
         expect(labels).toContain('NAS - WebDAV');
         expect(labels).toContain('NAS - SFTP');
+        expect(labels).toContain('NAS - FTP');
 
         fireEvent.change(kind, { target: { value: 'rustfs' } });
         fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'RustFS 2' } });
@@ -190,6 +191,42 @@ describe('AdminDisks add disk', () => {
         expect(body).toMatchObject({ host: 'nas.local', key_path: '/etc/laranas/id', known_hosts: 'accept' });
         expect(body).not.toHaveProperty('password');
         expect(body).not.toHaveProperty('port');
+    });
+
+    it('splits a pasted FTP address, warns that it is not encrypted and sends the account', async () => {
+        await openKind('ftp');
+        expect(screen.queryByText(/FTP gửi mật khẩu/)).toBeNull();
+        fireEvent.change(screen.getByLabelText('Máy chủ'), {
+            target: { value: 'ftp://nas@nas.local:2121/kho%20chung' },
+        });
+        screen.getByText(/FTP gửi mật khẩu và dữ liệu không mã hóa/);
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: ' p w ' } });
+
+        expect(await submitted()).toEqual({
+            kind: 'ftp',
+            name: 'NAS',
+            read_only: false,
+            quota_bytes: null,
+            host: 'nas.local',
+            port: 2121,
+            tls: false,
+            root: '/kho chung',
+            timeout_secs: 30,
+            username: 'nas',
+            password: ' p w ',
+        });
+    });
+
+    it('uses FTPS by default and sends no account for an anonymous FTP disk', async () => {
+        await openKind('ftp');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
+        fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
+
+        const body = await submitted();
+        expect(body).toMatchObject({ host: 'nas.local', tls: true, root: '' });
+        expect(body).not.toHaveProperty('port');
+        expect(body).not.toHaveProperty('username');
+        expect(body).not.toHaveProperty('password');
     });
 });
 

@@ -113,9 +113,6 @@ export const SOURCE_KIND_LABEL: Record<string, string> = {
     ftp: 'NAS - FTP',
 };
 
-/** Loai ket noi chua co backend (dot 2): hien trong danh sach nhung khong chon duoc. */
-const PLANNED_KINDS = ['ftp'];
-
 const KIND_ORDER = [
     'local',
     'webdav',
@@ -159,7 +156,7 @@ interface DiskForm {
     secret_key: string;
     account_id: string;
     api_token: string;
-    /** WebDAV: dia chi tach thanh giao thuc, may chu, cong va duong dan. */
+    /** WebDAV, SFTP, FTP: dia chi tach thanh giao thuc, may chu, cong va duong dan. */
     https: boolean;
     host: string;
     port: string;
@@ -168,6 +165,8 @@ interface DiskForm {
     password: string;
     anonymous: boolean;
     timeout_secs: string;
+    /** FTP: `true` = FTPS (TLS), `false` = FTP khong ma hoa. */
+    tls: boolean;
     /** SFTP: dang nhap bang mat khau hoac tep khoa rieng tren may chu LaraNAS. */
     auth: 'password' | 'key';
     key_path: string;
@@ -204,6 +203,7 @@ const EMPTY_FORM: DiskForm = {
     password: '',
     anonymous: false,
     timeout_secs: '30',
+    tls: true,
     auth: 'password',
     key_path: '',
     known_hosts: 'add',
@@ -237,9 +237,13 @@ function webdavBody(form: DiskForm): Record<string, unknown> {
     };
 }
 
-/** Tach dia chi `sftp://tai-khoan@may-chu:cong/duong-dan`; `null` neu khong phai dang nay. */
-function splitSftpAddress(value: string): Pick<DiskForm, 'host' | 'port' | 'root' | 'username'> | null {
-    if (!/^sftp:\/\/./i.test(value.trim())) return null;
+/** Tach dia chi `giao-thuc://tai-khoan@may-chu:cong/duong-dan`; `null` neu khong phai giao thuc trong `schemes`. */
+function splitAccountAddress(
+    value: string,
+    schemes: string[],
+): (Pick<DiskForm, 'host' | 'port' | 'root' | 'username'> & { scheme: string }) | null {
+    const scheme = /^(\w+):\/\/./.exec(value.trim())?.[1].toLowerCase();
+    if (!scheme || !schemes.includes(scheme)) return null;
     try {
         const url = new URL(value.trim());
         return {
@@ -247,6 +251,7 @@ function splitSftpAddress(value: string): Pick<DiskForm, 'host' | 'port' | 'root
             port: url.port,
             root: url.pathname === '/' ? '' : decodeURIComponent(url.pathname),
             username: decodeURIComponent(url.username),
+            scheme,
         };
     } catch {
         return null;
@@ -266,6 +271,19 @@ function sftpBody(form: DiskForm): Record<string, unknown> {
     };
 }
 
+function ftpBody(form: DiskForm): Record<string, unknown> {
+    const port = form.port.trim();
+    return {
+        kind: 'ftp',
+        host: form.host.trim(),
+        ...(port ? { port: Number(port) } : {}),
+        tls: form.tls,
+        root: form.root.trim(),
+        timeout_secs: Number(form.timeout_secs),
+        ...(form.anonymous ? {} : { username: form.username.trim(), password: form.password }),
+    };
+}
+
 /** Than yeu cau tao o dia theo che do dang chon; truong rong duoc bo de backend dung mac dinh theo loai. */
 function createBody(form: DiskForm): Record<string, unknown> {
     const base: Record<string, unknown> = {
@@ -277,6 +295,7 @@ function createBody(form: DiskForm): Record<string, unknown> {
     if (form.kind === 'local') return { ...base, kind: 'local', mount_path: form.mount_path };
     if (form.kind === 'webdav') return { ...base, ...webdavBody(form) };
     if (form.kind === 'sftp') return { ...base, ...sftpBody(form) };
+    if (form.kind === 'ftp') return { ...base, ...ftpBody(form) };
     const fields: Record<string, unknown> = {
         endpoint: form.endpoint,
         bucket: form.bucket,
@@ -316,7 +335,7 @@ const inputCls = 'soft-input';
 
 function sourceAddress(source: DiskSource): string {
     if (source.driver === 'local') return `Thư mục: ${source.mount_path ?? '—'}`;
-    if (source.driver === 'webdav' || source.driver === 'sftp') {
+    if (['webdav', 'sftp', 'ftp'].includes(source.driver)) {
         return `Máy chủ ${source.endpoint ?? source.host ?? '—'}${source.root ? ` · Đường dẫn ${source.root}` : ''}`;
     }
     return `Bucket ${source.bucket ?? '—'} tại ${source.endpoint ?? 'Amazon S3'} (${source.region})`;
@@ -364,7 +383,7 @@ function SourcePicker({
     );
 }
 
-/** O may chu va cong, dung chung cho WebDAV va SFTP. */
+/** O may chu va cong, dung chung cho WebDAV, SFTP va FTP. */
 function HostFields({
     form,
     set,
@@ -430,6 +449,42 @@ function PasswordField({ form, set }: { form: DiskForm; set: SetField }) {
     );
 }
 
+/** Tai khoan hoac an danh, dung chung cho WebDAV va FTP. */
+function AccountFields({ form, set }: { form: DiskForm; set: SetField }) {
+    return (
+        <>
+            <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.anonymous} onChange={(e) => set('anonymous', e.target.checked)} />
+                Ẩn danh (không cần tài khoản)
+            </label>
+            {!form.anonymous && (
+                <>
+                    <UsernameField form={form} set={set} />
+                    <PasswordField form={form} set={set} />
+                </>
+            )}
+        </>
+    );
+}
+
+function TimeoutField({ form, set }: { form: DiskForm; set: SetField }) {
+    return (
+        <label className="block text-sm">
+            Thời gian chờ (giây)
+            <input
+                type="number"
+                min="1"
+                max="600"
+                required
+                aria-label="Thời gian chờ (giây)"
+                value={form.timeout_secs}
+                onChange={(e) => set('timeout_secs', e.target.value)}
+                className={`${inputCls} mt-1`}
+            />
+        </label>
+    );
+}
+
 /** Dia chi, tai khoan va thoi gian cho cua may chu WebDAV. */
 function WebdavFields({ form, set }: { form: DiskForm; set: SetField }) {
     function setHost(value: string) {
@@ -462,29 +517,8 @@ function WebdavFields({ form, set }: { form: DiskForm; set: SetField }) {
                 aria-label="Đường dẫn"
                 className={inputCls}
             />
-            <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.anonymous} onChange={(e) => set('anonymous', e.target.checked)} />
-                Ẩn danh (không cần tài khoản)
-            </label>
-            {!form.anonymous && (
-                <>
-                    <UsernameField form={form} set={set} />
-                    <PasswordField form={form} set={set} />
-                </>
-            )}
-            <label className="block text-sm">
-                Thời gian chờ (giây)
-                <input
-                    type="number"
-                    min="1"
-                    max="600"
-                    required
-                    aria-label="Thời gian chờ (giây)"
-                    value={form.timeout_secs}
-                    onChange={(e) => set('timeout_secs', e.target.value)}
-                    className={`${inputCls} mt-1`}
-                />
-            </label>
+            <AccountFields form={form} set={set} />
+            <TimeoutField form={form} set={set} />
         </>
     );
 }
@@ -492,7 +526,7 @@ function WebdavFields({ form, set }: { form: DiskForm; set: SetField }) {
 /** Dia chi, cach dang nhap va cach kiem tra khoa may chu cua SFTP. */
 function SftpFields({ form, set }: { form: DiskForm; set: SetField }) {
     function setHost(value: string) {
-        const address = splitSftpAddress(value);
+        const address = splitAccountAddress(value, ['sftp']);
         if (!address) {
             set('host', value);
             return;
@@ -565,12 +599,51 @@ function SftpFields({ form, set }: { form: DiskForm; set: SetField }) {
     );
 }
 
+/** Dia chi, ma hoa, tai khoan va thoi gian cho cua may chu FTP. */
+function FtpFields({ form, set }: { form: DiskForm; set: SetField }) {
+    function setHost(value: string) {
+        const address = splitAccountAddress(value, ['ftp', 'ftps']);
+        if (!address) {
+            set('host', value);
+            return;
+        }
+        set('tls', address.scheme === 'ftps');
+        set('host', address.host);
+        set('port', address.port);
+        set('root', address.root);
+        if (address.username) set('username', address.username);
+    }
+    return (
+        <>
+            <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.tls} onChange={(e) => set('tls', e.target.checked)} />
+                Kết nối bảo mật (FTPS)
+            </label>
+            {!form.tls && (
+                <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
+                    FTP gửi mật khẩu và dữ liệu không mã hóa. Chỉ dùng trong mạng nội bộ tin cậy.
+                </p>
+            )}
+            <HostFields form={form} set={set} setHost={setHost} defaultPort="21" />
+            <input
+                value={form.root}
+                onChange={(e) => set('root', e.target.value)}
+                placeholder="Đường dẫn — /volume1/laranas (trống = thư mục gốc của máy chủ FTP)"
+                aria-label="Đường dẫn"
+                className={inputCls}
+            />
+            <AccountFields form={form} set={set} />
+            <TimeoutField form={form} set={set} />
+        </>
+    );
+}
+
 /** Chon loai ket noi va nhap thong tin cho mot o dia moi (moi o dia co bo thong tin rieng). */
 function ConnectionFields({ form, set }: { form: DiskForm; set: SetField }) {
-    const planned = PLANNED_KINDS.includes(form.kind);
     const isLocal = form.kind === 'local';
     const isWebdav = form.kind === 'webdav';
     const isSftp = form.kind === 'sftp';
+    const isFtp = form.kind === 'ftp';
     return (
         <div className="space-y-3">
             <select
@@ -585,15 +658,9 @@ function ConnectionFields({ form, set }: { form: DiskForm; set: SetField }) {
                 {KIND_ORDER.map((kind) => (
                     <option key={kind} value={kind}>
                         {SOURCE_KIND_LABEL[kind]}
-                        {PLANNED_KINDS.includes(kind) ? ' (chưa hỗ trợ)' : ''}
                     </option>
                 ))}
             </select>
-            {planned && (
-                <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
-                    {SOURCE_KIND_LABEL[form.kind]} sẽ được hỗ trợ ở bản sau, hiện chưa thể thêm ổ loại này.
-                </p>
-            )}
             {isLocal && (
                 <input
                     value={form.mount_path}
@@ -605,7 +672,8 @@ function ConnectionFields({ form, set }: { form: DiskForm; set: SetField }) {
             )}
             {isWebdav && <WebdavFields form={form} set={set} />}
             {isSftp && <SftpFields form={form} set={set} />}
-            {!isLocal && !isWebdav && !isSftp && !planned && (
+            {isFtp && <FtpFields form={form} set={set} />}
+            {!isLocal && !isWebdav && !isSftp && !isFtp && (
                 <>
                     {form.kind !== 'amazon_s3' && (
                         <input
@@ -931,10 +999,7 @@ export default function AdminDisks() {
                         <div className="flex gap-2">
                             <button
                                 type="submit"
-                                disabled={
-                                    form.id === null &&
-                                    (form.mode === 'source' ? !form.source : PLANNED_KINDS.includes(form.kind))
-                                }
+                                disabled={form.id === null && form.mode === 'source' && !form.source}
                                 className="btn btn-primary"
                             >
                                 Lưu

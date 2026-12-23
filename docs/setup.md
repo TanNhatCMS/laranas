@@ -42,7 +42,7 @@ Lịch trình hiện có (`cargo run -- schedule:list -v`, giờ UTC):
 | Tác vụ | Nhịp |
 | --- | --- |
 | `DiskHealthCheckJob` | mỗi 5 phút |
-| `RemoteSyncJob` (đẩy ghi chờ lên ổ SFTP, WebDAV) | mỗi phút |
+| `RemoteSyncJob` (đẩy ghi chờ lên ổ SFTP, WebDAV, FTP) | mỗi phút |
 | `UploadSessionExpiryJob` | mỗi giờ |
 | `TrashPurgeJob` (xóa vĩnh viễn mục trong thùng rác quá hạn) | mỗi ngày, 00:00 |
 | `ChunkGcJob` / `ChunkTierJob` | mỗi ngày, 02:30 / 03:30 |
@@ -572,7 +572,7 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
 - Nguồn ổ đĩa do hệ thống khai báo qua `DISK_SOURCES` (một mảng JSON trên một dòng, xem ví dụ trong
   [`.env.example`](../.env.example)); khóa bí mật chỉ nằm trong biến này, không nhập trên giao diện.
   Các `kind`: `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`,
-  `webdav` (`ftp` đã lên kế hoạch, chưa dùng được).
+  `webdav`, `ftp`.
 - Ổ từ xa `sftp` được đọc và ghi qua một ổ cache local; ghi chờ được đẩy lên máy chủ SFTP bởi
   `RemoteSyncJob` mỗi phút. Khai báo `host`, `port` (mặc định 22), `root` (bỏ trống = thư mục của tài
   khoản), `username` và đúng một trong `password` (mã hóa bằng `APP_KEY`) hoặc `key_path`. Khóa riêng là
@@ -586,6 +586,14 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
   `username` và `password` (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Mật khẩu
   được mã hóa bằng `APP_KEY`. Chứng chỉ HTTPS phải hợp lệ với hệ điều hành; chứng chỉ tự ký chưa thêm
   vào kho tin cậy sẽ bị từ chối. Tệp có sẵn trên NAS không được nhập vào LaraNAS.
+- Ổ `ftp` cũng dùng cùng cơ chế cache và `RemoteSyncJob`. Khai báo `host`, `port` (mặc định 21), `root`
+  (bỏ trống = thư mục gốc của máy chủ FTP, không phải thư mục của tài khoản), `username` và `password`
+  (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Mật khẩu được mã hóa bằng `APP_KEY`.
+  `tls` mặc định là `true`: FTPS kiểu explicit (`AUTH TLS`), không tự chuyển về FTP thường khi máy chủ
+  không hỗ trợ; chứng chỉ phải hợp lệ với hệ điều hành như WebDAV. `tls: false` gửi mật khẩu và dữ liệu
+  không mã hóa, chỉ dùng trong mạng nội bộ tin cậy. Chưa hỗ trợ FTPS implicit (cổng 990) và chế độ
+  active: máy chủ phải mở dải cổng passive. Tên tệp tiếng Việt cần máy chủ dùng UTF-8. Tệp có sẵn trên
+  máy chủ không được nhập vào LaraNAS.
 - `DISKS_MAX_LOCAL_MOUNT_ROOT` (tùy chọn): giới hạn `mount_path` của ổ local phải nằm trong thư mục
   này.
 

@@ -1,4 +1,4 @@
-//! Remote disks (SFTP and WebDAV; FTP follows) proxied through a local cache disk.
+//! Remote disks (SFTP, WebDAV and FTP) proxied through a local cache disk.
 //!
 //! - Writes land in the cache disk's `remote/<id>/upload/` area and a `remote_syncs` row; the
 //!   request returns at once and `RemoteSyncJob` pushes the bytes later. An `upload` row keeps its
@@ -19,12 +19,11 @@ use opendal::{ErrorKind, Operator};
 
 use crate::models::StorageDisk;
 use crate::services::disk_registry::{
-    DiskConfig, DiskError, ROLE_CACHE, SftpDiskConfig, WebdavDiskConfig, decrypt_secret, framework_disk,
-    is_remote_driver,
+    DiskConfig, DiskError, ROLE_CACHE, SftpDiskConfig, decrypt_secret, framework_disk, is_remote_driver,
 };
 use crate::services::disk_usage;
 use crate::services::storage::StorageError;
-use crate::services::webdav_disk;
+use crate::services::{ftp_disk, webdav_disk};
 
 pub const STATUS_UPLOAD: &str = "upload";
 pub const STATUS_DELETE: &str = "delete";
@@ -37,6 +36,11 @@ const MAX_BACKOFF_MINUTES: i64 = 60;
 #[derive(Debug, thiserror::Error)]
 #[error("Không tìm thấy tệp trên ổ từ xa: {0}")]
 pub struct RemoteNotFound(String);
+
+/// A name with a line break or another control character, on an FTP disk.
+#[derive(Debug, thiserror::Error)]
+#[error("Tên tệp có ký tự xuống dòng hoặc ký tự điều khiển, không lưu được lên ổ FTP.")]
+pub struct UnsafeName;
 
 fn not_found(path: &str) -> laravel::Error {
     laravel::Error::new(404, RemoteNotFound(path.to_string()))
@@ -272,24 +276,21 @@ pub fn operator(config: &DiskConfig) -> Result<Operator, DiskError> {
     match config {
         DiskConfig::Sftp(config) => sftp_operator(config),
         DiskConfig::Webdav(config) => webdav_disk::operator(config),
+        DiskConfig::Ftp(config) => ftp_disk::operator(config),
         DiskConfig::Local(_) | DiskConfig::S3(_) => {
             Err(DiskError::InvalidConfig("Ổ đĩa không phải ổ từ xa.".to_string()))
         }
     }
 }
 
-/// The operator of a remote disk, plus its config when uploads go through `webdav_disk::put_file`.
-async fn connect(disk: &StorageDisk) -> Result<(Operator, Option<WebdavDiskConfig>), DiskError> {
+/// The operator of a remote disk and its config (`None` for an in-memory fake).
+async fn connect(disk: &StorageDisk) -> Result<(Operator, Option<DiskConfig>), DiskError> {
     if let Some(operator) = faked(disk.id).await {
         return Ok((operator, None));
     }
     let config = DiskConfig::from_json(&disk.driver, &disk.config)?;
     let operator = operator(&config)?;
-    let webdav = match config {
-        DiskConfig::Webdav(config) => Some(config),
-        _ => None,
-    };
-    Ok((operator, webdav))
+    Ok((operator, Some(config)))
 }
 
 fn probe_error(action: &str, err: &opendal::Error) -> String {
@@ -309,6 +310,14 @@ fn probe_error(action: &str, err: &opendal::Error) -> String {
     }
     if err.kind() == ErrorKind::PermissionDenied {
         return format!("{action}: máy chủ từ chối, hãy kiểm tra tài khoản, mật khẩu (hoặc khóa SSH) và quyền ghi.");
+    }
+    if err.kind() == ErrorKind::NotFound {
+        return format!(
+            "{action}: máy chủ báo không có thư mục hoặc tài khoản không có quyền ghi, hãy kiểm tra đường dẫn ({err})."
+        );
+    }
+    if err.message() == "ftp error" && err.to_string().contains("certificate") {
+        return format!("{action}: chứng chỉ TLS của máy chủ FTP không được tin cậy hoặc không khớp tên máy ({err}).");
     }
     format!("{action}: {err}")
 }
@@ -356,7 +365,7 @@ async fn ensure_parent(operator: &Operator, path: &str) {
 pub struct RemoteDisk {
     disk_id: u64,
     operator: Operator,
-    webdav: Option<WebdavDiskConfig>,
+    config: Option<DiskConfig>,
     cache: CacheDisk,
 }
 
@@ -387,13 +396,13 @@ pub async fn open(disk: &StorageDisk) -> Result<RemoteDisk, StorageError> {
     if !is_remote_driver(&disk.driver) {
         return Err(StorageError::Other(laravel::Error::msg("not a remote disk")));
     }
-    let (operator, webdav) = connect(disk)
+    let (operator, config) = connect(disk)
         .await
         .map_err(|err| StorageError::Other(laravel::Error::msg(err.to_string())))?;
     Ok(RemoteDisk {
         disk_id: disk.id,
         operator,
-        webdav,
+        config,
         cache: cache_disk().await?,
     })
 }
@@ -409,7 +418,16 @@ impl RemoteDisk {
         format!("remote/{}/read/{path}", self.disk_id)
     }
 
+    fn is_ftp(&self) -> bool {
+        matches!(self.config, Some(DiskConfig::Ftp(_)))
+    }
+
+    /// Row waiting for `path`. Every access by path starts here, so a path that FTP cannot carry safely
+    /// is refused here too.
     async fn pending(&self, path: &str) -> laravel::Result<Option<Pending>> {
+        if self.is_ftp() && !ftp_disk::is_safe(path) {
+            return Err(laravel::Error::new(422, UnsafeName));
+        }
         let disk_id = self.disk_id;
         let row = db::query!(
             "SELECT id, path, status, cache_path, revision, attempts FROM remote_syncs \
@@ -554,7 +572,7 @@ impl RemoteDisk {
         }
         let cache_path = pending.cache_path.as_deref().ok_or_else(|| not_found(&pending.path))?;
         ensure_parent(&self.operator, &pending.path).await;
-        if let Some(webdav) = &self.webdav {
+        if let Some(DiskConfig::Webdav(webdav)) = &self.config {
             let file = self
                 .cache
                 .disk
@@ -575,8 +593,12 @@ impl RemoteDisk {
                 .await
                 .map_err(|err| remote_error(&pending.path, err))?;
         }
-        writer.close().await.map_err(|err| remote_error(&pending.path, err))?;
-        Ok(())
+        let closed = if self.is_ftp() {
+            ftp_disk::close(&self.operator, &mut writer, &pending.path).await
+        } else {
+            writer.close().await.map(drop)
+        };
+        closed.map_err(|err| remote_error(&pending.path, err))
     }
 
     /// The row is done only if no newer write replaced it meanwhile (`revision` still matches).

@@ -9,16 +9,17 @@ use serde_json::{Value, json};
 
 use crate::config::DiskSourcesConfig;
 use crate::services::disk_registry::{
-    DiskConfig, DiskError, DiskExtras, KNOWN_HOSTS_STRATEGIES, LocalDiskConfig, ROLE_CACHE, S3DiskConfig,
-    SftpDiskConfig, WebdavDiskConfig, encrypt_secret,
+    DiskConfig, DiskError, DiskExtras, FtpDiskConfig, KNOWN_HOSTS_STRATEGIES, LocalDiskConfig, ROLE_CACHE,
+    S3DiskConfig, SftpDiskConfig, WebdavDiskConfig, encrypt_secret,
 };
-use crate::services::webdav_disk;
+use crate::services::{ftp_disk, webdav_disk};
 
-/// Loai nguon da ho tro. `sftp` va `webdav` la o tu xa, doc/ghi qua o cache local (`remote_disk`).
-pub const KINDS: [&str; 9] = [
+/// Loai nguon da ho tro. `sftp`, `webdav` va `ftp` la o tu xa, doc/ghi qua o cache local (`remote_disk`).
+pub const KINDS: [&str; 10] = [
     "local",
     "sftp",
     "webdav",
+    "ftp",
     "amazon_s3",
     "s3_compatible",
     "r2",
@@ -26,9 +27,6 @@ pub const KINDS: [&str; 9] = [
     "minio",
     "rustfs",
 ];
-
-/// Loai nam trong ke hoach nhung chua co lop ket noi.
-pub const PLANNED_KINDS: [&str; 1] = ["ftp"];
 
 /// Khoa cua nguon suy ra tu `AWS_*` (khong nam trong `DISK_SOURCES`).
 pub const ENV_SOURCE_KEY: &str = "env";
@@ -61,7 +59,7 @@ pub struct Source {
     /// R2: API token co quyen doc Analytics (khong phai khoa S3).
     #[serde(default)]
     pub api_token: Option<String>,
-    /// SFTP: may chu, cong (mac dinh 22), tai khoan va mat khau hoac duong dan khoa rieng.
+    /// SFTP, FTP: may chu, cong (mac dinh 22, FTP 21), tai khoan va mat khau hoac duong dan khoa rieng (chi SFTP).
     #[serde(default)]
     pub host: Option<String>,
     #[serde(default)]
@@ -72,7 +70,8 @@ pub struct Source {
     pub password: Option<String>,
     #[serde(default)]
     pub key_path: Option<String>,
-    /// SFTP, WebDAV: thu muc goc tren may chu (rong = thu muc cua tai khoan / goc cua `endpoint`).
+    /// SFTP, WebDAV, FTP: thu muc goc tren may chu (rong = thu muc cua tai khoan / goc cua `endpoint` /
+    /// goc cua may chu FTP).
     #[serde(default)]
     pub root: Option<String>,
     /// SFTP: `strict` | `add` (mac dinh) | `accept`.
@@ -81,7 +80,10 @@ pub struct Source {
     /// `cache`: o local lam bo nho dem cho o tu xa. Chi hop le voi `kind = local`.
     #[serde(default)]
     pub role: Option<String>,
-    /// WebDAV: so giay cho moi yeu cau (mac dinh 30).
+    /// FTP: `true` (mac dinh) = FTPS, `false` = FTP khong ma hoa.
+    #[serde(default)]
+    pub tls: Option<bool>,
+    /// WebDAV, FTP: so giay cho moi yeu cau (mac dinh 30).
     #[serde(default)]
     pub timeout_secs: Option<u64>,
     #[serde(skip)]
@@ -123,6 +125,7 @@ impl Source {
             "local" => "local",
             "sftp" => "sftp",
             "webdav" => "webdav",
+            "ftp" => "ftp",
             _ => "s3",
         }
     }
@@ -183,6 +186,9 @@ impl Source {
         }
         if self.kind == "webdav" {
             return Ok((DiskConfig::Webdav(self.to_webdav()?), extras));
+        }
+        if self.kind == "ftp" {
+            return Ok((DiskConfig::Ftp(self.to_ftp()?), extras));
         }
         let bucket = clean(&self.bucket).ok_or_else(|| incomplete("bucket"))?;
         let endpoint = self.endpoint();
@@ -260,14 +266,7 @@ impl Source {
         if username.is_none() && password.is_some() {
             return Err(incomplete("username"));
         }
-        let timeout_secs = self.timeout_secs.unwrap_or(webdav_disk::DEFAULT_TIMEOUT_SECS);
-        if !(1..=webdav_disk::MAX_TIMEOUT_SECS).contains(&timeout_secs) {
-            return Err(DiskError::InvalidConfig(format!(
-                "Nguồn \"{}\": thời gian chờ phải từ 1 đến {} giây.",
-                self.key,
-                webdav_disk::MAX_TIMEOUT_SECS
-            )));
-        }
+        let timeout_secs = self.timeout(webdav_disk::DEFAULT_TIMEOUT_SECS, webdav_disk::MAX_TIMEOUT_SECS)?;
         Ok(WebdavDiskConfig {
             endpoint,
             root: clean(&self.root).unwrap_or_default(),
@@ -275,6 +274,41 @@ impl Source {
             password_encrypted: password.as_deref().map(encrypt_secret).transpose()?,
             timeout_secs,
         })
+    }
+
+    /// FTP config: only the host is required. TLS is on unless it is turned off; the account follows
+    /// the WebDAV rules.
+    fn to_ftp(&self) -> Result<FtpDiskConfig, DiskError> {
+        let incomplete = |field: &str| DiskError::InvalidConfig(format!("Nguồn \"{}\" thiếu {field}.", self.key));
+        let host = clean(&self.host).ok_or_else(|| incomplete("host"))?;
+        let root = clean(&self.root).unwrap_or_default();
+        let username = clean(&self.username);
+        let password = self.password.clone().filter(|p| !p.is_empty());
+        if username.is_none() && password.is_some() {
+            return Err(incomplete("username"));
+        }
+        ftp_disk::validate(&host, &root, username.as_deref(), password.as_deref())?;
+        Ok(FtpDiskConfig {
+            host,
+            port: self.port.filter(|p| *p > 0).unwrap_or(ftp_disk::DEFAULT_PORT),
+            tls: self.tls.unwrap_or(true),
+            root,
+            username,
+            password_encrypted: password.as_deref().map(encrypt_secret).transpose()?,
+            timeout_secs: self.timeout(ftp_disk::DEFAULT_TIMEOUT_SECS, ftp_disk::MAX_TIMEOUT_SECS)?,
+        })
+    }
+
+    fn timeout(&self, default: u64, max: u64) -> Result<u64, DiskError> {
+        let timeout_secs = self.timeout_secs.unwrap_or(default);
+        if (1..=max).contains(&timeout_secs) {
+            Ok(timeout_secs)
+        } else {
+            Err(DiskError::InvalidConfig(format!(
+                "Nguồn \"{}\": thời gian chờ phải từ 1 đến {max} giây.",
+                self.key
+            )))
+        }
     }
 }
 
@@ -314,6 +348,7 @@ fn env_source() -> Option<Source> {
         root: None,
         known_hosts: None,
         role: None,
+        tls: None,
         timeout_secs: None,
         from_env: true,
     })

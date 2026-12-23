@@ -18,6 +18,7 @@ pub mod drive_views;
 pub mod file_disk;
 pub mod file_requests;
 pub mod file_versions;
+pub mod ftp_disk;
 pub mod jwt;
 pub mod maintenance_runs;
 pub mod media_disks;
