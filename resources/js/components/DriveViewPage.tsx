@@ -67,7 +67,7 @@ export default function DriveViewPage({ title, endpoint, emptyPage, navKey }: Dr
 
     async function viewFile(file: FileItem) {
         try {
-            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { path: file.path.replace('files/', '') });
+            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { id: file.id });
             if (res.success && res.data?.url) window.open(res.data.url, '_blank', 'noopener');
             else setError(res.message ?? 'Không lấy được link xem file.');
         } catch (err) {

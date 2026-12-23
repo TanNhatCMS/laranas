@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import MigrationProgress from '../components/disks/MigrationProgress';
 import DiskFolders from '../components/disks/DiskFolders';
+import DiskIndexes from '../components/disks/DiskIndexes';
 import PlacementRules from '../components/disks/PlacementRules';
 import Spinner from '../components/Spinner';
 import AdminShell from '../components/AdminShell';
@@ -762,6 +763,7 @@ export default function AdminDisks() {
     const [reports, setReports] = useState<Record<number, DiskRescanReport>>({});
     const [sources, setSources] = useState<DiskSource[]>([]);
     const [folderDisk, setFolderDisk] = useState<StorageDisk | null>(null);
+    const [indexDiskId, setIndexDiskId] = useState<number | null>(null);
 
     async function openCreate() {
         setForm({ ...EMPTY_FORM });
@@ -1059,6 +1061,14 @@ export default function AdminDisks() {
                                         >
                                             Thư mục
                                         </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIndexDiskId(indexDiskId === disk.id ? null : disk.id)}
+                                            aria-pressed={indexDiskId === disk.id}
+                                            className="btn btn-sm"
+                                        >
+                                            Index dữ liệu
+                                        </button>
                                         <button type="button" onClick={() => startEdit(disk)} className="btn btn-sm">
                                             Sửa
                                         </button>
@@ -1094,6 +1104,7 @@ export default function AdminDisks() {
                                         </button>
                                     </div>
                                     {folderDisk?.id === disk.id && <DiskFolders disk={disk} />}
+                                    {indexDiskId === disk.id && <DiskIndexes disk={disk} />}
                                     {report && (
                                         <div className="well" style={{ marginTop: 14, padding: 12, fontSize: 12 }}>
                                             <p className="font-medium">

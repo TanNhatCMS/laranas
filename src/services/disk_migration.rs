@@ -260,8 +260,8 @@ impl DiskMigrationService {
         let Some(path) = file.path.clone() else {
             return fail("file has no stored path".to_string());
         };
-        if !path.starts_with("files/") {
-            return fail(format!("unsupported storage path: {path}"));
+        if file.file_type == "link" {
+            return fail("a link has no stored content".to_string());
         }
 
         let file_id = file.id;
@@ -306,6 +306,10 @@ impl DiskMigrationService {
         if let Err(err) = update {
             Self::remove_copies(new_disk_id, &created).await;
             return Err(err);
+        }
+        // A read-only source keeps its originals.
+        if file_disk::is_read_only(file.disk_id).await? {
+            return Ok(StepOutcome::Moved { bytes });
         }
         for object in &paths {
             if let Err(err) = file_disk::delete(file.disk_id, object).await {

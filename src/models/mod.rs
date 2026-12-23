@@ -1,3 +1,4 @@
+mod disk_index;
 mod disk_migration;
 mod file;
 mod file_request;
@@ -14,6 +15,7 @@ mod storage_disk;
 mod upload_session;
 mod user;
 
+pub use disk_index::DiskIndex;
 pub use disk_migration::{DiskMigration, DiskMigrationFactory};
 pub use file::{
     AUDIO_MIME, DOCUMENT_MIME, File, FileFactory, IMAGE_MIME, THUMBNAIL_COLLECTION, TYPES, VIDEO_MIME,

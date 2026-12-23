@@ -162,7 +162,7 @@ impl TrashPurger {
         let Some(folder) = Folder::find_with_trashed(id).await? else {
             return Ok(());
         };
-        folder.delete_files_in_storage().await?;
+        Box::pin(folder.delete_files_in_storage()).await?;
         let (version_paths, file_ids) = db::transaction(async |_tx| {
             QuotaService::release_folder_tree(folder.id).await?;
             let mut paths = Vec::new();

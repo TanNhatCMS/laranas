@@ -397,6 +397,20 @@ impl QuotaService {
         Self::adjust_in(file.user_id, file.folder_id, -total).await
     }
 
+    /// Doi chu file va chuyen dung luong (noi dung + phien ban) sang chu moi.
+    pub async fn change_owner(file: &File, user_id: u64) -> laravel::Result<()> {
+        let total = Self::file_total(file).await?;
+        let file_id = file.id;
+        db::transaction(async |_tx| {
+            Self::adjust_in(file.user_id, file.folder_id, -total).await?;
+            db::query!("UPDATE files SET user_id = {user_id} WHERE id = {file_id}")
+                .update()
+                .await?;
+            Self::adjust_in(user_id, file.folder_id, total).await
+        })
+        .await
+    }
+
     /// Giai phong quota cho moi file (ke ca trong thung rac) trong cay folder,
     /// theo tung chu file. Goi TRUOC khi xoa vinh vien folder.
     pub async fn release_folder_tree(folder_id: u64) -> laravel::Result<()> {

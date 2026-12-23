@@ -39,6 +39,12 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 - Thư mục gốc trên từng ổ đĩa kèm thành viên (`POST /api/v1/admin/disks/folders`,
   `/disks/folders/create`, `/disks/folders/members`): tệp trong thư mục được đặt lên ổ đó nhờ
   placement rule, quyền thành viên theo `Folder.{id}.{role}` như Drive dùng chung.
+- Index thư mục, tệp có sẵn trên một ổ (local, S3 hoặc từ xa) và gán cho người dùng, ở nút **Index dữ
+  liệu** của `/admin/disks` (`POST /api/v1/admin/disks/browse`, `/disks/indexes`,
+  `/disks/indexes/create`, `/disks/indexes/cancel`; bảng `disk_indexes`, `DiskIndexJob`). Tệp giữ nguyên
+  chỗ trên ổ; index lại chỉ thêm tệp mới, có thể chuyển tệp đã index sang người khác.
+- `POST /api/v1/getfile` nhận thêm `id` và trả link `/view/file/{id}`, dùng được cho mọi đường dẫn trên
+  mọi ổ; `path` vẫn chạy như trước.
 - `MEDIA_DISK=disk_<id>` lưu thumbnail lên một ổ của `/admin/disks` (cần `spatie-laravel-medialibrary`
   0.1.14). Ổ còn thumbnail không xóa hay tắt được; di chuyển dữ liệu giữa hai ổ mang theo thumbnail.
 - Quota và nhà cung cấp trên ổ đĩa; bảng `maintenance_runs` ghi lần chạy gần nhất của các tác vụ
@@ -61,6 +67,9 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Sửa lỗi
 
+- Xóa vĩnh viễn một thư mục (kể cả khi dọn thùng rác) xóa tệp trên đúng ổ của từng tệp; trước đây luôn
+  xóa theo đường dẫn trên ổ mặc định, nên tệp ở ổ khác bị bỏ lại.
+- Ổ chỉ đọc: xóa vĩnh viễn hoặc chuyển tệp đi không còn xóa tệp gốc, và ghi đè nội dung bị từ chối (503).
 - Tràn stack của job thumbnail trên Windows.
 - CI sau khi nâng `laravel-rust` 0.4 và `fast-check` 5.
 

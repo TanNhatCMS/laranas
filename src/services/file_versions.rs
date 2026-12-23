@@ -218,6 +218,9 @@ impl FileVersionService {
     ) -> Result<File, VersionError> {
         let file_id = file.id;
         let disk_id = file.disk_id;
+        if file_disk::is_read_only(disk_id).await? {
+            return Err(StorageError::Unavailable.into());
+        }
         let account = QuotaService::account_for(file.user_id, file.folder_id).await?;
         let number = Self::next_number(file_id).await?;
         let hash = hash_content(&current);

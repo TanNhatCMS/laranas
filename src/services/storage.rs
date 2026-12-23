@@ -1,6 +1,6 @@
 use crate::models::{File, StorageDisk};
 use crate::services::disk_registry::DiskHandle;
-use crate::services::{disk_registry, disk_usage, messages};
+use crate::services::{disk_registry, disk_usage, file_disk, messages};
 use laravel::http::UploadedFile;
 use laravel::storage::{self, Bytes};
 use laravel::time::ToSpan;
@@ -66,6 +66,16 @@ pub fn temporary_file_url(encoded_path: &str, minutes: i64) -> laravel::Result<S
         encoded_path.to_string(),
     )
 }
+
+/// Nhu `temporary_file_url` nhung theo id file (route `/view/file/{id}`).
+pub fn temporary_file_url_by_id(file_id: u64, minutes: i64) -> laravel::Result<String> {
+    laravel::url::temporary_signed_route(
+        crate::http::handlers::files::view_file_by_id,
+        minutes.minutes(),
+        file_id,
+    )
+}
+
 /// Loi ghi/doc theo disk; handler anh xa sang ma HTTP qua `status()`.
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
@@ -200,8 +210,12 @@ pub async fn read_object_for_file(file: &File) -> laravel::Result<Bytes> {
     }
 }
 /// Xoa object cua file tren dung disk (Req 4.9); bo qua loi "khong co file".
+/// Disk chi doc: giu nguyen object, chi hang DB bi xoa.
 pub async fn delete_object_for_file(file: &File) -> laravel::Result<()> {
     let path = file_path(file)?;
+    if file_disk::is_read_only(file.disk_id).await? {
+        return Ok(());
+    }
     match disk_of(file).await.map_err(StorageError::into_laravel)? {
         None => delete_object(path).await,
         Some(disk) => match disk.delete(path).await {

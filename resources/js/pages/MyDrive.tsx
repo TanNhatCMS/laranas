@@ -437,7 +437,7 @@ export default function MyDrive({ onShare }: MyDriveProps = {}) {
     const resolveFileUrl = useCallback(async (file: FileItem): Promise<string | null> => {
         if (file.type === 'link') return file.path;
         try {
-            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { path: file.path.replace('files/', '') });
+            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { id: file.id });
             return res.success && res.data?.url ? res.data.url : null;
         } catch {
             return null;
@@ -446,9 +446,7 @@ export default function MyDrive({ onShare }: MyDriveProps = {}) {
 
     async function viewFile(file: FileItem) {
         try {
-            // Goc: FE strip `files/` truoc khi goi getfile; view prepend lai.
-            const cleanPath = file.path.replace('files/', '');
-            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { path: cleanPath });
+            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { id: file.id });
             if (res.success && res.data?.url) {
                 window.open(res.data.url, '_blank', 'noopener');
             } else {
