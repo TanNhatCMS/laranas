@@ -574,7 +574,13 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
   Các `kind`: `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`,
   `webdav` (`ftp` đã lên kế hoạch, chưa dùng được).
 - Ổ từ xa `sftp` được đọc và ghi qua một ổ cache local; ghi chờ được đẩy lên máy chủ SFTP bởi
-  `RemoteSyncJob` mỗi phút. Khóa riêng là đường dẫn tệp trên máy chủ chạy LaraNAS, không lưu trong DB.
+  `RemoteSyncJob` mỗi phút. Khai báo `host`, `port` (mặc định 22), `root` (bỏ trống = thư mục của tài
+  khoản), `username` và đúng một trong `password` (mã hóa bằng `APP_KEY`) hoặc `key_path`. Khóa riêng là
+  đường dẫn tệp trên máy chủ chạy LaraNAS, không lưu trong DB, và không được có passphrase.
+  `known_hosts` là cách kiểm tra khóa máy chủ: `add` (mặc định, ghi khóa ở lần kết nối đầu vào
+  `~/.ssh/known_hosts` của user chạy LaraNAS rồi từ chối nếu khóa đổi), `strict` (chỉ nhận máy chủ đã có
+  trong tệp đó) hoặc `accept` (không kiểm tra, chỉ để thử). Tệp có sẵn trên máy chủ không được nhập vào
+  LaraNAS.
 - Ổ `webdav` (Nextcloud, Synology, QNAP, Apache…) dùng cùng cơ chế cache và `RemoteSyncJob`. Khai báo
   `endpoint` (`http(s)://máy-chủ[:cổng]`), `root` (đường dẫn, ví dụ `/remote.php/dav/files/tên`),
   `username` và `password` (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Mật khẩu

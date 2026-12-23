@@ -293,8 +293,22 @@ async fn connect(disk: &StorageDisk) -> Result<(Operator, Option<WebdavDiskConfi
 }
 
 fn probe_error(action: &str, err: &opendal::Error) -> String {
+    // SFTP reports a host key it does not trust as `PermissionDenied`: that is not a wrong password.
+    if err.message().starts_with("host key verification failed") {
+        return format!(
+            "{action}: không xác minh được khóa của máy chủ SFTP ({}). Nếu máy chủ vừa đổi khóa, hãy sửa dòng của \
+             nó trong known_hosts; nếu không, có thể máy khác đang giả làm máy chủ này.",
+            err.message()
+        );
+    }
+    if err.message() == "failed to load SSH private key" {
+        return format!(
+            "{action}: không đọc được tệp khóa SSH trên máy chủ LaraNAS, hãy kiểm tra đường dẫn, quyền đọc và \
+             bảo đảm khóa không có passphrase."
+        );
+    }
     if err.kind() == ErrorKind::PermissionDenied {
-        return format!("{action}: máy chủ từ chối, hãy kiểm tra tài khoản, mật khẩu và quyền ghi.");
+        return format!("{action}: máy chủ từ chối, hãy kiểm tra tài khoản, mật khẩu (hoặc khóa SSH) và quyền ghi.");
     }
     format!("{action}: {err}")
 }

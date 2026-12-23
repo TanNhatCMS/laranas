@@ -75,6 +75,7 @@ describe('AdminDisks add disk', () => {
             expect(labels).toContain(label);
         }
         expect(labels).toContain('NAS - WebDAV');
+        expect(labels).toContain('NAS - SFTP');
 
         fireEvent.change(kind, { target: { value: 'rustfs' } });
         fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'RustFS 2' } });
@@ -101,12 +102,12 @@ describe('AdminDisks add disk', () => {
         });
     });
 
-    async function openWebdav() {
+    async function openKind(kind: string) {
         render(<AdminDisks />);
         await screen.findByText('Archive');
         fireEvent.click(screen.getByRole('button', { name: 'Thêm ổ đĩa' }));
         fireEvent.change(await screen.findByRole('combobox', { name: 'Loại kết nối' }), {
-            target: { value: 'webdav' },
+            target: { value: kind },
         });
         fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'NAS' } });
     }
@@ -118,7 +119,7 @@ describe('AdminDisks add disk', () => {
     }
 
     it('splits a pasted WebDAV address and sends the account', async () => {
-        await openWebdav();
+        await openKind('webdav');
         fireEvent.change(screen.getByLabelText('Máy chủ'), {
             target: { value: 'http://nas.local:5005/kho%20chung' },
         });
@@ -141,7 +142,7 @@ describe('AdminDisks add disk', () => {
     });
 
     it('sends no account for an anonymous WebDAV disk', async () => {
-        await openWebdav();
+        await openKind('webdav');
         fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.example.com' } });
         fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
         expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
@@ -150,6 +151,45 @@ describe('AdminDisks add disk', () => {
         expect(body).toMatchObject({ endpoint: 'https://nas.example.com', root: '' });
         expect(body).not.toHaveProperty('username');
         expect(body).not.toHaveProperty('password');
+    });
+
+    it('splits a pasted SFTP address and signs in with a password', async () => {
+        await openKind('sftp');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), {
+            target: { value: 'sftp://nas@nas.local:2222/kho%20chung' },
+        });
+        expect((screen.getByLabelText('Tên tài khoản') as HTMLInputElement).value).toBe('nas');
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: ' p w ' } });
+
+        expect(await submitted()).toEqual({
+            kind: 'sftp',
+            name: 'NAS',
+            read_only: false,
+            quota_bytes: null,
+            host: 'nas.local',
+            port: 2222,
+            root: '/kho chung',
+            username: 'nas',
+            password: ' p w ',
+            known_hosts: 'add',
+        });
+    });
+
+    it('sends only the key path for an SFTP disk that signs in with a key', async () => {
+        await openKind('sftp');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
+        fireEvent.change(screen.getByLabelText('Tên tài khoản'), { target: { value: 'nas' } });
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'typed first' } });
+        fireEvent.change(screen.getByLabelText('Cách đăng nhập'), { target: { value: 'key' } });
+        expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
+        fireEvent.change(screen.getByLabelText('Đường dẫn tệp khóa'), { target: { value: '/etc/laranas/id' } });
+        fireEvent.change(screen.getByLabelText('Kiểm tra khóa máy chủ'), { target: { value: 'accept' } });
+        screen.getByText(/máy khác có thể giả làm máy chủ/);
+
+        const body = await submitted();
+        expect(body).toMatchObject({ host: 'nas.local', key_path: '/etc/laranas/id', known_hosts: 'accept' });
+        expect(body).not.toHaveProperty('password');
+        expect(body).not.toHaveProperty('port');
     });
 });
 

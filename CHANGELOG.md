@@ -21,7 +21,9 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
   `/manager/dashboard`, `/admin/dashboard`.
 - Ổ đĩa từ xa SFTP (qua `opendal`), đọc và ghi qua một ổ cache local: ghi về cache trước rồi
   `RemoteSyncJob` (mỗi phút) đẩy lên máy chủ từ xa; đọc qua cache, xóa vào hàng đợi. Vai trò
-  `storage`/`cache` trên `storage_disks`, bảng `remote_syncs`.
+  `storage`/`cache` trên `storage_disks`, bảng `remote_syncs`. Thêm tại `/admin/disks` hoặc trong
+  `DISK_SOURCES`: đăng nhập bằng mật khẩu hoặc tệp khóa riêng, chọn cách kiểm tra khóa máy chủ; khóa máy
+  chủ không khớp được báo riêng, không lẫn với lỗi sai mật khẩu.
 - Ổ đĩa từ xa WebDAV (Nextcloud, Synology, QNAP…) tại `/admin/disks` và trong `DISK_SOURCES`: HTTPS
   hoặc HTTP, cổng, đường dẫn, tài khoản hoặc ẩn danh, thời gian chờ. Dùng chung cache và
   `RemoteSyncJob` với SFTP; tệp được đẩy bằng một `PUT` stream từ đĩa; dung lượng đọc từ quota của máy
