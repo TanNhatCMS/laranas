@@ -37,6 +37,15 @@ pub async fn disk_for(disk_id: Option<u64>) -> Result<DiskHandle, StorageError> 
     disk_registry::open_disk(&disk).await
 }
 
+/// The disk is marked read-only (`None` = Default_Disk): LaraNAS must not change or delete what is on it.
+pub async fn is_read_only(disk_id: Option<u64>) -> laravel::Result<bool> {
+    let query = match disk_id {
+        Some(id) => StorageDisk::query().filter(StorageDisk::id.eq(id)),
+        None => StorageDisk::query().filter(StorageDisk::is_default.eq(true)),
+    };
+    Ok(query.first().await?.is_some_and(|disk| disk.read_only))
+}
+
 fn is_not_found(err: &laravel::Error) -> bool {
     err.type_name().ends_with("NotFound")
 }

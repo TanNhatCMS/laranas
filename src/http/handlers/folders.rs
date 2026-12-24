@@ -4,7 +4,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::http::handlers::common::{check_folder_permission, required_id};
+use crate::http::handlers::common::{check_folder_permission, on_own_task, required_id};
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, FolderShortcut, User};
 use crate::services::activity_log::{
@@ -273,8 +273,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     };
 
     let message = if folder.is_trashed() {
-        folder.delete_files_in_storage().await?;
-        force_delete_with_quota(&folder).await?;
+        purge(&folder).await?;
         ActivityLogService::record_folder(&user, ACTION_DELETED, folder.id, Some(json!({ "permanent": true }))).await;
         Changes::record_folder(Some(user.id), ChangeAction::Deleted, &folder, None).await?;
         messages::deleted_permanently("Thư mục")
@@ -290,6 +289,17 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
         message,
         json!({ "folder": { "id": folder.id, "name": folder.name } }),
     ))
+}
+
+/// Xoa object cua moi file trong cay roi xoa hang DB. Chay tren task rieng: mo o dia cua tung
+/// file long trong request lam tran stack 2 MiB.
+async fn purge(folder: &Folder) -> laravel::Result<()> {
+    let folder = folder.clone();
+    on_own_task(move || async move {
+        folder.delete_files_in_storage().await?;
+        force_delete_with_quota(&folder).await
+    })
+    .await?
 }
 
 /// Xoa vinh vien folder va giai phong quota cua moi file trong cay, cung
@@ -357,8 +367,7 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     let Some(folder) = Folder::find_with_trashed(id).await? else {
         return Ok(respond::not_found(messages::not_found("Thư mục")));
     };
-    folder.delete_files_in_storage().await?;
-    force_delete_with_quota(&folder).await?;
+    purge(&folder).await?;
     ActivityLogService::record_folder(&user, ACTION_DELETED, folder.id, Some(json!({ "permanent": true }))).await;
     Changes::record_folder(Some(user.id), ChangeAction::Deleted, &folder, None).await?;
     Ok(respond::message_with_data(

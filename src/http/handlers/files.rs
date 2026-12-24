@@ -244,11 +244,10 @@ pub async fn store(
         let Some(name) = input.name.clone() else {
             return Ok(respond::bad_request(messages::required("Name")));
         };
-        let size = input.size.clone().unwrap_or_else(|| "0".to_string());
-        let size_bytes = quota::parse_size(0, &size);
+        let size = quota::parse_size(0, input.size.as_deref().unwrap_or("0"));
         let user_id = user.id;
         let file: File = db::transaction(async |_tx| {
-            QuotaService::adjust_in(user_id, folder_id, size_bytes).await?;
+            QuotaService::adjust_in(user_id, folder_id, size).await?;
             create!(File {
                 name: Some(name),
                 path: Some(path),
@@ -318,11 +317,10 @@ async fn store_new_uploaded_file(
     let path = placed.path;
     let file_type = crate::models::determine_file_type(mime);
     let name = custom_name.map(str::to_string).unwrap_or(stored_name);
-    let size = upload.size().to_string();
-    let size_bytes = quota::parse_size(0, &size);
+    let size = i64::try_from(upload.size()).unwrap_or(i64::MAX);
     let user_id = user.id;
     let file: File = db::transaction(async |_tx| {
-        QuotaService::adjust_in(user_id, folder_id, size_bytes).await?;
+        QuotaService::adjust_in(user_id, folder_id, size).await?;
         create!(File {
             name: Some(name),
             path: Some(path),
@@ -599,16 +597,24 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     Ok(respond::message_with_data("File deleted!", json!({ "file": value })))
 }
 
-/// POST /api/v1/getfile — URL ky tam thoi (mac dinh 3 phut) de xem/tai file.
+/// POST /api/v1/getfile — `{id}` hoac `{path}`: URL ky tam thoi (mac dinh 3 phut) de xem/tai file.
+/// `path` chi tim duoc tep nam thang trong `files/`; tep index tu o dia can `id`.
 /// Khong thay file -> 200 `{success:false}` (giu nhu goc).
 pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
-    let Some(raw_path) = validate::as_str(&body, "path") else {
+    let id = validate::as_u64(&body, "id");
+    let raw_path = validate::as_str(&body, "path");
+    if id.is_none() && raw_path.is_none() {
         return Ok(respond::bad_request(messages::required("path")));
+    }
+    let basename = raw_path.and_then(|path| path.rsplit('/').next()).unwrap_or_default();
+    let found = match id {
+        Some(id) => File::find(id)
+            .await?
+            .filter(|file| file.file_type != "link" && file.path.is_some()),
+        None => find_by_path(format!("files/{basename}")).await?,
     };
-    let basename = raw_path.rsplit('/').next().unwrap_or(raw_path);
-    let db_path = format!("files/{basename}");
-    let Some(file) = File::query().filter(File::path.eq(db_path)).first().await? else {
+    let Some(file) = found else {
         return Ok(Json(json!({ "success": false, "message": "Không tìm thấy tập tin này!" })).into_response());
     };
     if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
@@ -634,6 +640,11 @@ pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Req
     }
 
     let exp_minutes = validate::as_i64(&body, "exp").unwrap_or(3);
+    if id.is_some() {
+        let url = storage_service::temporary_file_url_by_id(file.id, exp_minutes)?;
+        ActivityLogService::record_file(&user, ACTION_DOWNLOADED, file.id, None).await;
+        return Ok(respond::ok(json!({ "url": url })));
+    }
     // Goc (PHP + Angular): getfile nhan basename (`dot.png`), khong phai
     // full path (`files/dot.png`); viewFile ben kia prepend `files/`.
     // Encode basename de ca hai kieu goi deu dung.
@@ -641,6 +652,15 @@ pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Req
     let url = storage_service::temporary_file_url(&encoded, exp_minutes)?;
     ActivityLogService::record_file(&user, ACTION_DOWNLOADED, file.id, None).await;
     Ok(respond::ok(json!({ "url": url })))
+}
+
+/// Hai o dia co the cung co mot duong dan: file cu nhat thang, o ca `getfile` lan `/view`.
+async fn find_by_path(path: String) -> laravel::Result<Option<File>> {
+    File::query()
+        .filter(File::path.eq(path))
+        .order_by(File::id)
+        .first()
+        .await
 }
 
 /// GET /view/{path} — tra file qua Disk da cau hinh (local/S3).
@@ -656,11 +676,30 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
     let storage_path = format!("files/{decoded}");
 
     // Duong dan la duy nhat tren moi disk; file chua co hang (hoac file cu) doc o Default_Disk.
-    let disk_id = File::query()
-        .filter(File::path.eq(storage_path.clone()))
-        .first()
-        .await?
-        .and_then(|file| file.disk_id);
+    let disk_id = find_by_path(storage_path.clone()).await?.and_then(|file| file.disk_id);
+    let filename = decoded.rsplit('/').next().unwrap_or(&decoded);
+    let disposition = format!("filename={filename}");
+    stream_object(disk_id, storage_path, disposition).await
+}
+
+/// GET /view/file/{id} — nhu `view_file`, tim file theo id nen dung cho moi duong dan tren moi o.
+pub async fn view_file_by_id(Params(id): Params<u64>, request: Request) -> laravel::Result<Response> {
+    if !request.has_valid_signature() {
+        return Ok(respond::fail(401, "Chữ ký không hợp lệ.").into_response());
+    }
+    let file = File::find(id).await?.filter(|file| file.file_type != "link");
+    let Some((file, path)) = file.and_then(|file| file.path.clone().map(|path| (file, path))) else {
+        return Ok(respond::not_found("Không tìm thấy tập tin").into_response());
+    };
+    let name = file.name.unwrap_or_else(|| "file".to_string());
+    // Ten tren NAS co the co dau `;`, `"`...: gui dang ma hoa (RFC 5987).
+    let filename = name.replace(|c: char| !c.is_ascii_alphanumeric() && !"._-".contains(c), "_");
+    let encoded: String = name.bytes().map(|byte| format!("%{byte:02X}")).collect();
+    let disposition = format!("inline; filename=\"{filename}\"; filename*=UTF-8''{encoded}");
+    stream_object(file.disk_id, path, disposition).await
+}
+
+async fn stream_object(disk_id: Option<u64>, storage_path: String, disposition: String) -> laravel::Result<Response> {
     let disk = match file_disk::disk_for(disk_id).await {
         Ok(disk) => disk,
         Err(err) => return file_disk::reject(err),
@@ -677,7 +716,6 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
         .ok()
         .flatten()
         .unwrap_or_else(|| "application/octet-stream".to_string());
-    let filename = decoded.rsplit('/').next().unwrap_or(&decoded).to_string();
     let mut file = match disk.read_stream(&storage_path).await {
         Ok(file) => file,
         Err(err) => return storage_unreachable(&storage_path, err),
@@ -689,7 +727,7 @@ pub async fn view_file(Params(path): Params<String>, request: Request) -> larave
         Ok(())
     })
     .content_type(mime)
-    .with_header("content-disposition", format!("filename={filename}"));
+    .with_header("content-disposition", disposition);
     Ok(streamed.into_response())
 }
 
@@ -772,7 +810,7 @@ async fn version_json(version: &FileVersion) -> laravel::Result<serde_json::Valu
         "id": version.id,
         "file_id": version.file_id,
         "version_number": version.version_number,
-        "size": version.size.parse::<i64>().unwrap_or(0),
+        "size": version.size,
         "content_hash": version.content_hash,
         "created_by": version.created_by,
         "created_by_name": created_by_name,

@@ -99,6 +99,12 @@ pub async fn create(disk_id: u64, name: &str, creator: &User) -> Result<Folder, 
     if !disk.is_enabled || disk.read_only {
         return Err(DiskFolderError::DiskUnavailable);
     }
+    create_root(disk_id, name, creator, "admin").await
+}
+
+/// Tao thu muc goc cua o dia va gan `role` cho `member`, khong xet o co ghi duoc khong
+/// (index du lieu san co chay duoc ca tren o chi doc).
+pub async fn create_root(disk_id: u64, name: &str, member: &User, role: &str) -> Result<Folder, DiskFolderError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 255 {
         return Err(DiskFolderError::InvalidName);
@@ -122,7 +128,7 @@ pub async fn create(disk_id: u64, name: &str, creator: &User) -> Result<Folder, 
         })
         .await?;
         folder.init_authored_folder().await?;
-        folder.assign_roles_to_user(creator, "admin").await?;
+        folder.assign_roles_to_user(member, role).await?;
         placement::store_rule(Some(folder.id), None, disk_id)
             .await
             .map_err(|err| laravel::Error::msg(err.to_string()))?;
@@ -141,17 +147,21 @@ pub async fn set_member(disk_id: u64, folder_id: u64, user_id: u64, role: Option
     }
     let folder = folder_on_disk(disk_id, folder_id).await?;
     let user = User::find(user_id).await?.ok_or(DiskFolderError::UserNotFound)?;
+    Ok(replace_role(&folder, &user, role).await?)
+}
+
+/// `role` thay cho moi vai tro user dang co tren cay thu muc; `None` go het.
+pub async fn replace_role(folder: &Folder, user: &User, role: Option<&str>) -> laravel::Result<()> {
     Box::pin(db::transaction(async |_tx| {
         for other in ROLES {
             if Some(other) != role {
-                folder.remove_roles_from_user(&user, other).await?;
+                folder.remove_roles_from_user(user, other).await?;
             }
         }
         if let Some(role) = role {
-            folder.assign_roles_to_user(&user, role).await?;
+            folder.assign_roles_to_user(user, role).await?;
         }
         Ok(())
     }))
-    .await?;
-    Ok(())
+    .await
 }

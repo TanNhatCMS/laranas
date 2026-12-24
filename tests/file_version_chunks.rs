@@ -118,7 +118,7 @@ async fn restore_assembles_a_version_from_its_chunks(_app: Application) -> larav
         live.as_ref() == original.as_slice(),
         "live content is the restored version"
     );
-    assert_eq!(restored.size, original.len().to_string());
+    assert_eq!(restored.size, original.len() as i64);
     // The overwritten content became version 2, also as chunks.
     assert!(version(&file, 2).await.chunked);
     Ok(())
@@ -189,7 +189,7 @@ async fn legacy_version(file: &File, number: i64, content: &[u8], write_object: 
         storage::put(&path, Bytes::copy_from_slice(content)).await?;
     }
     let (file_id, user_id) = (file.id, file.user_id);
-    let size = content.len().to_string();
+    let size = content.len() as i64;
     let hash = hash_content(content);
     db::query!(
         "INSERT INTO file_versions (file_id, version_number, size, content_hash, storage_path, created_by) \

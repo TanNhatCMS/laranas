@@ -4,10 +4,9 @@
 //! SQLite database migrated with the application's migrations (Postgres is not
 //! used). One database is shared by all cases and grows case by case; a model
 //! of the expected counts and byte sum is kept alongside. Each case adds users,
-//! folders, files (some trashed, some with an unparsable `size`) and file
+//! folders, files (some trashed) and file
 //! versions, then the reported totals must equal the model. Counting rules
-//! follow the service docs: trashed files and file versions are included, a
-//! non-numeric `size` counts as 0 bytes.
+//! follow the service docs: trashed files and file versions are included.
 
 use app::models::User;
 use app::services::permissions;
@@ -20,32 +19,10 @@ use proptest::test_runner::{Config, TestRunner};
 const CASES: u32 = 100;
 
 #[derive(Debug, Clone)]
-enum SizeText {
-    Bytes(u32),
-    Invalid(&'static str),
-}
-
-impl SizeText {
-    fn text(&self) -> String {
-        match self {
-            SizeText::Bytes(n) => n.to_string(),
-            SizeText::Invalid(s) => (*s).to_string(),
-        }
-    }
-
-    fn bytes(&self) -> i64 {
-        match self {
-            SizeText::Bytes(n) => i64::from(*n),
-            SizeText::Invalid(_) => 0,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
 struct FileSpec {
-    size: SizeText,
+    size: i64,
     trashed: bool,
-    versions: Vec<SizeText>,
+    versions: Vec<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -55,22 +32,19 @@ struct Case {
     files: Vec<FileSpec>,
 }
 
-fn size_text() -> impl Strategy<Value = SizeText> {
+fn size() -> impl Strategy<Value = i64> {
     prop_oneof![
-        8 => any::<u32>().prop_map(SizeText::Bytes),
-        2 => (0u32..1000).prop_map(SizeText::Bytes),
-        1 => prop_oneof![Just("abc"), Just(""), Just("-5"), Just("1.5")].prop_map(SizeText::Invalid),
+        8 => any::<u32>().prop_map(i64::from),
+        2 => 0i64..1000,
     ]
 }
 
 fn case() -> impl Strategy<Value = Case> {
     let file =
-        (size_text(), any::<bool>(), prop::collection::vec(size_text(), 0..3)).prop_map(|(size, trashed, versions)| {
-            FileSpec {
-                size,
-                trashed,
-                versions,
-            }
+        (size(), any::<bool>(), prop::collection::vec(size(), 0..3)).prop_map(|(size, trashed, versions)| FileSpec {
+            size,
+            trashed,
+            versions,
         });
     (0usize..4, 0usize..4, prop::collection::vec(file, 0..6)).prop_map(|(extra_users, extra_folders, files)| Case {
         extra_users,
@@ -134,7 +108,7 @@ async fn insert_folder(name: &str) -> laravel::Result<u64> {
 }
 
 async fn insert_file(name: &str, folder_id: u64, user_id: u64, spec: &FileSpec) -> laravel::Result<u64> {
-    let size = spec.size.text();
+    let size = spec.size;
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, created_at, updated_at) \
          VALUES ({name}, 'p', 'file', {size}, {folder_id}, {user_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
@@ -152,7 +126,7 @@ async fn insert_file(name: &str, folder_id: u64, user_id: u64, spec: &FileSpec) 
     }
     for (i, version) in spec.versions.iter().enumerate() {
         let number = i as i64 + 1;
-        let vsize = version.text();
+        let vsize = *version;
         let hash = format!("h-{name}-{number}");
         let vpath = format!("v/{name}/{number}");
         db::query!(
@@ -199,7 +173,7 @@ async fn check_case(app: &Application, admin: &User, model: &mut Model, c: &Case
             .await
             .map_err(e)?;
         model.files += 1;
-        model.bytes += spec.size.bytes() + spec.versions.iter().map(SizeText::bytes).sum::<i64>();
+        model.bytes += spec.size + spec.versions.iter().sum::<i64>();
     }
 
     let response = app

@@ -5,9 +5,9 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, admin_disk_folders, admin_disk_tiers, admin_disks, auth, authorize, change_cursors, changes,
-    chunk_negotiations, chunks, comments, dashboard, drive, file_commits, file_manifests, file_requests, files,
-    folders, notifications, quota, share_links, shared_drives, uploads, user_roles,
+    activity, admin_disk_folders, admin_disk_indexes, admin_disk_tiers, admin_disks, auth, authorize, change_cursors,
+    changes, chunk_negotiations, chunks, comments, dashboard, drive, file_commits, file_manifests, file_requests,
+    files, folders, notifications, quota, share_links, shared_drives, uploads, user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -180,6 +180,10 @@ pub fn routes(route: &mut Router) {
             route.post("/disks/folders", admin_disk_folders::index);
             route.post("/disks/folders/create", admin_disk_folders::store);
             route.post("/disks/folders/members", admin_disk_folders::update);
+            route.post("/disks/browse", admin_disk_indexes::browse);
+            route.post("/disks/indexes", admin_disk_indexes::index);
+            route.post("/disks/indexes/create", admin_disk_indexes::store);
+            route.post("/disks/indexes/cancel", admin_disk_indexes::destroy);
             route.post("/disks/delete", admin_disks::destroy);
             route.post("/disks/default", admin_disks::set_default);
             route.post("/disks/rescan", admin_disks::rescan);

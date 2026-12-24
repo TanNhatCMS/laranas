@@ -109,18 +109,16 @@ async fn insert_file(source: &StorageDisk, objects: &[Obj], user_id: u64, folder
     let path = format!("files/{name}");
     let size = objects[0].content.len().to_string();
     let disk_id = source.id;
+    // The default disk is the real `storage/app/private`: a fresh database would hand out ids whose
+    // `versions/{id}/{n}` an earlier run left there.
+    let file_id = 1_000_000 + u64::from(uuid::Uuid::new_v4().as_fields().0);
     db::query!(
-        "INSERT INTO files (name, path, type, size, folder_id, user_id, disk_id, created_at, updated_at) \
-         VALUES ({name}, {path}, 'file', {size}, {folder_id}, {user_id}, {disk_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        "INSERT INTO files (id, name, path, type, size, folder_id, user_id, disk_id, created_at, updated_at) \
+         VALUES ({file_id}, {name}, {path}, 'file', {size}, {folder_id}, {user_id}, {disk_id}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
     )
     .insert()
     .await
     .unwrap();
-    let file_id = db::query!("SELECT id FROM files WHERE name = {name}")
-        .scalar::<u64>()
-        .await
-        .unwrap()
-        .unwrap();
     let disk = framework_disk(source).unwrap();
     disk.put(&path, objects[0].content.clone()).await.unwrap();
     let mut paths = vec![path];

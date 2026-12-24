@@ -152,7 +152,7 @@ async fn getfile_returns_a_signed_view_url_for_a_basename(app: Application) -> l
         name: Some("dot.png".to_string()),
         path: Some("files/dot.png".to_string()),
         file_type: "image".to_string(),
-        size: "70".to_string(),
+        size: 70,
         folder_id: root.id,
         user_id: admin.id,
     })

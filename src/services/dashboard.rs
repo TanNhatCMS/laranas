@@ -16,7 +16,7 @@ use crate::notifications::Inbox;
 use crate::services::activity_log::{ActivityFilter, ActivityLogService};
 use crate::services::drive_views::{DriveViews, days_remaining};
 use crate::services::maintenance_runs::MaintenanceRuns;
-use crate::services::quota::{QuotaService, parse_size};
+use crate::services::quota::QuotaService;
 use crate::services::role_policy::GlobalRole;
 use crate::services::trash_purge::TRASH_RETENTION_DAYS;
 use crate::services::{disk_usage, messages, permissions};
@@ -135,20 +135,15 @@ impl DashboardService {
         Ok(value.unwrap_or(0))
     }
 
-    /// Tong `files.size` + `file_versions.size` (chuoi khong hop le tinh 0).
+    /// Tong `files.size` + `file_versions.size` (ke ca thung rac).
     pub async fn total_used_bytes() -> laravel::Result<i64> {
-        let mut total: i64 = 0;
-        for row in db::query!("SELECT id, size FROM files").select().await? {
-            let id: u64 = row.try_get("id")?;
-            let size: String = row.try_get("size")?;
-            total = total.saturating_add(parse_size(id, &size));
-        }
-        for row in db::query!("SELECT file_id, size FROM file_versions").select().await? {
-            let file_id: u64 = row.try_get("file_id")?;
-            let size: String = row.try_get("size")?;
-            total = total.saturating_add(parse_size(file_id, &size));
-        }
-        Ok(total)
+        Ok(db::query!(
+            "SELECT CAST((SELECT COALESCE(SUM(size), 0) FROM files) \
+             + (SELECT COALESCE(SUM(size), 0) FROM file_versions) AS BIGINT)"
+        )
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0))
     }
 
     fn disk_info() -> Option<DiskInfo> {
@@ -410,7 +405,7 @@ impl RoleDashboard {
             "SELECT (SELECT COUNT(*) FROM users) AS members, \
              (SELECT COUNT(*) FROM folders WHERE deleted_at IS NULL) AS folders, \
              (SELECT COUNT(*) FROM files WHERE deleted_at IS NULL) AS files, \
-             (SELECT COALESCE(SUM(CASE WHEN length(size) <= 18 AND size ~ '^[0-9]+$' THEN size::bigint ELSE 0 END), 0)::bigint \
+             (SELECT COALESCE(SUM(size), 0)::bigint \
               FROM files WHERE deleted_at IS NULL) AS used_bytes"
         )
         .select_one()
@@ -429,8 +424,7 @@ impl RoleDashboard {
         let limit = LIST_LIMIT;
         let mut files = Vec::new();
         for row in db::query!(
-            "SELECT id, name, type, \
-             CASE WHEN length(size) <= 18 AND size ~ '^[0-9]+$' THEN size::bigint ELSE 0 END AS bytes \
+            "SELECT id, name, type, size AS bytes \
              FROM files WHERE deleted_at IS NULL ORDER BY bytes DESC, id LIMIT {limit}"
         )
         .select()
@@ -446,7 +440,7 @@ impl RoleDashboard {
         let mut folders = Vec::new();
         for row in db::query!(
             "SELECT fo.id, fo.name, \
-             SUM(CASE WHEN length(f.size) <= 18 AND f.size ~ '^[0-9]+$' THEN f.size::bigint ELSE 0 END)::bigint AS bytes \
+             SUM(f.size)::bigint AS bytes \
              FROM folders fo JOIN files f ON f.folder_id = fo.id AND f.deleted_at IS NULL \
              WHERE fo.deleted_at IS NULL GROUP BY fo.id, fo.name ORDER BY bytes DESC, fo.id LIMIT {limit}"
         )

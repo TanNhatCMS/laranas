@@ -10,6 +10,7 @@ pub mod default_disk_seed;
 pub mod disk_capacity;
 pub mod disk_folders;
 pub mod disk_health;
+pub mod disk_index;
 pub mod disk_migration;
 pub mod disk_registry;
 pub mod disk_sources;

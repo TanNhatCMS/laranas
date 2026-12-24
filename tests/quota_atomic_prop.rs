@@ -90,8 +90,8 @@ fn application() -> laravel::Application {
 struct Snapshot {
     /// `None` when the user has no `user_quotas` row.
     quota: Option<i64>,
-    files: Vec<(u64, String)>,
-    versions: Vec<(u64, String)>,
+    files: Vec<(u64, i64)>,
+    versions: Vec<(u64, i64)>,
 }
 
 async fn snapshot(user_id: u64) -> laravel::Result<Snapshot> {
@@ -105,7 +105,7 @@ async fn snapshot(user_id: u64) -> laravel::Result<Snapshot> {
         .select()
         .await?
     {
-        files.push((row.try_get::<u64>("id")?, row.try_get::<String>("size")?));
+        files.push((row.try_get::<u64>("id")?, row.try_get::<i64>("size")?));
     }
     let mut versions = Vec::new();
     for row in db::query!(
@@ -115,13 +115,13 @@ async fn snapshot(user_id: u64) -> laravel::Result<Snapshot> {
     .select()
     .await?
     {
-        versions.push((row.try_get::<u64>("id")?, row.try_get::<String>("size")?));
+        versions.push((row.try_get::<u64>("id")?, row.try_get::<i64>("size")?));
     }
     Ok(Snapshot { quota, files, versions })
 }
 
-fn sum(items: &[(u64, String)]) -> i64 {
-    items.iter().map(|(_, size)| size.parse::<i64>().unwrap()).sum()
+fn sum(items: &[(u64, i64)]) -> i64 {
+    items.iter().map(|(_, size)| size).sum()
 }
 
 async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> {
@@ -224,20 +224,13 @@ async fn run_op(user_id: u64, folders: (u64, u64), op: &Op, before: &Snapshot) -
                 return (Ok(()), 0);
             }
             let file_id = before.files[pick % before.files.len()].0;
-            let file_size: i64 = before
-                .files
-                .iter()
-                .find(|(id, _)| *id == file_id)
-                .unwrap()
-                .1
-                .parse()
-                .unwrap();
+            let file_size = before.files.iter().find(|(id, _)| *id == file_id).unwrap().1;
             let version_sizes = db::query!("SELECT size FROM file_versions WHERE file_id = {file_id}")
                 .select()
                 .await
                 .expect("versions")
                 .iter()
-                .map(|row| row.try_get::<String>("size").unwrap().parse::<i64>().unwrap())
+                .map(|row| row.try_get::<i64>("size").unwrap())
                 .sum::<i64>();
             let file = File::find(file_id).await.expect("find").expect("file exists");
             let result = db::transaction(async |_tx| {

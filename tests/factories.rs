@@ -157,7 +157,7 @@ async fn file_factory_defaults_match_source(app: Application) -> laravel::Result
         file.file_type
     );
 
-    let size: i64 = file.size.parse().expect("size factory phai parse duoc thanh so");
+    let size = file.size;
     assert!(
         (0..100000).contains(&size),
         "size factory phai nam trong 0..100000, nhan duoc {size}"

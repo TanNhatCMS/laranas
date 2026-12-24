@@ -54,6 +54,14 @@ fn remote_error(path: &str, err: opendal::Error) -> laravel::Error {
     }
 }
 
+/// One directory of a disk: full paths relative to the disk root, without a trailing `/`.
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub directories: Vec<String>,
+    /// Path and size; the size is `None` when the disk does not list it (see `DiskHandle::size`).
+    pub files: Vec<(String, Option<u64>)>,
+}
+
 /// A disk to read and write through: a framework disk (local, S3) or a remote disk behind the cache.
 #[derive(Clone)]
 pub enum DiskHandle {
@@ -142,6 +150,25 @@ impl DiskHandle {
         match self {
             Self::Framework(disk) => disk.directory_exists(path).await,
             Self::Remote(_) => Ok(false),
+        }
+    }
+
+    pub async fn size(&self, path: &str) -> laravel::Result<u64> {
+        match self {
+            Self::Framework(disk) => disk.size(path).await,
+            Self::Remote(remote) => remote.size(path).await,
+        }
+    }
+
+    /// What is directly in the directory `path` ("" = the root). A remote disk is asked directly, so
+    /// writes still waiting in the cache are not listed.
+    pub async fn list_directory(&self, path: &str) -> laravel::Result<Listing> {
+        match self {
+            Self::Framework(disk) => Ok(Listing {
+                directories: disk.directories(path).try_collect().await?,
+                files: disk.files(path).map_ok(|file| (file, None)).try_collect().await?,
+            }),
+            Self::Remote(remote) => remote.list_directory(path).await,
         }
     }
 
@@ -531,6 +558,43 @@ impl RemoteDisk {
         // Boxed: with the sync queue the whole sync runs inside this future (as `ThumbnailJob` does).
         Box::pin(crate::jobs::RemoteSyncJob::queue()).await;
         Ok(())
+    }
+
+    async fn size(&self, path: &str) -> laravel::Result<u64> {
+        let meta = self.operator.stat(path).await.map_err(|err| remote_error(path, err))?;
+        Ok(meta.content_length())
+    }
+
+    async fn list_directory(&self, path: &str) -> laravel::Result<Listing> {
+        if self.is_ftp() && !ftp_disk::is_safe(path) {
+            return Err(laravel::Error::new(422, UnsafeName));
+        }
+        let directory = if path.is_empty() {
+            "/".to_string()
+        } else {
+            format!("{path}/")
+        };
+        let entries = self
+            .operator
+            .list(&directory)
+            .await
+            .map_err(|err| remote_error(path, err))?;
+        let mut listing = Listing::default();
+        for entry in entries {
+            let name = entry.path().trim_matches('/');
+            // Most servers list the directory itself too.
+            if name.is_empty() || name == path {
+                continue;
+            }
+            if entry.metadata().is_dir() {
+                listing.directories.push(name.to_string());
+            } else if entry.metadata().is_file() {
+                listing
+                    .files
+                    .push((name.to_string(), Some(entry.metadata().content_length())));
+            }
+        }
+        Ok(listing)
     }
 
     /// Remote files under `prefix`, plus uploads still waiting, minus deletes still waiting.

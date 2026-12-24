@@ -188,7 +188,7 @@ async fn run_case(c: &Case, file_id: u64, user_id: u64, live_path: &str) -> Resu
     if newest.content_hash != hash_content(current_content) {
         return Err("new version hash differs from the pre-restore live content".into());
     }
-    if newest.size != current_content.len().to_string() {
+    if newest.size != current_content.len() as i64 {
         return Err(format!("new version size {} != {}", newest.size, current_content.len()));
     }
     let stored = FileVersionService::content(None, newest).await.map_err(ve)?;
@@ -201,7 +201,7 @@ async fn run_case(c: &Case, file_id: u64, user_id: u64, live_path: &str) -> Resu
     if hash_content(&live_after) != target_before.content_hash {
         return Err("live content hash != restored version content_hash".into());
     }
-    if restored.size != target_content.len().to_string() {
+    if restored.size != target_content.len() as i64 {
         return Err(format!("files.size {} != {}", restored.size, target_content.len()));
     }
 

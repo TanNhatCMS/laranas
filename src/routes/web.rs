@@ -17,6 +17,7 @@ pub fn routes(route: &mut Router) {
     // Link xem file co chu ky (co the dung khi chua dang nhap — chu ky
     // duoc kiem tra trong handler).
     route.get("/view/{path}", files::view_file);
+    route.get("/view/file/{id}", files::view_file_by_id);
 
     // Trang yeu cau tep: cong khai, khong can dang nhap (token trong URL).
     route.get("/file-request/{token}", pages::file_request);

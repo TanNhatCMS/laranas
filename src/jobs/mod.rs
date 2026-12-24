@@ -12,6 +12,9 @@ pub use thumbnail::ThumbnailJob;
 pub use trash_purge::TrashPurgeJob;
 pub use upload_session_expiry::UploadSessionExpiryJob;
 
+mod disk_index;
+pub use disk_index::DiskIndexJob;
+
 mod disk_migration;
 pub use disk_migration::DiskMigrationJob;
 

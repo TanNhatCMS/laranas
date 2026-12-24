@@ -237,7 +237,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     if file.name.as_deref() != Some(name.as_str()) || file.folder_id != folder {
         return Err("created file has the wrong name or folder".into());
     }
-    if file.size != c.declared.to_string() {
+    if file.size != c.declared {
         return Err(format!("file size column {} != declared {}", file.size, c.declared));
     }
     let path = file.path.clone().ok_or("file has no path")?;

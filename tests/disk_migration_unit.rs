@@ -57,7 +57,7 @@ async fn add_file(disk: &StorageDisk, name: &str, content: &[u8]) -> u64 {
         .unwrap()
         .unwrap();
     let path = format!("files/{name}");
-    let size = content.len().to_string();
+    let size = content.len() as i64;
     let disk_id = disk.id;
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, disk_id, created_at, updated_at) \
