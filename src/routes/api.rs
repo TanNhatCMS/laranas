@@ -6,8 +6,8 @@ use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
     activity, admin_disk_folders, admin_disk_indexes, admin_disk_tiers, admin_disks, auth, authorize, change_cursors,
-    changes, chunk_negotiations, chunks, comments, dashboard, drive, file_commits, file_manifests, file_requests,
-    files, folders, notifications, quota, share_links, shared_drives, uploads, user_roles,
+    changes, chunk_negotiations, chunks, comments, dashboard, drive, file_commits, file_manifests, file_previews,
+    file_requests, files, folders, notifications, quota, share_links, shared_drives, uploads, user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -108,6 +108,7 @@ pub fn routes(route: &mut Router) {
         route.post("/file/restore", files::restore);
         route.post("/file/delete-permanently", files::delete_permanently);
         route.post("/file/thumbnail", files::thumbnail);
+        route.post("/file/office-preview", file_previews::show);
         route.post("/file/versions", files::versions);
         route.post("/file/versions/restore", files::restore_version);
         route.post("/file/search", auth::search_file);

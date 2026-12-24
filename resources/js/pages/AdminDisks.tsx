@@ -3,6 +3,7 @@ import MigrationProgress from '../components/disks/MigrationProgress';
 import DiskFolders from '../components/disks/DiskFolders';
 import DiskIndexes from '../components/disks/DiskIndexes';
 import PlacementRules from '../components/disks/PlacementRules';
+import StoragePicker from '../components/disks/StoragePicker';
 import Spinner from '../components/Spinner';
 import AdminShell from '../components/AdminShell';
 import { apiPost, convertBytes } from '../lib/api';
@@ -114,25 +115,11 @@ export const SOURCE_KIND_LABEL: Record<string, string> = {
     ftp: 'NAS - FTP',
 };
 
-const KIND_ORDER = [
-    'local',
-    'webdav',
-    'sftp',
-    'ftp',
-    'amazon_s3',
-    's3_compatible',
-    'r2',
-    'idrive_e2',
-    'minio',
-    'rustfs',
-];
-
 /** Goi y endpoint theo loai, de nguoi dung biet can nhap gi. */
 const ENDPOINT_HINT: Record<string, string> = {
     s3_compatible: 'https://s3.example.com',
     r2: 'Để trống nếu đã nhập Account ID',
     idrive_e2: 'https://xxxx.yy.idrivee2-N.com (endpoint riêng của tài khoản)',
-    minio: 'http://127.0.0.1:9000',
     rustfs: 'http://127.0.0.1:9000',
 };
 
@@ -166,6 +153,14 @@ interface DiskForm {
     password: string;
     anonymous: boolean;
     timeout_secs: string;
+    /** WebDAV: rong = tu chon. */
+    tls_version: '' | '1.2' | '1.3';
+    /** Van tay SHA-256 cua chung chi tu ky; rong = chung chi phai hop le. */
+    cert_sha256: string;
+    /** Tin chung chi may chu dua ra luc tao o, thay cho nhap van tay. */
+    trust_first_certificate: boolean;
+    use_proxy: boolean;
+    proxy: string;
     /** FTP: `true` = FTPS (TLS), `false` = FTP khong ma hoa. */
     tls: boolean;
     /** SFTP: dang nhap bang mat khau hoac tep khoa rieng tren may chu LaraNAS. */
@@ -183,7 +178,7 @@ const EMPTY_FORM: DiskForm = {
     name: '',
     driver: 'local',
     mode: 'manual',
-    kind: 'minio',
+    kind: 'amazon_s3',
     source: '',
     read_only: false,
     is_enabled: true,
@@ -191,7 +186,7 @@ const EMPTY_FORM: DiskForm = {
     endpoint: '',
     bucket: '',
     region: '',
-    path_style: true,
+    path_style: false,
     access_key: '',
     secret_key: '',
     account_id: '',
@@ -204,6 +199,11 @@ const EMPTY_FORM: DiskForm = {
     password: '',
     anonymous: false,
     timeout_secs: '30',
+    tls_version: '',
+    cert_sha256: '',
+    trust_first_certificate: false,
+    use_proxy: false,
+    proxy: '',
     tls: true,
     auth: 'password',
     key_path: '',
@@ -227,6 +227,13 @@ function splitAddress(value: string): Pick<DiskForm, 'https' | 'host' | 'port' |
     }
 }
 
+function certificateBody(form: DiskForm): Record<string, unknown> {
+    if (!form.https) return {};
+    if (form.trust_first_certificate) return { trust_first_certificate: true };
+    const fingerprint = form.cert_sha256.trim();
+    return fingerprint ? { cert_sha256: fingerprint } : {};
+}
+
 function webdavBody(form: DiskForm): Record<string, unknown> {
     const port = form.port.trim();
     return {
@@ -234,6 +241,9 @@ function webdavBody(form: DiskForm): Record<string, unknown> {
         endpoint: `${form.https ? 'https' : 'http'}://${form.host.trim()}${port ? `:${port}` : ''}`,
         root: form.root.trim(),
         timeout_secs: Number(form.timeout_secs),
+        ...(form.https && form.tls_version ? { tls_version: form.tls_version } : {}),
+        ...certificateBody(form),
+        ...(form.use_proxy ? { proxy: form.proxy.trim() } : {}),
         ...(form.anonymous ? {} : { username: form.username.trim(), password: form.password }),
     };
 }
@@ -333,6 +343,11 @@ function QuotaLine({ disk }: { disk: StorageDisk }) {
 }
 
 const inputCls = 'soft-input';
+
+/** Van tay SHA-256 trong thong bao loi khi may chu dung chung chi khong duoc tin cay. */
+function reportedFingerprint(error: string): string | null {
+    return /(?:[0-9A-F]{2}:){31}[0-9A-F]{2}/.exec(error)?.[0] ?? null;
+}
 
 function sourceAddress(source: DiskSource): string {
     if (source.driver === 'local') return `Thư mục: ${source.mount_path ?? '—'}`;
@@ -487,7 +502,7 @@ function TimeoutField({ form, set }: { form: DiskForm; set: SetField }) {
 }
 
 /** Dia chi, tai khoan va thoi gian cho cua may chu WebDAV. */
-function WebdavFields({ form, set }: { form: DiskForm; set: SetField }) {
+function WebdavFields({ form, set, reportedCert }: { form: DiskForm; set: SetField; reportedCert: string | null }) {
     function setHost(value: string) {
         const address = splitAddress(value);
         if (!address) {
@@ -514,12 +529,73 @@ function WebdavFields({ form, set }: { form: DiskForm; set: SetField }) {
             <input
                 value={form.root}
                 onChange={(e) => set('root', e.target.value)}
-                placeholder="Đường dẫn — /remote.php/dav/files/tên (tùy chọn)"
+                placeholder="Đường dẫn — /thư-mục-chia-sẻ/laranas (Synology cần có)"
                 aria-label="Đường dẫn"
                 className={inputCls}
             />
             <AccountFields form={form} set={set} />
+            {form.https && (
+                <label className="block text-sm">
+                    TLS/SSL
+                    <select
+                        aria-label="TLS/SSL"
+                        value={form.tls_version}
+                        onChange={(e) => set('tls_version', e.target.value as DiskForm['tls_version'])}
+                        className={`${inputCls} mt-1`}
+                    >
+                        <option value="">Tự động (TLS 1.2 trở lên)</option>
+                        <option value="1.3">Chỉ TLS 1.3</option>
+                        <option value="1.2">Chỉ TLS 1.2</option>
+                    </select>
+                </label>
+            )}
+            {form.https && (
+                <label className="flex items-center gap-2 text-sm">
+                    <input
+                        type="checkbox"
+                        checked={form.trust_first_certificate}
+                        onChange={(e) => set('trust_first_certificate', e.target.checked)}
+                    />
+                    Tự ghi nhớ chứng chỉ ở lần kết nối đầu
+                </label>
+            )}
+            {form.https && form.trust_first_certificate && (
+                <p className="text-xs text-gray-500">
+                    LaraNAS tin chứng chỉ máy chủ đưa ra khi bấm Lưu và từ chối nếu sau này nó đổi. Nên thêm ổ khi đang
+                    ở mạng tin cậy, vì máy giả mạo ở đúng lần đầu sẽ không bị phát hiện.
+                </p>
+            )}
+            {form.https && !form.trust_first_certificate && (
+                <input
+                    value={form.cert_sha256}
+                    onChange={(e) => set('cert_sha256', e.target.value)}
+                    placeholder="Vân tay chứng chỉ SHA-256 (chỉ cần khi NAS dùng chứng chỉ tự ký)"
+                    aria-label="Vân tay chứng chỉ (SHA-256)"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={inputCls}
+                />
+            )}
+            {form.https && !form.trust_first_certificate && reportedCert && reportedCert !== form.cert_sha256 && (
+                <button type="button" onClick={() => set('cert_sha256', reportedCert)} className="btn">
+                    Tôi đã so với NAS, dùng vân tay này
+                </button>
+            )}
             <TimeoutField form={form} set={set} />
+            <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.use_proxy} onChange={(e) => set('use_proxy', e.target.checked)} />
+                Kết nối qua proxy
+            </label>
+            {form.use_proxy && (
+                <input
+                    value={form.proxy}
+                    onChange={(e) => set('proxy', e.target.value)}
+                    placeholder="http://proxy.local:3128 (proxy HTTP, không kèm tài khoản)"
+                    aria-label="Địa chỉ proxy"
+                    required
+                    className={inputCls}
+                />
+            )}
         </>
     );
 }
@@ -640,28 +716,20 @@ function FtpFields({ form, set }: { form: DiskForm; set: SetField }) {
 }
 
 /** Chon loai ket noi va nhap thong tin cho mot o dia moi (moi o dia co bo thong tin rieng). */
-function ConnectionFields({ form, set }: { form: DiskForm; set: SetField }) {
+function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: SetField; reportedCert: string | null }) {
     const isLocal = form.kind === 'local';
     const isWebdav = form.kind === 'webdav';
     const isSftp = form.kind === 'sftp';
     const isFtp = form.kind === 'ftp';
     return (
         <div className="space-y-3">
-            <select
-                aria-label="Loại kết nối"
+            <StoragePicker
                 value={form.kind}
-                onChange={(e) => {
-                    set('kind', e.target.value);
-                    set('path_style', ['r2', 'idrive_e2', 'minio', 'rustfs'].includes(e.target.value));
+                onChange={(kind) => {
+                    set('kind', kind);
+                    set('path_style', ['r2', 'idrive_e2', 'rustfs'].includes(kind));
                 }}
-                className={inputCls}
-            >
-                {KIND_ORDER.map((kind) => (
-                    <option key={kind} value={kind}>
-                        {SOURCE_KIND_LABEL[kind]}
-                    </option>
-                ))}
-            </select>
+            />
             {isLocal && (
                 <input
                     value={form.mount_path}
@@ -671,7 +739,7 @@ function ConnectionFields({ form, set }: { form: DiskForm; set: SetField }) {
                     className={inputCls}
                 />
             )}
-            {isWebdav && <WebdavFields form={form} set={set} />}
+            {isWebdav && <WebdavFields form={form} set={set} reportedCert={reportedCert} />}
             {isSftp && <SftpFields form={form} set={set} />}
             {isFtp && <FtpFields form={form} set={set} />}
             {!isLocal && !isWebdav && !isSftp && !isFtp && (
@@ -680,7 +748,7 @@ function ConnectionFields({ form, set }: { form: DiskForm; set: SetField }) {
                         <input
                             value={form.endpoint}
                             onChange={(e) => set('endpoint', e.target.value)}
-                            placeholder={`Endpoint${ENDPOINT_HINT[form.kind] ? ` — ${ENDPOINT_HINT[form.kind]}` : ''}`}
+                            placeholder={`Endpoint — ${ENDPOINT_HINT[form.kind]}`}
                             aria-label="Endpoint"
                             required={form.kind !== 'r2'}
                             className={inputCls}
@@ -746,7 +814,7 @@ function ConnectionFields({ form, set }: { form: DiskForm; set: SetField }) {
                             checked={form.path_style}
                             onChange={(e) => set('path_style', e.target.checked)}
                         />
-                        Path-style (bật cho MinIO, RustFS, R2, iDrive e2)
+                        Path-style (bật cho MinIO, RustFS, R2, IDrive e2)
                     </label>
                 </>
             )}
@@ -945,7 +1013,7 @@ export default function AdminDisks() {
                                         onChange={(key) => set('source', key)}
                                     />
                                 ) : (
-                                    <ConnectionFields form={form} set={set} />
+                                    <ConnectionFields form={form} set={set} reportedCert={reportedFingerprint(error)} />
                                 )}
                             </>
                         )}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import AdminDisks from '@/pages/AdminDisks';
@@ -69,16 +69,22 @@ describe('AdminDisks add disk', () => {
         await screen.findByText('Archive');
         fireEvent.click(screen.getByRole('button', { name: 'Thêm ổ đĩa' }));
 
-        const kind = (await screen.findByRole('combobox', { name: 'Loại kết nối' })) as HTMLSelectElement;
-        const labels = Array.from(kind.options).map((o) => o.textContent);
-        for (const label of ['Amazon S3', 'S3 Compatible', 'Cloudflare R2', 'iDrive e2', 'MinIO', 'RustFS']) {
-            expect(labels).toContain(label);
-        }
-        expect(labels).toContain('NAS - WebDAV');
-        expect(labels).toContain('NAS - SFTP');
-        expect(labels).toContain('NAS - FTP');
+        const picker = () => within(screen.getByRole('radiogroup', { name: 'Lưu trữ' }));
+        const labels = () =>
+            picker()
+                .getAllByRole('radio')
+                .map((radio) => radio.parentElement?.textContent);
+        await screen.findByRole('radio', { name: 'Amazon S3' });
+        expect(labels()).toEqual(['Amazon S3', 'S3 Compatible', 'Cloudflare R2', 'IDrive e2', 'RustFS']);
+        fireEvent.click(screen.getByRole('button', { name: 'NAS' }));
+        expect(labels()).toEqual(['WebDAV', 'SFTP', 'FTP']);
+        expect(screen.getByLabelText('Máy chủ')).toBeTruthy();
+        expect(screen.queryByLabelText('Bucket')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Máy chủ' }));
+        expect(labels()).toEqual(['Thư mục trên máy chủ']);
 
-        fireEvent.change(kind, { target: { value: 'rustfs' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Cloud' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'RustFS' }));
         fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'RustFS 2' } });
         fireEvent.change(screen.getByRole('textbox', { name: 'Endpoint' }), {
             target: { value: 'http://127.0.0.1:9000' },
@@ -103,13 +109,12 @@ describe('AdminDisks add disk', () => {
         });
     });
 
-    async function openKind(kind: string) {
+    async function openStorage(label: string) {
         render(<AdminDisks />);
         await screen.findByText('Archive');
         fireEvent.click(screen.getByRole('button', { name: 'Thêm ổ đĩa' }));
-        fireEvent.change(await screen.findByRole('combobox', { name: 'Loại kết nối' }), {
-            target: { value: kind },
-        });
+        fireEvent.click(await screen.findByRole('button', { name: 'NAS' }));
+        fireEvent.click(screen.getByRole('radio', { name: label }));
         fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'NAS' } });
     }
 
@@ -120,7 +125,7 @@ describe('AdminDisks add disk', () => {
     }
 
     it('splits a pasted WebDAV address and sends the account', async () => {
-        await openKind('webdav');
+        await openStorage('WebDAV');
         fireEvent.change(screen.getByLabelText('Máy chủ'), {
             target: { value: 'http://nas.local:5005/kho%20chung' },
         });
@@ -143,7 +148,7 @@ describe('AdminDisks add disk', () => {
     });
 
     it('sends no account for an anonymous WebDAV disk', async () => {
-        await openKind('webdav');
+        await openStorage('WebDAV');
         fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.example.com' } });
         fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
         expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
@@ -154,8 +159,59 @@ describe('AdminDisks add disk', () => {
         expect(body).not.toHaveProperty('password');
     });
 
+    it('sends the TLS version and proxy', async () => {
+        await openStorage('WebDAV');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'cloud.example.com' } });
+        fireEvent.change(screen.getByLabelText('Tên tài khoản'), { target: { value: 'lan' } });
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'pw' } });
+        fireEvent.change(screen.getByLabelText('TLS/SSL'), { target: { value: '1.3' } });
+        fireEvent.click(screen.getByLabelText('Kết nối qua proxy'));
+        fireEvent.change(screen.getByLabelText('Địa chỉ proxy'), { target: { value: 'http://proxy.local:3128' } });
+
+        expect(await submitted()).toMatchObject({
+            endpoint: 'https://cloud.example.com',
+            tls_version: '1.3',
+            proxy: 'http://proxy.local:3128',
+        });
+    });
+
+    it('offers the fingerprint of an untrusted certificate and sends it only once accepted', async () => {
+        const fingerprint = Array.from({ length: 32 }, () => 'AB').join(':');
+        const answer = globalThis.fetch;
+        vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+            const response = await answer(path, init);
+            const pinned = calls.at(-1)?.body.cert_sha256 === fingerprint;
+            if (path !== '/api/v1/admin/disks/create' || pinned) return response;
+            const json = { success: false, message: `Chứng chỉ không được tin cậy: ${fingerprint}` };
+            return { ok: false, status: 400, json: async () => json } as Response;
+        });
+        await openStorage('WebDAV');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
+        fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
+
+        expect(await submitted()).not.toHaveProperty('cert_sha256');
+        fireEvent.click(await screen.findByRole('button', { name: 'Tôi đã so với NAS, dùng vân tay này' }));
+        expect((screen.getByLabelText('Vân tay chứng chỉ (SHA-256)') as HTMLInputElement).value).toBe(fingerprint);
+
+        calls = [];
+        expect(await submitted()).toMatchObject({ cert_sha256: fingerprint });
+    });
+
+    it('asks the server to remember the certificate instead of a typed fingerprint', async () => {
+        await openStorage('WebDAV');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
+        fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
+        fireEvent.change(screen.getByLabelText('Vân tay chứng chỉ (SHA-256)'), { target: { value: 'old' } });
+        fireEvent.click(screen.getByLabelText('Tự ghi nhớ chứng chỉ ở lần kết nối đầu'));
+        expect(screen.queryByLabelText('Vân tay chứng chỉ (SHA-256)')).toBeNull();
+
+        const body = await submitted();
+        expect(body).toMatchObject({ trust_first_certificate: true });
+        expect(body).not.toHaveProperty('cert_sha256');
+    });
+
     it('splits a pasted SFTP address and signs in with a password', async () => {
-        await openKind('sftp');
+        await openStorage('SFTP');
         fireEvent.change(screen.getByLabelText('Máy chủ'), {
             target: { value: 'sftp://nas@nas.local:2222/kho%20chung' },
         });
@@ -177,7 +233,7 @@ describe('AdminDisks add disk', () => {
     });
 
     it('sends only the key path for an SFTP disk that signs in with a key', async () => {
-        await openKind('sftp');
+        await openStorage('SFTP');
         fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
         fireEvent.change(screen.getByLabelText('Tên tài khoản'), { target: { value: 'nas' } });
         fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'typed first' } });
@@ -194,7 +250,7 @@ describe('AdminDisks add disk', () => {
     });
 
     it('splits a pasted FTP address, warns that it is not encrypted and sends the account', async () => {
-        await openKind('ftp');
+        await openStorage('FTP');
         expect(screen.queryByText(/FTP gửi mật khẩu/)).toBeNull();
         fireEvent.change(screen.getByLabelText('Máy chủ'), {
             target: { value: 'ftp://nas@nas.local:2121/kho%20chung' },
@@ -218,7 +274,7 @@ describe('AdminDisks add disk', () => {
     });
 
     it('uses FTPS by default and sends no account for an anonymous FTP disk', async () => {
-        await openKind('ftp');
+        await openStorage('FTP');
         fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
         fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
 

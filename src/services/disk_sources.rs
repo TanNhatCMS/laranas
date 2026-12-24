@@ -86,6 +86,18 @@ pub struct Source {
     /// WebDAV, FTP: so giay cho moi yeu cau (mac dinh 30).
     #[serde(default)]
     pub timeout_secs: Option<u64>,
+    /// WebDAV: `1.2` | `1.3`; bo trong = tu chon.
+    #[serde(default)]
+    pub tls_version: Option<String>,
+    /// WebDAV: dia chi proxy HTTP, khong kem tai khoan.
+    #[serde(default)]
+    pub proxy: Option<String>,
+    /// WebDAV: van tay SHA-256 cua chung chi tu ky duoc tin.
+    #[serde(default)]
+    pub cert_sha256: Option<String>,
+    /// WebDAV: tu ghi nho chung chi tu ky ngay luc tao o (nhu `known_hosts = add` cua SFTP).
+    #[serde(default)]
+    pub trust_first_certificate: Option<bool>,
     #[serde(skip)]
     pub from_env: bool,
 }
@@ -165,6 +177,7 @@ impl Source {
         let incomplete = |field: &str| DiskError::InvalidConfig(format!("Nguồn \"{}\" thiếu {field}.", self.key));
         let mut extras = DiskExtras {
             provider: Some(self.kind.clone()),
+            trust_first_certificate: self.trust_first_certificate.unwrap_or(false),
             ..DiskExtras::default()
         };
         let role = clean(&self.role);
@@ -267,12 +280,26 @@ impl Source {
             return Err(incomplete("username"));
         }
         let timeout_secs = self.timeout(webdav_disk::DEFAULT_TIMEOUT_SECS, webdav_disk::MAX_TIMEOUT_SECS)?;
+        let tls_version = clean(&self.tls_version);
+        if let Some(version) = &tls_version {
+            webdav_disk::validate_tls_version(version)?;
+        }
+        let proxy = clean(&self.proxy);
+        if let Some(proxy) = &proxy {
+            webdav_disk::validate_proxy(proxy)?;
+        }
+        let cert_sha256 = clean(&self.cert_sha256)
+            .map(|fingerprint| webdav_disk::validate_fingerprint(&fingerprint, &endpoint))
+            .transpose()?;
         Ok(WebdavDiskConfig {
             endpoint,
             root: clean(&self.root).unwrap_or_default(),
             username,
             password_encrypted: password.as_deref().map(encrypt_secret).transpose()?,
             timeout_secs,
+            tls_version,
+            proxy,
+            cert_sha256,
         })
     }
 
@@ -350,6 +377,10 @@ fn env_source() -> Option<Source> {
         role: None,
         tls: None,
         timeout_secs: None,
+        tls_version: None,
+        cert_sha256: None,
+        trust_first_certificate: None,
+        proxy: None,
         from_env: true,
     })
 }

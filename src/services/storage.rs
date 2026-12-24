@@ -88,9 +88,9 @@ pub enum StorageError {
     /// Disk `local` khong du cho trong (507); `free` la so byte con trong.
     #[error("{}", messages::disk_insufficient_space(*free))]
     InsufficientSpace { free: u64 },
-    /// O tu xa can mot o local lam cache ma chua co (503).
-    #[error("{}", messages::remote_disk_no_cache())]
-    NoCache,
+    /// O cache cua cac o tu xa dang ngoai tuyen (503).
+    #[error("{}", messages::remote_cache_offline())]
+    CacheOffline,
     #[error("{0}")]
     Other(laravel::Error),
 }
@@ -104,7 +104,7 @@ impl StorageError {
     }
     pub fn status(&self) -> u16 {
         match self {
-            Self::Unavailable | Self::Offline | Self::NoCache => 503,
+            Self::Unavailable | Self::Offline | Self::CacheOffline => 503,
             Self::InsufficientSpace { .. } => 507,
             Self::Other(err) => err.status().as_u16(),
         }

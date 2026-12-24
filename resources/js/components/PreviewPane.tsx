@@ -1,15 +1,20 @@
 import { useEffect, useState } from 'react';
 import { convertBytes } from '../lib/api';
 import { stepPreview } from '../lib/browser/previewNav';
+import { OFFICE_PREVIEW_FAILED, fetchOfficePreview } from '../lib/officePreview';
 import type { FileItem } from '../types/models';
+import type { OfficePreviewData } from '../types/officePreview';
 import Breadcrumb from './Breadcrumb';
 import type { BreadcrumbSegment } from './browserTypes';
 import { fileIcon } from './mainListTypes';
+import OfficeViewer from './OfficeViewer';
 
-export type PreviewKind = 'image' | 'video' | 'pdf' | 'unsupported';
+export type PreviewKind = 'image' | 'video' | 'pdf' | 'office' | 'unsupported';
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
 const VIDEO_EXT = /\.(mp4|webm|ogv|mov|m4v)$/i;
+/** Word, Excel, PowerPoint files the server can read (the older doc/xls/ppt formats are not). */
+const OFFICE_EXT = /\.(docx|xlsx|pptx)$/i;
 
 /** Which viewer a file gets; anything else falls back to the details view. */
 export function previewKind(file: Pick<FileItem, 'name' | 'type'>): PreviewKind {
@@ -17,6 +22,7 @@ export function previewKind(file: Pick<FileItem, 'name' | 'type'>): PreviewKind 
     if (file.type === 'image' || IMAGE_EXT.test(file.name)) return 'image';
     if (file.type === 'video' || VIDEO_EXT.test(file.name)) return 'video';
     if (/\.pdf$/i.test(file.name)) return 'pdf';
+    if (OFFICE_EXT.test(file.name)) return 'office';
     return 'unsupported';
 }
 
@@ -35,7 +41,14 @@ interface PreviewPaneProps {
     resolveUrl: (file: FileItem) => Promise<string | null>;
     /** Download right and no block-download flag (Requirement 10.12). */
     allowDownload: boolean;
+    /** Text content of a docx/xlsx/pptx file; rejects with a message to show. */
+    loadOfficePreview?: (file: FileItem) => Promise<OfficePreviewData>;
 }
+
+type OfficeState =
+    | { status: 'loading' }
+    | { status: 'ready'; preview: OfficePreviewData }
+    | { status: 'error'; message: string };
 
 export default function PreviewPane({
     file,
@@ -46,10 +59,31 @@ export default function PreviewPane({
     onClose,
     resolveUrl,
     allowDownload,
+    loadOfficePreview = fetchOfficePreview,
 }: PreviewPaneProps) {
     const [url, setUrl] = useState<string | null>(null);
     const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+    const [office, setOffice] = useState<OfficeState>({ status: 'loading' });
     const kind = previewKind(file);
+
+    useEffect(() => {
+        if (kind !== 'office') return;
+        let cancelled = false;
+        setOffice({ status: 'loading' });
+        loadOfficePreview(file)
+            .then((preview) => {
+                if (!cancelled) setOffice({ status: 'ready', preview });
+            })
+            .catch((error: unknown) => {
+                if (cancelled) return;
+                const message = error instanceof Error && error.message ? error.message : OFFICE_PREVIEW_FAILED;
+                setOffice({ status: 'error', message });
+            });
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only a different file needs a new preview
+    }, [file.id, file.path, kind, loadOfficePreview]);
 
     useEffect(() => {
         let cancelled = false;
@@ -91,7 +125,8 @@ export default function PreviewPane({
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [onClose, onSelect, atStart, atEnd, previousId, nextId]);
 
-    const showViewer = kind !== 'unsupported' && state !== 'error';
+    // The office viewer needs the preview only; the signed URL is just for the download button.
+    const showViewer = kind === 'office' ? office.status !== 'error' : kind !== 'unsupported' && state !== 'error';
 
     return (
         <section aria-label={`Xem trước ${file.name}`} className="flex flex-col gap-3">
@@ -144,7 +179,13 @@ export default function PreviewPane({
 
             {showViewer ? (
                 <div className="flex min-h-[50vh] items-center justify-center rounded border border-gray-200 bg-gray-50 p-2">
-                    {state === 'loading' && <p className="text-sm text-gray-500">Đang tải…</p>}
+                    {kind === 'office' && office.status === 'loading' && (
+                        <p className="text-sm text-gray-500">Đang tải…</p>
+                    )}
+                    {kind === 'office' && office.status === 'ready' && (
+                        <OfficeViewer preview={office.preview} name={file.name} />
+                    )}
+                    {kind !== 'office' && state === 'loading' && <p className="text-sm text-gray-500">Đang tải…</p>}
                     {state === 'ready' && url && kind === 'image' && (
                         <img src={url} alt={file.name} className="max-h-[75vh] max-w-full object-contain" />
                     )}
@@ -176,7 +217,10 @@ export default function PreviewPane({
                             <dd className="inline">{file.type}</dd>
                         </div>
                     </dl>
-                    {kind !== 'unsupported' && state === 'error' && (
+                    {kind === 'office' && office.status === 'error' && (
+                        <p className="text-sm text-red-600">{office.message}</p>
+                    )}
+                    {kind !== 'unsupported' && kind !== 'office' && state === 'error' && (
                         <p className="text-sm text-red-600">Không tải được bản xem trước.</p>
                     )}
                 </div>

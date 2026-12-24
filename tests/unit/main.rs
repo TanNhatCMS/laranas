@@ -13,6 +13,7 @@ mod services {
     mod drive_views;
     mod file_requests;
     mod file_versions;
+    mod office_preview;
     mod placement;
     mod quota;
     mod role_policy;

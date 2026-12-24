@@ -59,9 +59,25 @@ pub fn last_admin() -> String {
     "Không thể gỡ quản trị viên cuối cùng của hệ thống.".to_string()
 }
 
-pub fn remote_disk_no_cache() -> String {
-    "Ổ từ xa cần một ổ local làm bộ nhớ đệm. Hãy thêm ổ local vai trò cache, hoặc dùng FILESYSTEM_DISK=local."
-        .to_string()
+pub fn remote_cache_offline() -> String {
+    "Ổ cache dùng cho các ổ từ xa đang ngoại tuyến. Hãy kiểm tra ổ có vai trò cache.".to_string()
+}
+
+/// `pinned`: the disk already trusts one certificate and the server showed another.
+pub fn webdav_certificate(pinned: bool, fingerprint: &str) -> String {
+    let shown = format!("Vân tay SHA-256 máy chủ đang dùng: {fingerprint}");
+    if pinned {
+        format!(
+            "Chứng chỉ của máy chủ không khớp vân tay đã khai báo, nên LaraNAS chưa gửi mật khẩu. Nếu bạn không \
+             đổi chứng chỉ trên NAS, có thể máy khác đang giả làm máy chủ này. {shown}"
+        )
+    } else {
+        format!(
+            "Chứng chỉ HTTPS của máy chủ không được tin cậy (thường là chứng chỉ tự ký của NAS, hoặc chứng chỉ không \
+             khớp địa chỉ đang dùng), nên LaraNAS chưa gửi mật khẩu. Hãy so vân tay dưới đây với chứng chỉ trên NAS, \
+             nếu khớp thì điền vào ô vân tay chứng chỉ; hoặc bật tự ghi nhớ chứng chỉ ở lần kết nối đầu. {shown}"
+        )
+    }
 }
 
 pub fn notification_ids_invalid() -> String {
