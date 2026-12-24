@@ -64,4 +64,41 @@ impl MaintenanceRuns {
         }
         Ok(Value::Object(out))
     }
+
+    /// Cac lan chay gan nhat (moi tac vu lan luot), moi nhat truoc; `task` = chi mot tac vu.
+    pub async fn history(task: Option<&str>, limit: i64) -> laravel::Result<Vec<Value>> {
+        let limit = limit.clamp(1, 200);
+        let rows = match task {
+            Some(task) => {
+                db::query!(
+                    "SELECT id, task, succeeded, report, error, started_at, finished_at FROM maintenance_runs \
+                     WHERE task = {task} ORDER BY finished_at DESC, id DESC LIMIT {limit}"
+                )
+                .select()
+                .await?
+            }
+            None => {
+                db::query!(
+                    "SELECT id, task, succeeded, report, error, started_at, finished_at FROM maintenance_runs \
+                     ORDER BY finished_at DESC, id DESC LIMIT {limit}"
+                )
+                .select()
+                .await?
+            }
+        };
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let report: Option<String> = row.try_get("report")?;
+            out.push(json!({
+                "id": row.try_get::<i64>("id")?,
+                "task": row.try_get::<String>("task")?,
+                "succeeded": row.try_get::<bool>("succeeded")?,
+                "report": report.and_then(|r| serde_json::from_str::<Value>(&r).ok()),
+                "error": row.try_get::<Option<String>>("error")?,
+                "started_at": row.try_get::<Timestamp>("started_at")?,
+                "finished_at": row.try_get::<Timestamp>("finished_at")?,
+            }));
+        }
+        Ok(out)
+    }
 }

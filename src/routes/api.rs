@@ -7,7 +7,8 @@ use laravel::http::middleware::LimitBody;
 use crate::http::handlers::{
     activity, admin_disk_folders, admin_disk_indexes, admin_disk_tiers, admin_disks, auth, authorize, change_cursors,
     changes, chunk_negotiations, chunks, comments, dashboard, drive, file_commits, file_manifests, file_previews,
-    file_requests, files, folders, notifications, quota, share_links, shared_drives, uploads, user_roles,
+    file_requests, files, folders, maintenance, notifications, quota, share_links, shared_drives, uploads, user_locks,
+    user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -165,9 +166,13 @@ pub fn routes(route: &mut Router) {
             route.post("/edit-user", auth::edit_user);
             route.post("/delete-user", auth::delete_user);
             route.post("/users/set-role", user_roles::update);
+            route.post("/users/lock", user_locks::update);
+            route.post("/quota/show", quota::show);
             route.post("/quota/set", quota::set_quota);
             route.post("/quota/recalculate", quota::recalculate);
             route.post("/audit-log", activity::audit_log);
+            route.post("/maintenance/runs", maintenance::index);
+            route.post("/maintenance/runs/create", maintenance::store);
             route.post("/dashboard", dashboard::show);
             route.post("/shared-drives/create", shared_drives::create);
             route.post("/shared-drives/list", shared_drives::list);

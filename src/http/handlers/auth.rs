@@ -106,6 +106,11 @@ pub async fn login(
         }
         Err(LoginFailure::Other(error)) => return Err(error),
     };
+    // Kiem tra sau khi mat khau dung: sai mat khau van 401 nhu cu, khong lo tai khoan nao bi khoa.
+    if user.is_disabled() {
+        auth.logout().await?;
+        return Ok(respond::fail(403, messages::account_disabled()));
+    }
 
     let (access, refresh, sid) = match jwt::issue_pair(&jwt_config, &user) {
         Ok(pair) => pair,
@@ -246,6 +251,10 @@ pub async fn refresh(jwt_config: Section<JwtConfig>, request: Request) -> respon
     let Some(user) = User::find(user_id).await? else {
         return Ok(respond::fail(401, messages::credentials()));
     };
+    if user.is_disabled() {
+        jwt::revoke_refresh_token(&jti_hash).await?;
+        return Ok(respond::fail(401, messages::account_disabled()));
+    }
     jwt::revoke_refresh_token(&jti_hash).await?;
     let absolute_expiry = row.expires_at.as_second() as u64;
     let (access, refresh) = match jwt::issue_rotated_pair(&jwt_config, &user, &claims.sid, absolute_expiry) {
@@ -502,6 +511,7 @@ pub(crate) fn user_with_role(user: &User, admins: &HashSet<u64>, managers: &Hash
     };
     let mut value = serialize::user_json(user);
     value["role"] = json!(role);
+    value["disabled_at"] = json!(user.disabled_at);
     value
 }
 

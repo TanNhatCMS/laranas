@@ -14,6 +14,19 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thêm mới
 
+- Khu quản trị bổ sung các tính năng còn thiếu:
+  - Khóa và mở khóa tài khoản trên `/admin/users` (`POST /api/v1/admin/users/lock`, `{user_id, locked}`).
+    Khóa thì thu hồi mọi refresh token, xóa session của người đó, access token còn hạn bị từ chối;
+    đăng nhập đúng mật khẩu trả 403. Cần migration `2026_12_25_000100_add_disabled_at_to_users_table`
+    (cột `users.disabled_at`) chạy trước bản backend này. Ghi nhật ký `user_locked`/`user_unlocked`.
+  - Xem, đặt và tính lại hạn mức dung lượng từng người trên `/admin/users`
+    (`POST /api/v1/admin/quota/show` mới, dùng `quota/set` và `quota/recalculate` có sẵn).
+  - Trang `/admin/audit-log`: nhật ký kiểm toán, lọc theo người, hành động, loại đối tượng, ngày.
+  - Trang `/admin/shared-drives`: tạo drive dùng chung, thêm/đổi vai trò/gỡ thành viên, đặt hạn mức.
+  - Trang `/admin/maintenance`: chạy ngay `chunks:gc`, `chunks:reconcile`, `chunks:tier` qua hàng đợi
+    (`POST /api/v1/admin/maintenance/runs/create`) và xem lịch sử chạy (`POST /api/v1/admin/maintenance/runs`).
+  - Trang `/admin/redirect-rules`: xem quy tắc chuyển hướng (chỉ đọc).
+  - Admin thu hồi được liên kết chia sẻ của bất kỳ ai ngay trên `/manager/share-links`; quản lý vẫn chỉ xem.
 - Xem trước file Word, Excel, PowerPoint (`docx`, `xlsx`, `pptx`) trong khung xem trước của
   `/my-drive`: `POST /api/v1/file/office-preview` (quyền như `getfile`) đọc nội dung ngay trên
   server bằng `zip` + `quick-xml` sẵn có, không gửi file ra ngoài, không cần LibreOffice. Giữ tiêu

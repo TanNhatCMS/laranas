@@ -30,6 +30,18 @@ pub fn routes(route: &mut Router) {
     areas::mount_public(route);
     areas::mount_pages(route);
     route.get("/admin/disks", pages::admin_disks).middleware(Authenticate);
+    route
+        .get("/admin/audit-log", pages::admin_audit_log)
+        .middleware(Authenticate);
+    route
+        .get("/admin/shared-drives", pages::admin_shared_drives)
+        .middleware(Authenticate);
+    route
+        .get("/admin/maintenance", pages::admin_maintenance)
+        .middleware(Authenticate);
+    route
+        .get("/admin/redirect-rules", pages::admin_redirect_rules)
+        .middleware(Authenticate);
     route.get("/", pages::home).middleware(Authenticate);
     route.get("/dashboard", dashboard::redirect).middleware(Authenticate);
     route.get("/my-drive", pages::my_drive).middleware(Authenticate);

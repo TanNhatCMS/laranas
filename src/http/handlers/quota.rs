@@ -17,6 +17,25 @@ pub async fn usage(Authenticated(user): Authenticated<User>) -> respond::ApiResu
     })))
 }
 
+/// POST /api/v1/admin/quota/show — `{user_id}`; dung luong da dung va han muc cua mot user,
+/// de admin xem truoc khi dat lai.
+pub async fn show(request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    let Some(user_id) = validate::as_u64(&body, "user_id") else {
+        return Ok(respond::bad_request(messages::required("user_id")));
+    };
+    if User::find(user_id).await?.is_none() {
+        return Ok(respond::not_found(messages::not_found("Người dùng")));
+    }
+    let usage = QuotaService::usage(user_id).await?;
+    Ok(respond::ok(json!({
+        "user_id": user_id,
+        "used_bytes": usage.used_bytes,
+        "quota_bytes": usage.quota_bytes,
+        "file_count": usage.file_count,
+    })))
+}
+
 /// POST /api/v1/admin/quota/set — `{user_id, quota_bytes}`; chi admin (nhom
 /// `/admin` da co `require_admin`).
 pub async fn set_quota(request: Request) -> respond::ApiResult {

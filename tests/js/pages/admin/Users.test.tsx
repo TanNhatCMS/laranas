@@ -26,6 +26,11 @@ beforeEach(() => {
             let json: Record<string, unknown> = { success: true };
             if (path.startsWith('/api/v1/admin/users?')) {
                 json = { success: true, data: { users: { data: sampleUsers, total: 1, per_page: 25 } } };
+            } else if (path === '/api/v1/admin/quota/show') {
+                json = {
+                    success: true,
+                    data: { user_id: 2, used_bytes: 1048576, quota_bytes: 16106127360, file_count: 3 },
+                };
             } else if (path === '/api/v1/admin/list-folder-of-user') {
                 json = {
                     success: true,
@@ -95,4 +100,35 @@ it('edits a user, views folders, and deletes a user', async () => {
     const deleteButtons = screen.getAllByRole('button', { name: 'Xóa' });
     fireEvent.click(deleteButtons[deleteButtons.length - 1]);
     await waitFor(() => expect(calls.find((c) => c.path === '/api/v1/admin/delete-user')?.body).toEqual({ id: 2 }));
+});
+
+it('locks a user after confirming', async () => {
+    render(<Users />);
+    await screen.findByText('Demo User 2');
+    expect(screen.getByText('Hoạt động')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Khóa' }));
+    await screen.findByText(/Khóa "user2"\?/);
+    const lockButtons = screen.getAllByRole('button', { name: 'Khóa' });
+    fireEvent.click(lockButtons[lockButtons.length - 1]);
+    await waitFor(() =>
+        expect(calls.find((c) => c.path === '/api/v1/admin/users/lock')?.body).toEqual({ user_id: 2, locked: true }),
+    );
+    await waitFor(() => expect(listLoads()).toBe(2));
+});
+
+it('shows usage and saves a new quota in GiB', async () => {
+    render(<Users />);
+    await screen.findByText('Demo User 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Dung lượng' }));
+    expect(await screen.findByText(/Đã dùng 1.00 MB/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Hạn mức mới (GiB)'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hạn mức' }));
+    await waitFor(() =>
+        expect(calls.find((c) => c.path === '/api/v1/admin/quota/set')?.body).toEqual({
+            user_id: 2,
+            quota_bytes: 20 * 1024 ** 3,
+        }),
+    );
 });
