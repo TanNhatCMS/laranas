@@ -18,6 +18,10 @@ bun run --silent check || fail "frontend lint/format failed — run \`bun run ch
 if echo "$staged" | grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$'; then
     echo "pre-commit: cargo fmt --check"
     cargo fmt --check || fail "Rust formatting failed — run \`cargo fmt\`"
+    # A build dir of its own (`git config laranas.hookBuildDir <path>`) lets a commit run next to
+    # `laravel dev` instead of waiting for its build lock. Unset: the project's build dir.
+    hook_build_dir=$(git config --get laranas.hookBuildDir || true)
+    [ -z "$hook_build_dir" ] || export CARGO_BUILD_BUILD_DIR="$hook_build_dir"
     echo "pre-commit: cargo clippy --all-targets -- -D warnings"
     cargo clippy --quiet --all-targets -- -D warnings || fail "clippy failed"
 fi
