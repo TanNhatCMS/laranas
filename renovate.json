@@ -1,4 +1,18 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-    "extends": ["config:recommended"]
+    "extends": ["config:recommended"],
+    "packageRules": [
+        {
+            "description": "opendal's SFTP service pins russh 0.65 and an exact ssh-key; a newer russh cannot be resolved next to it. Raise this together with opendal.",
+            "matchManagers": ["cargo"],
+            "matchPackageNames": ["russh"],
+            "allowedVersions": "<0.66"
+        },
+        {
+            "description": "Both crates come from the same framework release and only build together.",
+            "matchManagers": ["cargo"],
+            "matchPackageNames": ["laravel-rust", "laravel-rust-database"],
+            "groupName": "laravel-rust"
+        }
+    ]
 }
