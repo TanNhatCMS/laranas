@@ -21,7 +21,16 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
   `/manager/dashboard`, `/admin/dashboard`.
 - Ổ đĩa từ xa SFTP (qua `opendal`), đọc và ghi qua một ổ cache local: ghi về cache trước rồi
   `RemoteSyncJob` (mỗi phút) đẩy lên máy chủ từ xa; đọc qua cache, xóa vào hàng đợi. Vai trò
-  `storage`/`cache` trên `storage_disks`, bảng `remote_syncs`.
+  `storage`/`cache` trên `storage_disks`, bảng `remote_syncs`. Thêm tại `/admin/disks` hoặc trong
+  `DISK_SOURCES`: đăng nhập bằng mật khẩu hoặc tệp khóa riêng, chọn cách kiểm tra khóa máy chủ; khóa máy
+  chủ không khớp được báo riêng, không lẫn với lỗi sai mật khẩu.
+- Ổ đĩa từ xa WebDAV (Nextcloud, Synology, QNAP…) tại `/admin/disks` và trong `DISK_SOURCES`: HTTPS
+  hoặc HTTP, cổng, đường dẫn, tài khoản hoặc ẩn danh, thời gian chờ. Dùng chung cache và
+  `RemoteSyncJob` với SFTP; tệp được đẩy bằng một `PUT` stream từ đĩa; dung lượng đọc từ quota của máy
+  chủ (RFC 4331) khi có.
+- Ổ đĩa từ xa FTP tại `/admin/disks` và trong `DISK_SOURCES`: FTPS (explicit TLS, mặc định) hoặc FTP
+  thường, cổng, đường dẫn, tài khoản hoặc ẩn danh, thời gian chờ. Dùng chung cache và `RemoteSyncJob`
+  với SFTP; ghi đè được cả trên máy chủ không cho đổi tên đè lên tệp cũ.
 - Nguồn ổ đĩa khai báo qua `DISK_SOURCES` và `POST /api/v1/admin/disk-sources`: admin chọn một
   nguồn có sẵn khi thêm ổ, khóa bí mật không bao giờ qua giao diện hay API. Các loại nguồn:
   `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`.
@@ -30,6 +39,12 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 - Thư mục gốc trên từng ổ đĩa kèm thành viên (`POST /api/v1/admin/disks/folders`,
   `/disks/folders/create`, `/disks/folders/members`): tệp trong thư mục được đặt lên ổ đó nhờ
   placement rule, quyền thành viên theo `Folder.{id}.{role}` như Drive dùng chung.
+- Index thư mục, tệp có sẵn trên một ổ (local, S3 hoặc từ xa) và gán cho người dùng, ở nút **Index dữ
+  liệu** của `/admin/disks` (`POST /api/v1/admin/disks/browse`, `/disks/indexes`,
+  `/disks/indexes/create`, `/disks/indexes/cancel`; bảng `disk_indexes`, `DiskIndexJob`). Tệp giữ nguyên
+  chỗ trên ổ; index lại chỉ thêm tệp mới, có thể chuyển tệp đã index sang người khác.
+- `POST /api/v1/getfile` nhận thêm `id` và trả link `/view/file/{id}`, dùng được cho mọi đường dẫn trên
+  mọi ổ; `path` vẫn chạy như trước.
 - `MEDIA_DISK=disk_<id>` lưu thumbnail lên một ổ của `/admin/disks` (cần `spatie-laravel-medialibrary`
   0.1.14). Ổ còn thumbnail không xóa hay tắt được; di chuyển dữ liệu giữa hai ổ mang theo thumbnail.
 - Quota và nhà cung cấp trên ổ đĩa; bảng `maintenance_runs` ghi lần chạy gần nhất của các tác vụ
@@ -37,6 +52,11 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thay đổi
 
+- Tối ưu database: `files.size` và `file_versions.size` đổi từ chuỗi sang `BIGINT` (giá trị không phải
+  số thành 0), nên quota, dashboard và dung lượng ổ đĩa được tính bằng một câu SQL thay vì đọc mọi
+  dòng. Thêm index cho khóa ngoại, `files.path` và thùng rác; unique của `folders`/`files` đổi thứ tự
+  thành `(folder_id, name)` để dùng luôn cho việc mở thư mục. API upload qua link chia sẻ
+  (`file_requests`) trả `size` là số.
 - Nâng `laravel-rust` 0.3 → 0.4.0 và đồng bộ theo skeleton v0.4.0 (`package.json`, `vite.config.ts`,
   `vitest.config.ts`).
 - Gộp trang `/register` và `/user-manager` vào `/admin/users`.
@@ -52,6 +72,9 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Sửa lỗi
 
+- Xóa vĩnh viễn một thư mục (kể cả khi dọn thùng rác) xóa tệp trên đúng ổ của từng tệp; trước đây luôn
+  xóa theo đường dẫn trên ổ mặc định, nên tệp ở ổ khác bị bỏ lại.
+- Ổ chỉ đọc: xóa vĩnh viễn hoặc chuyển tệp đi không còn xóa tệp gốc, và ghi đè nội dung bị từ chối (503).
 - Tràn stack của job thumbnail trên Windows.
 - CI sau khi nâng `laravel-rust` 0.4 và `fast-check` 5.
 

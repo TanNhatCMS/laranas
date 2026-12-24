@@ -24,7 +24,6 @@ use crate::services::activity_log::ActivityLogService;
 use crate::services::disk_capacity;
 use crate::services::disk_registry::DiskConfig;
 use crate::services::permissions;
-use crate::services::quota::parse_size;
 
 /// Thoi gian dem toi da cua mot ket qua Disk_Usage.
 pub const CACHE_TTL: Duration = Duration::from_secs(60);
@@ -124,14 +123,14 @@ pub async fn usage(disk: &StorageDisk) -> laravel::Result<DiskUsage> {
                 },
             }
         }
-        // Remote disks report no free space; the admin sets `quota_bytes` and LaraNAS counts its own files.
-        DiskConfig::Sftp(_) => DiskUsage {
+        // SFTP and FTP report no free space; the admin sets `quota_bytes` and LaraNAS counts its own files.
+        DiskConfig::Sftp(_) | DiskConfig::Ftp(_) => DiskUsage {
             total: None,
             free: None,
             used: used_by_files,
             files_count,
         },
-        DiskConfig::S3(_) => match disk_capacity::fetch(disk).await {
+        DiskConfig::S3(_) | DiskConfig::Webdav(_) => match disk_capacity::fetch(disk).await {
             Some(space) => DiskUsage {
                 total: space.total,
                 free: space.free,
@@ -181,18 +180,15 @@ pub async fn stored_bytes(disk: &StorageDisk) -> laravel::Result<u64> {
 async fn files_totals(disk: &StorageDisk) -> laravel::Result<(u64, u64)> {
     let disk_id = i64::try_from(disk.id).unwrap_or(i64::MAX);
     let default_flag: i64 = i64::from(disk.is_default);
-    let rows =
-        db::query!("SELECT id, size FROM files WHERE disk_id = {disk_id} OR ({default_flag} = 1 AND disk_id IS NULL)")
-            .select()
-            .await?;
-    let mut used: u64 = 0;
-    let mut count: u64 = 0;
-    for row in &rows {
-        let id: u64 = row.try_get("id")?;
-        let size: String = row.try_get("size")?;
-        used = used.saturating_add(u64::try_from(parse_size(id, &size)).unwrap_or(0));
-        count += 1;
-    }
+    let row = db::query!(
+        "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) AS used, COUNT(*) AS n FROM files \
+         WHERE disk_id = {disk_id} OR ({default_flag} = 1 AND disk_id IS NULL)"
+    )
+    .select_one()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("disk totals query returned no row"))?;
+    let used = u64::try_from(row.try_get::<i64>("used")?).unwrap_or(0);
+    let count = u64::try_from(row.try_get::<i64>("n")?).unwrap_or(0);
     Ok((used, count))
 }
 

@@ -36,7 +36,7 @@ async fn make_file(folder_id: u64, user_id: u64, name: &str) -> laravel::Result<
         name: Some(name.to_string()),
         path: Some(format!("files/{name}")),
         file_type: "image".to_string(),
-        size: "70".to_string(),
+        size: 70,
         folder_id: folder_id,
         user_id: user_id,
     })

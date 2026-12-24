@@ -287,10 +287,9 @@ impl Folder {
         let mut stack = vec![self.id];
         while let Some(folder_id) = stack.pop() {
             for file in crate::models::File::all_in_folder(folder_id).await? {
-                if file.file_type != "link"
-                    && let Some(path) = &file.path
-                {
-                    crate::services::storage::delete_object(path).await?;
+                if file.file_type != "link" && file.path.is_some() {
+                    // Boxed: opening the file's disk makes this future too big for a debug stack.
+                    Box::pin(crate::services::storage::delete_object_for_file(&file)).await?;
                 }
             }
             for child in Self::children_with_trashed(folder_id).await? {

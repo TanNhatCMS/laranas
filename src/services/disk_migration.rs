@@ -19,7 +19,6 @@ use crate::jobs::DiskMigrationJob;
 use crate::models::{DiskMigration, File, StorageDisk};
 use crate::services::activity_log::{ActivityLogService, SUBJECT_TYPE_FILE};
 use crate::services::file_versions::{FileVersionService, hash_content};
-use crate::services::quota::parse_size;
 use crate::services::thumbnails::ThumbnailService;
 use crate::services::{disk_usage, file_disk, media_disks, messages};
 
@@ -260,8 +259,8 @@ impl DiskMigrationService {
         let Some(path) = file.path.clone() else {
             return fail("file has no stored path".to_string());
         };
-        if !path.starts_with("files/") {
-            return fail(format!("unsupported storage path: {path}"));
+        if file.file_type == "link" {
+            return fail("a link has no stored content".to_string());
         }
 
         let file_id = file.id;
@@ -306,6 +305,10 @@ impl DiskMigrationService {
         if let Err(err) = update {
             Self::remove_copies(new_disk_id, &created).await;
             return Err(err);
+        }
+        // A read-only source keeps its originals.
+        if file_disk::is_read_only(file.disk_id).await? {
+            return Ok(StepOutcome::Moved { bytes });
         }
         for object in &paths {
             if let Err(err) = file_disk::delete(file.disk_id, object).await {
@@ -373,40 +376,30 @@ async fn current_status(migration_id: u64) -> laravel::Result<String> {
 
 /// File con o nguon va co noi dung luu tru (khong tinh `link`). Disk mac dinh
 /// gom ca `disk_id IS NULL`.
-async fn pending_rows(source: &StorageDisk) -> laravel::Result<Vec<(u64, String)>> {
+async fn pending_file_ids(source: &StorageDisk) -> laravel::Result<Vec<u64>> {
     let source_id = source.id;
     let default_flag = i64::from(source.is_default);
     let rows = db::query!(
-        "SELECT id, size FROM files WHERE path IS NOT NULL AND type <> 'link' \
+        "SELECT id FROM files WHERE path IS NOT NULL AND type <> 'link' \
          AND (disk_id = {source_id} OR ({default_flag} = 1 AND disk_id IS NULL)) ORDER BY id"
     )
     .select()
     .await?;
-    rows.iter()
-        .map(|row| Ok((row.try_get::<u64>("id")?, row.try_get::<String>("size")?)))
-        .collect()
+    rows.iter().map(|row| row.try_get::<u64>("id")).collect()
 }
 
-async fn pending_file_ids(source: &StorageDisk) -> laravel::Result<Vec<u64>> {
-    Ok(pending_rows(source).await?.into_iter().map(|(id, _)| id).collect())
-}
-
+/// Dung luong cua cac file do, gom ca File_Version.
 async fn pending_bytes(source: &StorageDisk) -> laravel::Result<u64> {
-    let mut total = pending_rows(source).await?.iter().fold(0_u64, |sum, (id, size)| {
-        sum.saturating_add(u64::try_from(parse_size(*id, size)).unwrap_or(0))
-    });
     let source_id = source.id;
     let default_flag = i64::from(source.is_default);
-    let rows = db::query!(
-        "SELECT v.file_id, v.size FROM file_versions v JOIN files f ON f.id = v.file_id \
-         WHERE f.path IS NOT NULL AND f.type <> 'link' \
+    let total = db::query!(
+        "SELECT CAST(COALESCE(SUM(f.size + COALESCE( \
+         (SELECT SUM(v.size) FROM file_versions v WHERE v.file_id = f.id), 0)), 0) AS BIGINT) \
+         FROM files f WHERE f.path IS NOT NULL AND f.type <> 'link' \
          AND (f.disk_id = {source_id} OR ({default_flag} = 1 AND f.disk_id IS NULL))"
     )
-    .select()
-    .await?;
-    for row in &rows {
-        let size = parse_size(row.try_get::<u64>("file_id")?, &row.try_get::<String>("size")?);
-        total = total.saturating_add(u64::try_from(size).unwrap_or(0));
-    }
-    Ok(total)
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
+    Ok(u64::try_from(total).unwrap_or(0))
 }

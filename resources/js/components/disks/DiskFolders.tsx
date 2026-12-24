@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiPost } from '../../lib/api';
 import type { StorageDisk, User } from '../../types/models';
 
-type FolderRole = 'admin' | 'editor' | 'viewer';
+export type FolderRole = 'admin' | 'editor' | 'viewer';
 
 interface DiskFolder {
     id: number;
@@ -12,7 +12,7 @@ interface DiskFolder {
     members: { admin: User[]; editors: User[]; viewers: User[] };
 }
 
-const ROLE_LABEL: Record<FolderRole, string> = {
+export const ROLE_LABEL: Record<FolderRole, string> = {
     admin: 'Quản trị',
     editor: 'Chỉnh sửa',
     viewer: 'Chỉ xem',
@@ -20,7 +20,7 @@ const ROLE_LABEL: Record<FolderRole, string> = {
 
 const inputCls = 'rounded-md border border-gray-300 px-2 py-1 text-sm';
 
-function pageItems(value: unknown): User[] {
+export function pageItems(value: unknown): User[] {
     if (Array.isArray(value)) return value as User[];
     if (value && typeof value === 'object' && Array.isArray((value as { data?: unknown }).data)) {
         return (value as { data: User[] }).data;

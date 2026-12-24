@@ -422,7 +422,6 @@ impl UploadSessionService {
 
         let session_id = session.id;
         let size = session.declared_size;
-        let size_text = size.to_string();
         let folder_id = session.folder_id;
         let name = session.file_name.clone();
         let file_type = file_type_for_name(&name).to_string();
@@ -433,7 +432,7 @@ impl UploadSessionService {
                 name: Some(name),
                 path: Some(stored_path),
                 file_type: file_type,
-                size: size_text,
+                size: size,
                 folder_id: folder_id,
                 user_id: user_id,
                 disk_id: disk_id,

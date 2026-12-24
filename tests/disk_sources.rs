@@ -20,7 +20,7 @@ fn with_sources() -> Application {
         { "key": "nas", "label": "NAS noi bo", "kind": "local", "mount_path": source_dir() },
         { "key": "r2", "kind": "r2", "bucket": "b", "account_id": "acc",
           "access_key": "AKIA", "secret_key": "very-secret-key", "api_token": "cf-token" },
-        { "key": "bad", "kind": "ftp" },
+        { "key": "bad", "kind": "smb" },
     ])
     .to_string();
     app::testing::configure()

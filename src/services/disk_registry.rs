@@ -24,7 +24,7 @@ use crate::services::disk_usage::{self, DiskUsage};
 use crate::services::remote_disk;
 pub use crate::services::remote_disk::DiskHandle;
 use crate::services::storage::StorageError;
-use crate::services::{media_disks, messages};
+use crate::services::{ftp_disk, media_disks, messages, webdav_disk};
 
 /// Bien moi truong gioi han thu muc goc cho `mount_path` cua disk local.
 /// `.env` khong duoc export vao process env nen bien nay phai nam trong env that.
@@ -204,6 +204,60 @@ fn default_known_hosts() -> String {
     "add".to_string()
 }
 
+/// Dang ghi trong `storage_disks.config` cho driver `webdav`. Khong co `username` = an danh;
+/// mat khau luu o dang ma hoa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebdavDiskConfig {
+    /// `http(s)://host[:port]`, co the kem duong dan.
+    pub endpoint: String,
+    /// Thu muc goc tren may chu (vd `/remote.php/dav/files/ten`); rong = goc cua `endpoint`.
+    #[serde(default)]
+    pub root: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password_encrypted: Option<Secret>,
+    #[serde(default = "default_webdav_timeout")]
+    pub timeout_secs: u64,
+}
+
+fn default_webdav_timeout() -> u64 {
+    webdav_disk::DEFAULT_TIMEOUT_SECS
+}
+
+/// Dang ghi trong `storage_disks.config` cho driver `ftp`. Khong co `username` = an danh;
+/// mat khau luu o dang ma hoa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FtpDiskConfig {
+    pub host: String,
+    #[serde(default = "default_ftp_port")]
+    pub port: u16,
+    /// `true` = FTPS (explicit TLS); `false` gui mat khau va du lieu khong ma hoa.
+    #[serde(default = "default_ftp_tls")]
+    pub tls: bool,
+    /// Thu muc goc tren may chu; rong = goc cua may chu FTP (khong phai thu muc tai khoan).
+    #[serde(default)]
+    pub root: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password_encrypted: Option<Secret>,
+    #[serde(default = "default_ftp_timeout")]
+    pub timeout_secs: u64,
+}
+
+fn default_ftp_port() -> u16 {
+    ftp_disk::DEFAULT_PORT
+}
+
+fn default_ftp_tls() -> bool {
+    true
+}
+
+fn default_ftp_timeout() -> u64 {
+    ftp_disk::DEFAULT_TIMEOUT_SECS
+}
+
 pub const KNOWN_HOSTS_STRATEGIES: [&str; 3] = ["strict", "add", "accept"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,6 +265,8 @@ pub enum DiskConfig {
     Local(LocalDiskConfig),
     S3(S3DiskConfig),
     Sftp(SftpDiskConfig),
+    Webdav(WebdavDiskConfig),
+    Ftp(FtpDiskConfig),
 }
 
 impl DiskConfig {
@@ -221,6 +277,10 @@ impl DiskConfig {
             "local" => serde_json::from_value(config.clone()).map(Self::Local).map_err(invalid),
             "s3" => serde_json::from_value(config.clone()).map(Self::S3).map_err(invalid),
             "sftp" => serde_json::from_value(config.clone()).map(Self::Sftp).map_err(invalid),
+            "webdav" => serde_json::from_value(config.clone())
+                .map(Self::Webdav)
+                .map_err(invalid),
+            "ftp" => serde_json::from_value(config.clone()).map(Self::Ftp).map_err(invalid),
             other => Err(DiskError::InvalidConfig(format!(
                 "Loại ổ đĩa không được hỗ trợ: {other}"
             ))),
@@ -233,6 +293,8 @@ impl DiskConfig {
             Self::Local(c) => serde_json::to_value(c),
             Self::S3(c) => serde_json::to_value(c),
             Self::Sftp(c) => serde_json::to_value(c),
+            Self::Webdav(c) => serde_json::to_value(c),
+            Self::Ftp(c) => serde_json::to_value(c),
         }
         .unwrap_or(Value::Null)
     }
@@ -264,6 +326,22 @@ impl DiskConfig {
                 "root": c.root,
                 "known_hosts": c.known_hosts,
             }),
+            Self::Webdav(c) => json!({
+                "endpoint": c.endpoint,
+                "root": c.root,
+                "username": c.username,
+                "has_password": c.password_encrypted.is_some(),
+                "timeout_secs": c.timeout_secs,
+            }),
+            Self::Ftp(c) => json!({
+                "host": c.host,
+                "port": c.port,
+                "tls": c.tls,
+                "root": c.root,
+                "username": c.username,
+                "has_password": c.password_encrypted.is_some(),
+                "timeout_secs": c.timeout_secs,
+            }),
         }
     }
 
@@ -272,6 +350,8 @@ impl DiskConfig {
             Self::Local(_) => "local",
             Self::S3(_) => "s3",
             Self::Sftp(_) => "sftp",
+            Self::Webdav(_) => "webdav",
+            Self::Ftp(_) => "ftp",
         }
     }
 }
@@ -359,6 +439,17 @@ pub async fn probe_s3(config: &S3DiskConfig) -> Result<(), DiskError> {
     disk.delete(&key).await.map_err(failed)
 }
 
+/// O tu xa: phai co o cache local, roi ghi, doc va xoa mot tep thu truc tiep tren may chu.
+async fn probe_remote(config: &DiskConfig) -> Result<(), DiskError> {
+    remote_disk::cache_disk()
+        .await
+        .map_err(|err| DiskError::InvalidConfig(err.to_string()))?;
+    let operator = remote_disk::operator(config)?;
+    remote_disk::probe_operator(&operator)
+        .await
+        .map_err(DiskError::ConnectionFailed)
+}
+
 /// Build disk framework cho mot `Storage_Disk`.
 pub fn framework_disk(disk: &StorageDisk) -> laravel::Result<Disk> {
     let config = DiskConfig::from_json(&disk.driver, &disk.config)?;
@@ -374,7 +465,7 @@ fn framework_config(config: &DiskConfig) -> Result<FrameworkDiskConfig, DiskErro
             Ok(LocalDisk::new(&local.mount_path).into())
         }
         DiskConfig::S3(s3) => Ok(s3.to_s3_disk(decrypt_secret)?.into()),
-        DiskConfig::Sftp(_) => Err(DiskError::InvalidConfig(
+        DiskConfig::Sftp(_) | DiskConfig::Webdav(_) | DiskConfig::Ftp(_) => Err(DiskError::InvalidConfig(
             "Ổ từ xa không có disk framework; dùng `open_disk`.".to_string(),
         )),
     }
@@ -527,13 +618,15 @@ impl DiskRegistry {
                         "host / username",
                     )));
                 }
-                remote_disk::cache_disk()
-                    .await
-                    .map_err(|err| DiskError::InvalidConfig(err.to_string()))?;
-                let operator = remote_disk::sftp_operator(sftp)?;
-                remote_disk::probe_operator(&operator)
-                    .await
-                    .map_err(DiskError::ConnectionFailed)?;
+                probe_remote(&input.config).await?;
+            }
+            DiskConfig::Webdav(webdav) => {
+                webdav_disk::validate_endpoint(&webdav.endpoint)?;
+                probe_remote(&input.config).await?;
+            }
+            DiskConfig::Ftp(ftp) => {
+                ftp_disk::validate(&ftp.host, &ftp.root, ftp.username.as_deref(), None)?;
+                probe_remote(&input.config).await?;
             }
         }
         let disk = create!(StorageDisk {

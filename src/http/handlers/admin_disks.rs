@@ -224,12 +224,7 @@ fn create_from_source(body: &Value, key: &str) -> Result<(CreateDiskInput, DiskE
 /// Cac truong khong dien lay mac dinh theo loai (xem `disk_sources`).
 fn create_from_kind(body: &Value, kind: &str) -> Result<(CreateDiskInput, DiskExtras), Response> {
     if !disk_sources::KINDS.contains(&kind) {
-        let message = if disk_sources::PLANNED_KINDS.contains(&kind) {
-            "Loại kết nối này chưa được hỗ trợ."
-        } else {
-            "Loại kết nối không hợp lệ."
-        };
-        return Err(respond::bad_request(message));
+        return Err(respond::bad_request("Loại kết nối không hợp lệ."));
     }
     let name = opt_str(body, "name")?.filter(|n| !n.is_empty());
     let Some(name) = name else {

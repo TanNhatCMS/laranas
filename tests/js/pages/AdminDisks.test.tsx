@@ -74,7 +74,9 @@ describe('AdminDisks add disk', () => {
         for (const label of ['Amazon S3', 'S3 Compatible', 'Cloudflare R2', 'iDrive e2', 'MinIO', 'RustFS']) {
             expect(labels).toContain(label);
         }
-        expect(labels).toContain('NAS - WebDAV (chưa hỗ trợ)');
+        expect(labels).toContain('NAS - WebDAV');
+        expect(labels).toContain('NAS - SFTP');
+        expect(labels).toContain('NAS - FTP');
 
         fireEvent.change(kind, { target: { value: 'rustfs' } });
         fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'RustFS 2' } });
@@ -99,6 +101,132 @@ describe('AdminDisks add disk', () => {
             access_key: 'ak',
             secret_key: 'sk',
         });
+    });
+
+    async function openKind(kind: string) {
+        render(<AdminDisks />);
+        await screen.findByText('Archive');
+        fireEvent.click(screen.getByRole('button', { name: 'Thêm ổ đĩa' }));
+        fireEvent.change(await screen.findByRole('combobox', { name: 'Loại kết nối' }), {
+            target: { value: kind },
+        });
+        fireEvent.change(screen.getByPlaceholderText('Tên ổ đĩa'), { target: { value: 'NAS' } });
+    }
+
+    async function submitted() {
+        fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+        await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/admin/disks/create')).toBe(true));
+        return calls.find((c) => c.path === '/api/v1/admin/disks/create')?.body;
+    }
+
+    it('splits a pasted WebDAV address and sends the account', async () => {
+        await openKind('webdav');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), {
+            target: { value: 'http://nas.local:5005/kho%20chung' },
+        });
+        expect((screen.getByLabelText('Máy chủ') as HTMLInputElement).value).toBe('nas.local');
+        screen.getByText(/HTTP gửi mật khẩu và dữ liệu không mã hóa/);
+        fireEvent.change(screen.getByLabelText('Tên tài khoản'), { target: { value: 'nas' } });
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: ' p w ' } });
+
+        expect(await submitted()).toEqual({
+            kind: 'webdav',
+            name: 'NAS',
+            read_only: false,
+            quota_bytes: null,
+            endpoint: 'http://nas.local:5005',
+            root: '/kho chung',
+            username: 'nas',
+            password: ' p w ',
+            timeout_secs: 30,
+        });
+    });
+
+    it('sends no account for an anonymous WebDAV disk', async () => {
+        await openKind('webdav');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.example.com' } });
+        fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
+        expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
+
+        const body = await submitted();
+        expect(body).toMatchObject({ endpoint: 'https://nas.example.com', root: '' });
+        expect(body).not.toHaveProperty('username');
+        expect(body).not.toHaveProperty('password');
+    });
+
+    it('splits a pasted SFTP address and signs in with a password', async () => {
+        await openKind('sftp');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), {
+            target: { value: 'sftp://nas@nas.local:2222/kho%20chung' },
+        });
+        expect((screen.getByLabelText('Tên tài khoản') as HTMLInputElement).value).toBe('nas');
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: ' p w ' } });
+
+        expect(await submitted()).toEqual({
+            kind: 'sftp',
+            name: 'NAS',
+            read_only: false,
+            quota_bytes: null,
+            host: 'nas.local',
+            port: 2222,
+            root: '/kho chung',
+            username: 'nas',
+            password: ' p w ',
+            known_hosts: 'add',
+        });
+    });
+
+    it('sends only the key path for an SFTP disk that signs in with a key', async () => {
+        await openKind('sftp');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
+        fireEvent.change(screen.getByLabelText('Tên tài khoản'), { target: { value: 'nas' } });
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'typed first' } });
+        fireEvent.change(screen.getByLabelText('Cách đăng nhập'), { target: { value: 'key' } });
+        expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
+        fireEvent.change(screen.getByLabelText('Đường dẫn tệp khóa'), { target: { value: '/etc/laranas/id' } });
+        fireEvent.change(screen.getByLabelText('Kiểm tra khóa máy chủ'), { target: { value: 'accept' } });
+        screen.getByText(/máy khác có thể giả làm máy chủ/);
+
+        const body = await submitted();
+        expect(body).toMatchObject({ host: 'nas.local', key_path: '/etc/laranas/id', known_hosts: 'accept' });
+        expect(body).not.toHaveProperty('password');
+        expect(body).not.toHaveProperty('port');
+    });
+
+    it('splits a pasted FTP address, warns that it is not encrypted and sends the account', async () => {
+        await openKind('ftp');
+        expect(screen.queryByText(/FTP gửi mật khẩu/)).toBeNull();
+        fireEvent.change(screen.getByLabelText('Máy chủ'), {
+            target: { value: 'ftp://nas@nas.local:2121/kho%20chung' },
+        });
+        screen.getByText(/FTP gửi mật khẩu và dữ liệu không mã hóa/);
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: ' p w ' } });
+
+        expect(await submitted()).toEqual({
+            kind: 'ftp',
+            name: 'NAS',
+            read_only: false,
+            quota_bytes: null,
+            host: 'nas.local',
+            port: 2121,
+            tls: false,
+            root: '/kho chung',
+            timeout_secs: 30,
+            username: 'nas',
+            password: ' p w ',
+        });
+    });
+
+    it('uses FTPS by default and sends no account for an anonymous FTP disk', async () => {
+        await openKind('ftp');
+        fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
+        fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
+
+        const body = await submitted();
+        expect(body).toMatchObject({ host: 'nas.local', tls: true, root: '' });
+        expect(body).not.toHaveProperty('port');
+        expect(body).not.toHaveProperty('username');
+        expect(body).not.toHaveProperty('password');
     });
 });
 

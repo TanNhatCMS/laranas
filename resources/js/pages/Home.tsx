@@ -238,9 +238,7 @@ export default function Home() {
 
     async function openFile(file: DriveEntry) {
         try {
-            const res = await apiPost<{ url?: string }>('/api/v1/getfile', {
-                path: (file.path ?? '').replace('files/', ''),
-            });
+            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { id: file.id });
             if (res.success && res.data?.url) window.open(res.data.url, '_blank', 'noopener');
             else setError(res.message ?? 'Không lấy được link xem tệp.');
         } catch (err) {
@@ -310,9 +308,7 @@ export default function Home() {
 
     async function download(entry: DriveEntry) {
         try {
-            const res = await apiPost<{ url?: string }>('/api/v1/getfile', {
-                path: (entry.path ?? '').replace('files/', ''),
-            });
+            const res = await apiPost<{ url?: string }>('/api/v1/getfile', { id: entry.id });
             if (!res.success || !res.data?.url) throw new Error(res.message ?? 'Không tải xuống được.');
             const link = document.createElement('a');
             link.href = res.data.url;

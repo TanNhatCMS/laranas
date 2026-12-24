@@ -74,7 +74,7 @@ async fn add_file(disk: &StorageDisk, name: &str, content: &[u8]) -> u64 {
         .unwrap()
         .unwrap();
     let path = format!("files/{name}");
-    let size = content.len().to_string();
+    let size = content.len() as i64;
     let disk_id = disk.id;
     db::query!(
         "INSERT INTO files (name, path, type, size, folder_id, user_id, disk_id, created_at, updated_at) \
@@ -224,7 +224,7 @@ fn cancelled_migration_moves_nothing() {
 /// Records a version of `file_id` on `disk` (object `versions/{file_id}/{n}`).
 async fn add_version(disk: &StorageDisk, file_id: u64, number: i64, content: &[u8]) {
     let path = format!("versions/{file_id}/{number}");
-    let size = content.len().to_string();
+    let size = content.len() as i64;
     let hash = app::services::file_versions::hash_content(content);
     let user_id = db::query!("SELECT user_id FROM files WHERE id = {file_id}")
         .scalar::<u64>()
@@ -274,7 +274,7 @@ fn moves_versions_with_the_file_and_restore_reads_from_target() {
         let restored = app::services::file_versions::FileVersionService::restore(&file, 1, file.user_id, 20)
             .await
             .unwrap();
-        assert_eq!(restored.size, "7");
+        assert_eq!(restored.size, 7);
         let live = framework_disk(&target).unwrap().get("files/one.txt").await.unwrap();
         assert_eq!(&live[..], b"old-one");
     });

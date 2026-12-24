@@ -173,7 +173,7 @@ async fn check_case(c: &Source) -> Result<(), String> {
         .await
         .map_err(e)?
         .ok_or("file record vanished after failed generation")?;
-    if file.path.as_deref() != Some(path.as_str()) || file.file_type != "image" || file.size != size.to_string() {
+    if file.path.as_deref() != Some(path.as_str()) || file.file_type != "image" || file.size != size as i64 {
         return Err(format!("file record changed: {file:?}"));
     }
     match &content {

@@ -81,7 +81,7 @@ export interface SharedProps {
     [key: string]: unknown;
 }
 
-export type DiskDriver = 'local' | 's3';
+export type DiskDriver = 'local' | 's3' | 'sftp' | 'webdav' | 'ftp';
 export type DiskHealthStatus = 'online' | 'degraded' | 'offline';
 export type DiskUsageLevel = 'ok' | 'yellow' | 'red';
 
@@ -130,6 +130,26 @@ export interface DiskMigration {
     moved_files: number;
     failed_files: number;
     bytes_moved: number;
+    started_at: string | null;
+    finished_at: string | null;
+    created_at: string | null;
+}
+
+export interface DiskIndex {
+    id: number;
+    disk_id: number;
+    /** Directory on the disk; empty = the whole disk. */
+    path: string;
+    folder: { id: number; name: string } | null;
+    user: { id: number; name: string; username: string } | null;
+    reassign: boolean;
+    status: string;
+    total_files: number;
+    indexed_files: number;
+    known_files: number;
+    reassigned_files: number;
+    failed_files: number;
+    error: string | null;
     started_at: string | null;
     finished_at: string | null;
     created_at: string | null;

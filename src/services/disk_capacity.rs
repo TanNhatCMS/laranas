@@ -1,10 +1,11 @@
-//! Dung luong that cua o dia S3 lay tu API cua nha cung cap.
+//! Dung luong that cua o dia S3 va WebDAV lay tu API cua nha cung cap.
 //!
 //! - MinIO / RustFS: Admin API `GET /{minio|rustfs}/admin/v3/info`, ky SigV4
 //!   bang khoa S3 cua o dia (khoa phai co quyen admin). Cong dung luong tung o
 //!   cua cac may chu, nhan ty le du lieu/(du lieu + parity) de ra dung luong dung duoc.
 //! - Cloudflare R2: GraphQL Analytics `r2StorageAdaptiveGroups`, chi cho biet
 //!   dung luong da dung (R2 khong co gioi han dung luong). Can Account ID va API token.
+//! - WebDAV: thuoc tinh quota cua RFC 4331 (`webdav_disk::capacity`), neu may chu co tra ve.
 //! - Cac loai khac (Amazon S3, S3 Compatible, iDrive e2) khong co API dung luong.
 //!
 //! Loi mang hoac sai quyen chi ghi log va tra `None`: o dia van dung duoc, chi khong co so lieu.
@@ -18,6 +19,7 @@ use sha2::{Digest, Sha256};
 
 use crate::models::StorageDisk;
 use crate::services::disk_registry::{DiskConfig, Secret, decrypt_secret};
+use crate::services::webdav_disk;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ProviderSpace {
@@ -33,6 +35,7 @@ pub async fn fetch(disk: &StorageDisk) -> Option<ProviderSpace> {
         "minio" => fetch_admin_info(disk, "minio").await,
         "rustfs" => fetch_admin_info(disk, "rustfs").await,
         "r2" => fetch_r2(disk).await,
+        "webdav" => fetch_webdav(disk).await,
         _ => return None,
     };
     match result {
@@ -232,6 +235,13 @@ pub fn parse_admin_info(info: &Value) -> Option<ProviderSpace> {
 fn secret_from(value: &Value) -> Option<String> {
     let secret: Secret = serde_json::from_value(value.clone()).ok()?;
     decrypt_secret(&secret).ok()
+}
+
+async fn fetch_webdav(disk: &StorageDisk) -> laravel::Result<Option<ProviderSpace>> {
+    match DiskConfig::from_json(&disk.driver, &disk.config).map_err(laravel_error)? {
+        DiskConfig::Webdav(config) => webdav_disk::capacity(&config).await,
+        _ => Ok(None),
+    }
 }
 
 async fn fetch_r2(disk: &StorageDisk) -> laravel::Result<Option<ProviderSpace>> {

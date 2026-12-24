@@ -20,7 +20,7 @@ use crate::services::changes::{ChangeAction, Changes};
 use crate::services::file_disk;
 use crate::services::file_requests::{CreateError, FileRequestService, UploadDecision, decide, is_expired};
 use crate::services::messages;
-use crate::services::quota::{self, QuotaService};
+use crate::services::quota::QuotaService;
 use crate::services::share_links::ShareableKind;
 
 /// Thong diep chung cho token khong ton tai hoac folder dich khong con.
@@ -156,10 +156,9 @@ pub async fn upload(Valid(input): Valid<PublicUploadInput>) -> respond::ApiResul
         let path = placed.path;
         let file_type = crate::models::determine_file_type(&mime);
         let name = free_name_in_folder(folder_id, original).await?;
-        let size = upload.size().to_string();
-        let size_bytes = quota::parse_size(0, &size);
+        let size = i64::try_from(upload.size()).unwrap_or(i64::MAX);
         let file: File = db::transaction(async |_tx| {
-            QuotaService::adjust_in(owner_id, folder_id, size_bytes).await?;
+            QuotaService::adjust_in(owner_id, folder_id, size).await?;
             create!(File {
                 name: Some(name),
                 path: Some(path),

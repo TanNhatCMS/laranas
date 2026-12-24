@@ -42,7 +42,7 @@ Lịch trình hiện có (`cargo run -- schedule:list -v`, giờ UTC):
 | Tác vụ | Nhịp |
 | --- | --- |
 | `DiskHealthCheckJob` | mỗi 5 phút |
-| `RemoteSyncJob` (đẩy ghi chờ lên ổ SFTP) | mỗi phút |
+| `RemoteSyncJob` (đẩy ghi chờ lên ổ SFTP, WebDAV, FTP) | mỗi phút |
 | `UploadSessionExpiryJob` | mỗi giờ |
 | `TrashPurgeJob` (xóa vĩnh viễn mục trong thùng rác quá hạn) | mỗi ngày, 00:00 |
 | `ChunkGcJob` / `ChunkTierJob` | mỗi ngày, 02:30 / 03:30 |
@@ -571,12 +571,45 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
 
 - Nguồn ổ đĩa do hệ thống khai báo qua `DISK_SOURCES` (một mảng JSON trên một dòng, xem ví dụ trong
   [`.env.example`](../.env.example)); khóa bí mật chỉ nằm trong biến này, không nhập trên giao diện.
-  Các `kind`: `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`
-  (`webdav` và `ftp` đã lên kế hoạch, chưa dùng được).
+  Các `kind`: `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`,
+  `webdav`, `ftp`.
 - Ổ từ xa `sftp` được đọc và ghi qua một ổ cache local; ghi chờ được đẩy lên máy chủ SFTP bởi
-  `RemoteSyncJob` mỗi phút. Khóa riêng là đường dẫn tệp trên máy chủ chạy LaraNAS, không lưu trong DB.
+  `RemoteSyncJob` mỗi phút. Khai báo `host`, `port` (mặc định 22), `root` (bỏ trống = thư mục của tài
+  khoản), `username` và đúng một trong `password` (mã hóa bằng `APP_KEY`) hoặc `key_path`. Khóa riêng là
+  đường dẫn tệp trên máy chủ chạy LaraNAS, không lưu trong DB, và không được có passphrase.
+  `known_hosts` là cách kiểm tra khóa máy chủ: `add` (mặc định, ghi khóa ở lần kết nối đầu vào
+  `~/.ssh/known_hosts` của user chạy LaraNAS rồi từ chối nếu khóa đổi), `strict` (chỉ nhận máy chủ đã có
+  trong tệp đó) hoặc `accept` (không kiểm tra, chỉ để thử).
+- Ổ `webdav` (Nextcloud, Synology, QNAP, Apache…) dùng cùng cơ chế cache và `RemoteSyncJob`. Khai báo
+  `endpoint` (`http(s)://máy-chủ[:cổng]`), `root` (đường dẫn, ví dụ `/remote.php/dav/files/tên`),
+  `username` và `password` (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Mật khẩu
+  được mã hóa bằng `APP_KEY`. Chứng chỉ HTTPS phải hợp lệ với hệ điều hành; chứng chỉ tự ký chưa thêm
+  vào kho tin cậy sẽ bị từ chối.
+- Ổ `ftp` cũng dùng cùng cơ chế cache và `RemoteSyncJob`. Khai báo `host`, `port` (mặc định 21), `root`
+  (bỏ trống = thư mục gốc của máy chủ FTP, không phải thư mục của tài khoản), `username` và `password`
+  (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Mật khẩu được mã hóa bằng `APP_KEY`.
+  `tls` mặc định là `true`: FTPS kiểu explicit (`AUTH TLS`), không tự chuyển về FTP thường khi máy chủ
+  không hỗ trợ; chứng chỉ phải hợp lệ với hệ điều hành như WebDAV. `tls: false` gửi mật khẩu và dữ liệu
+  không mã hóa, chỉ dùng trong mạng nội bộ tin cậy. Chưa hỗ trợ FTPS implicit (cổng 990) và chế độ
+  active: máy chủ phải mở dải cổng passive. Tên tệp tiếng Việt cần máy chủ dùng UTF-8.
 - `DISKS_MAX_LOCAL_MOUNT_ROOT` (tùy chọn): giới hạn `mount_path` của ổ local phải nằm trong thư mục
   này.
+
+**Index dữ liệu có sẵn.** Thêm ổ không tự đưa tệp đã có trên ổ vào LaraNAS. Nút **Index dữ liệu** của
+từng ổ (local, S3, SFTP, WebDAV, FTP) làm việc đó: duyệt tới thư mục cần lấy, chọn người dùng và vai
+trò, rồi bắt đầu. Việc index chạy nền trong queue worker, có tiến độ và nút hủy.
+
+- Tệp giữ nguyên chỗ trên ổ, không sao chép; thư mục đã chọn thành một thư mục dưới Home, thư mục con
+  được dựng lại theo cây trên ổ. Tệp tính vào quota của người nhận, kể cả khi vượt quota.
+- Index lại cùng thư mục chỉ thêm tệp mới. Tệp đã index trước đó chỉ đổi chủ khi chọn **Chuyển cả tệp đã
+  index trước đó**; vai trò của người cũ vẫn còn, gỡ ở nút **Thư mục**. Tệp bị xóa hay đổi nội dung thẳng
+  trên ổ không được cập nhật.
+- Không index: tệp của chính LaraNAS (chunk, phiên bản, cache, thumbnail), tên bắt đầu bằng dấu chấm,
+  `@eaDir`, `#recycle`, `#snapshot`, `$RECYCLE.BIN`, `System Volume Information`, `lost+found`,
+  `Thumbs.db`, `desktop.ini`, thư mục rỗng. Đường dẫn dài quá 255 ký tự được tính là lỗi.
+- **Xóa vĩnh viễn (cả khi thùng rác tự dọn) hoặc ghi đè trong LaraNAS tác động lên tệp gốc trên ổ.** Đặt
+  ổ thành **chỉ đọc** để giữ nguyên bản gốc: khi đó LaraNAS không ghi đè, và xóa vĩnh viễn chỉ bỏ tệp
+  khỏi LaraNAS.
 
 Thumbnail nằm trên `FILESYSTEM_DISK`, trừ khi đặt `MEDIA_DISK`:
 

@@ -3,7 +3,7 @@
 [![CI](https://github.com/TanNhatCMS/laranas/actions/workflows/ci.yml/badge.svg)](https://github.com/TanNhatCMS/laranas/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-File manager kiểu NAS, dùng qua giao diện web: quản lý file, thư mục, chia sẻ và phân quyền. File nằm trên ổ local, S3 tương thích (MinIO, RustFS, Cloudflare R2, iDrive e2) hoặc ổ từ xa SFTP. Xây bằng [Laravel Rust](https://laravel.com/rust/docs/) (Inertia + React), là bản port của file manager Laravel PHP + Angular.
+File manager kiểu NAS, dùng qua giao diện web: quản lý file, thư mục, chia sẻ và phân quyền. File nằm trên ổ local, S3 tương thích (MinIO, RustFS, Cloudflare R2, iDrive e2) hoặc ổ từ xa SFTP, WebDAV, FTP. Xây bằng [Laravel Rust](https://laravel.com/rust/docs/) (Inertia + React), là bản port của file manager Laravel PHP + Angular.
 
 - Cài đặt và vận hành: [docs/setup.md](docs/setup.md)
 - Lịch sử thay đổi: [CHANGELOG.md](CHANGELOG.md)
@@ -17,7 +17,7 @@ File manager kiểu NAS, dùng qua giao diện web: quản lý file, thư mục,
 - Chia sẻ: link có token, có thể đặt hạn dùng; Drive dùng chung (thành viên, vai trò, quota); trang yêu cầu upload công khai `/file-request/{token}`; comment kèm @mention; gắn sao.
 - Tìm kiếm không phân biệt dấu tiếng Việt, lọc theo loại, thời gian, chủ sở hữu; chỉ mục nội dung txt/pdf/docx (tùy chọn).
 - Thumbnail và xem trước ảnh, tạo bằng queue và tối ưu PNG.
-- Lưu trữ nhiều ổ đĩa: local, S3 tương thích, SFTP; quy tắc đặt file, chuyển file giữa các ổ, phân tầng `hot`/`cold`, kiểm tra sức khỏe, quota theo user và theo Drive dùng chung (`/admin/disks`).
+- Lưu trữ nhiều ổ đĩa: local, S3 tương thích, SFTP, WebDAV, FTP; quy tắc đặt file, chuyển file giữa các ổ, index dữ liệu có sẵn trên ổ và gán cho user, phân tầng `hot`/`cold`, kiểm tra sức khỏe, quota theo user và theo Drive dùng chung (`/admin/disks`).
 - Phân quyền: vai trò toàn cục `member` / `manager` / `admin` và vai trò theo thư mục (`Folder.{id}.{role}`), kế thừa xuống thư mục con.
 - Bảo mật: JWT hai token cho API kèm session cho web; CSRF; CSP; phát hiện đăng nhập khả nghi kèm lịch sử đăng nhập; nhật ký hoạt động và audit log; health check `/up` và `/health`.
 - Quản trị: user, ổ đĩa, health, dashboard widget theo vai trò, thông báo trong app.
