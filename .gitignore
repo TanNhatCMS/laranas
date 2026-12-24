@@ -44,3 +44,4 @@ Thumbs.db
 /public/build.ci-off
 .vitest/
 .v2c/plugin_root
+/.omc
