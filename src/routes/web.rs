@@ -21,6 +21,8 @@ pub fn routes(route: &mut Router) {
 
     // Trang yeu cau tep: cong khai, khong can dang nhap (token trong URL).
     route.get("/file-request/{token}", pages::file_request);
+    // Link chia se: cong khai, du lieu qua `POST /api/v1/share/*` bang token.
+    route.get("/s/{token}", pages::share);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", pages::show_login);

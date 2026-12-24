@@ -5,13 +5,20 @@ use serde_json::json;
 use zip::write::SimpleFileOptions;
 
 fn zip_of(parts: &[(&str, &str)]) -> Vec<u8> {
+    let bytes: Vec<(&str, &[u8])> = parts.iter().map(|(n, b)| (*n, b.as_bytes())).collect();
+    zip_bytes(&bytes)
+}
+
+fn zip_bytes(parts: &[(&str, &[u8])]) -> Vec<u8> {
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, body) in parts {
         writer.start_file(*name, SimpleFileOptions::default()).unwrap();
-        writer.write_all(body.as_bytes()).unwrap();
+        writer.write_all(body).unwrap();
     }
     writer.finish().unwrap().into_inner()
 }
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfake";
 
 const W: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
 
@@ -27,7 +34,7 @@ fn docx(body: &str, styles: Option<&str>) -> Vec<u8> {
 }
 
 fn blocks(bytes: &[u8]) -> (Vec<Block>, bool) {
-    match build_preview(OfficeKind::Document, bytes).unwrap() {
+    match build_preview(PreviewKind::Document, bytes).unwrap() {
         OfficePreview::Document { blocks, truncated } => (blocks, truncated),
         other => panic!("expected a document, got {other:?}"),
     }
@@ -35,11 +42,14 @@ fn blocks(bytes: &[u8]) -> (Vec<Block>, bool) {
 
 #[test]
 fn kind_follows_the_extension() {
-    assert_eq!(office_kind_of_name("Báo cáo.DOCX"), Some(OfficeKind::Document));
-    assert_eq!(office_kind_of_name("luong.xlsx"), Some(OfficeKind::Spreadsheet));
-    assert_eq!(office_kind_of_name("slide.pptx"), Some(OfficeKind::Presentation));
-    assert_eq!(office_kind_of_name("cu.doc"), None);
-    assert_eq!(office_kind_of_name("readme"), None);
+    assert_eq!(preview_kind_of_name("Báo cáo.DOCX"), Some(PreviewKind::Document));
+    assert_eq!(preview_kind_of_name("luong.xlsx"), Some(PreviewKind::Spreadsheet));
+    assert_eq!(preview_kind_of_name("slide.pptx"), Some(PreviewKind::Presentation));
+    assert_eq!(preview_kind_of_name("ghi-chu.TXT"), Some(PreviewKind::Text));
+    assert_eq!(preview_kind_of_name("bang.tsv"), Some(PreviewKind::Csv));
+    assert_eq!(preview_kind_of_name("README.md"), Some(PreviewKind::Markdown));
+    assert_eq!(preview_kind_of_name("cu.doc"), None);
+    assert_eq!(preview_kind_of_name("readme"), None);
 }
 
 #[test]
@@ -141,7 +151,7 @@ fn xlsx(sheets: &[(&str, &str)], shared: &str, styles: &str, date1904: bool) -> 
 }
 
 fn sheets(bytes: &[u8]) -> (Vec<Sheet>, bool) {
-    match build_preview(OfficeKind::Spreadsheet, bytes).unwrap() {
+    match build_preview(PreviewKind::Spreadsheet, bytes).unwrap() {
         OfficePreview::Spreadsheet { sheets, truncated } => (sheets, truncated),
         other => panic!("expected a spreadsheet, got {other:?}"),
     }
@@ -196,6 +206,10 @@ fn spreadsheet_marks_rows_and_columns_past_the_limits() {
 }
 
 fn pptx(slides: &[&str]) -> Vec<u8> {
+    pptx_with(slides, &[])
+}
+
+fn pptx_with(slides: &[&str], extra: &[(&str, &[u8])]) -> Vec<u8> {
     let ids: String = (1..=slides.len())
         .map(|n| format!(r#"<p:sldId id="{}" r:id="rId{n}"/>"#, 255 + n))
         .collect();
@@ -217,14 +231,15 @@ fn pptx(slides: &[&str]) -> Vec<u8> {
             )
         })
         .collect();
-    let mut parts = vec![
-        ("ppt/presentation.xml", presentation.as_str()),
-        ("ppt/_rels/presentation.xml.rels", rels.as_str()),
+    let mut parts: Vec<(&str, &[u8])> = vec![
+        ("ppt/presentation.xml", presentation.as_bytes()),
+        ("ppt/_rels/presentation.xml.rels", rels.as_bytes()),
     ];
     for (name, body) in &slide_xml {
-        parts.push((name.as_str(), body.as_str()));
+        parts.push((name.as_str(), body.as_bytes()));
     }
-    zip_of(&parts)
+    parts.extend_from_slice(extra);
+    zip_bytes(&parts)
 }
 
 fn shape(placeholder: &str, paragraphs: &[&str]) -> String {
@@ -239,7 +254,7 @@ fn shape(placeholder: &str, paragraphs: &[&str]) -> String {
 fn presentation_lists_slides_in_order_with_titles() {
     let first = shape(r#"<p:ph type="ctrTitle"/>"#, &["Kế hoạch 2027"]) + &shape("", &["Mục tiêu", "Ngân sách"]);
     let second = shape(r#"<p:ph type="body"/>"#, &["Chỉ có nội dung"]);
-    let preview = build_preview(OfficeKind::Presentation, &pptx(&[&first, &second])).unwrap();
+    let preview = build_preview(PreviewKind::Presentation, &pptx(&[&first, &second])).unwrap();
     assert_eq!(
         serde_json::to_value(preview).unwrap(),
         json!({
@@ -255,12 +270,145 @@ fn presentation_lists_slides_in_order_with_titles() {
 
 #[test]
 fn non_zip_bytes_are_reported_as_unreadable() {
-    let err = build_preview(OfficeKind::Document, b"\xD0\xCF\x11\xE0 legacy or encrypted").unwrap_err();
+    let err = build_preview(PreviewKind::Document, b"\xD0\xCF\x11\xE0 legacy or encrypted").unwrap_err();
     assert!(matches!(err, PreviewError::Corrupt(_)));
 }
 
 #[test]
 fn a_zip_without_the_main_part_is_unreadable() {
-    let err = build_preview(OfficeKind::Spreadsheet, &zip_of(&[("other.xml", "<x/>")])).unwrap_err();
+    let err = build_preview(PreviewKind::Spreadsheet, &zip_of(&[("other.xml", "<x/>")])).unwrap_err();
     assert!(matches!(err, PreviewError::Corrupt(_)));
+}
+
+#[test]
+fn document_embeds_pictures_after_their_paragraph() {
+    let document = format!(
+        r#"<w:document {W}><w:body>
+        <w:p><w:r><w:t>Ảnh dưới đây</w:t></w:r><w:r><w:drawing><a:blip xmlns:a="a" r:embed="rId7"/></w:drawing></w:r></w:p>
+        <w:p><w:r><w:drawing><a:blip xmlns:a="a" r:embed="rId8"/></w:drawing></w:r></w:p>
+        </w:body></w:document>"#
+    );
+    let rels = r#"<Relationships><Relationship Id="rId7" Target="media/image1.png"/><Relationship Id="rId8" Target="media/image2.emf"/></Relationships>"#;
+    let bytes = zip_bytes(&[
+        ("word/document.xml", document.as_bytes()),
+        ("word/_rels/document.xml.rels", rels.as_bytes()),
+        ("word/media/image1.png", PNG),
+        ("word/media/image2.emf", b"emf"),
+    ]);
+    let (blocks, _) = blocks(&bytes);
+    assert_eq!(blocks.len(), 2, "the emf picture is left out");
+    let Block::Image { src } = &blocks[1] else {
+        panic!("expected an image, got {:?}", blocks[1]);
+    };
+    assert!(src.starts_with("data:image/png;base64,"));
+
+    let text = extract_text(PreviewKind::Document, &bytes).unwrap();
+    assert_eq!(text, "Ảnh dưới đây");
+}
+
+#[test]
+fn slides_embed_their_pictures() {
+    let picture = r#"<p:pic><p:blipFill><a:blip r:embed="rId2"/></p:blipFill></p:pic>"#;
+    let slide_rels = r#"<Relationships><Relationship Id="rId2" Target="../media/image1.png"/></Relationships>"#;
+    let bytes = pptx_with(
+        &[&(shape(r#"<p:ph type="title"/>"#, &["Có hình"]) + picture)],
+        &[
+            ("ppt/slides/_rels/slide1.xml.rels", slide_rels.as_bytes()),
+            ("ppt/media/image1.png", PNG),
+        ],
+    );
+    let OfficePreview::Presentation { slides, .. } = build_preview(PreviewKind::Presentation, &bytes).unwrap() else {
+        panic!("expected a presentation");
+    };
+    assert_eq!(slides[0].images.len(), 1);
+    assert!(slides[0].images[0].starts_with("data:image/png;base64,"));
+}
+
+#[test]
+fn text_files_are_decoded_and_clipped() {
+    let utf16: Vec<u8> = [0xFF, 0xFE]
+        .into_iter()
+        .chain("Xin chào".encode_utf16().flat_map(u16::to_le_bytes))
+        .collect();
+    assert_eq!(
+        build_preview(PreviewKind::Text, &utf16).unwrap(),
+        OfficePreview::Text {
+            text: "Xin chào".into(),
+            truncated: false
+        }
+    );
+    assert_eq!(decode_text(b"\xEF\xBB\xBFabc"), "abc");
+    let long = "a".repeat(MAX_TEXT_CHARS + 10);
+    let OfficePreview::Text { text, truncated } = build_preview(PreviewKind::Text, long.as_bytes()).unwrap() else {
+        panic!("expected text");
+    };
+    assert!(truncated);
+    assert_eq!(text.len(), MAX_TEXT_CHARS);
+}
+
+#[test]
+fn csv_detects_the_delimiter_and_quoted_cells() {
+    let csv = "Tên;Ghi chú;Lương\r\nAn;\"có ; dấu\nxuống dòng\";15000000\nBình;\"nói \"\"chào\"\"\"\n";
+    let OfficePreview::Spreadsheet { sheets, truncated } = build_preview(PreviewKind::Csv, csv.as_bytes()).unwrap()
+    else {
+        panic!("expected a spreadsheet");
+    };
+    assert!(!truncated);
+    assert_eq!(
+        sheets[0].rows,
+        vec![
+            vec!["Tên", "Ghi chú", "Lương"],
+            vec!["An", "có ; dấu\nxuống dòng", "15000000"],
+            vec!["Bình", "nói \"chào\"", ""],
+        ]
+    );
+}
+
+#[test]
+fn csv_stops_at_the_row_limit() {
+    let csv = "x\n".repeat(MAX_ROWS + 3);
+    let OfficePreview::Spreadsheet { sheets, truncated } = build_preview(PreviewKind::Csv, csv.as_bytes()).unwrap()
+    else {
+        panic!("expected a spreadsheet");
+    };
+    assert!(truncated);
+    assert_eq!(sheets[0].rows.len(), MAX_ROWS);
+}
+
+#[test]
+fn markdown_becomes_blocks_without_html() {
+    let md = "# Tiêu đề\n\nĐoạn **đậm** và *nghiêng*,\nxem [tài liệu](https://example.com) và ten_bien.\n\n- Mục 1\n2. Mục 2\n\n| A | B |\n|---|---|\n| 1 | <b>2</b> |\n\n```\nlet x = 1;\n```\n";
+    let preview = build_preview(PreviewKind::Markdown, md.as_bytes()).unwrap();
+    assert_eq!(
+        serde_json::to_value(preview).unwrap(),
+        json!({
+            "kind": "document",
+            "truncated": false,
+            "blocks": [
+                { "type": "paragraph", "heading": 1, "runs": [{ "text": "Tiêu đề" }] },
+                { "type": "paragraph", "runs": [
+                    { "text": "Đoạn " },
+                    { "text": "đậm", "bold": true },
+                    { "text": " và " },
+                    { "text": "nghiêng", "italic": true },
+                    { "text": ", xem tài liệu và ten_bien." },
+                ] },
+                { "type": "paragraph", "list": true, "runs": [{ "text": "Mục 1" }] },
+                { "type": "paragraph", "list": true, "runs": [{ "text": "Mục 2" }] },
+                { "type": "table", "rows": [["A", "B"], ["1", "<b>2</b>"]] },
+                { "type": "code", "text": "let x = 1;" },
+            ]
+        })
+    );
+}
+
+#[test]
+fn spreadsheet_and_slide_text_is_extracted_for_search() {
+    let data = r#"<row r="1"><c r="A1" t="inlineStr"><is><t>Doanh thu</t></is></c><c r="B1"><v>42</v></c></row>"#;
+    let text = extract_text(PreviewKind::Spreadsheet, &xlsx(&[("Quý 1", data)], "", "", false)).unwrap();
+    assert_eq!(text, "Quý 1\nDoanh thu 42");
+
+    let slide = shape(r#"<p:ph type="title"/>"#, &["Kế hoạch"]) + &shape("", &["Mục tiêu"]);
+    let text = extract_text(PreviewKind::Presentation, &pptx(&[&slide])).unwrap();
+    assert_eq!(text, "Kế hoạch\nMục tiêu");
 }

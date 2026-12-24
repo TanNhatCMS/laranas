@@ -664,7 +664,7 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
 /// - `type`: chuoi hoac mang trong `document|image|video|audio|file|link|folder`.
 /// - `date_from`, `date_to`: `YYYY-MM-DD` hoac RFC 3339, loc theo `updated_at`.
 /// - `owner_id` (so) hoac `owner` (username): chu file (folder khong co chu).
-/// - `content` (bool): them file txt/pdf/docx co noi dung khop `name` khi
+/// - `content` (bool): them file txt/md/csv/pdf/docx/xlsx/pptx co noi dung khop `name` khi
 ///   `SEARCH_CONTENT_INDEX=true`.\n///\n/// Shape response khong doi: `{ files, folders }`.
 pub async fn search_file(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;

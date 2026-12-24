@@ -77,6 +77,9 @@ pub fn routes(route: &mut Router) {
     route
         .post("/share/thumbnail", share_links::thumbnail)
         .without_middleware::<BearerSkipsForgery>();
+    route
+        .post("/share/preview", share_links::preview)
+        .without_middleware::<BearerSkipsForgery>();
 
     // File request (Req 14.4): upload cong khai bang token, ngoai nhom guard
     // va mien CSRF nhu cac route share.

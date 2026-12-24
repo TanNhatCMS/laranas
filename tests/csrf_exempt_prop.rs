@@ -18,12 +18,13 @@ use proptest::test_runner::{Config, TestRunner};
 const CASES: u32 = 120;
 
 /// (method, path, exempt from CSRF by route definition)
-const ROUTES: [(&str, &str, bool); 10] = [
+const ROUTES: [(&str, &str, bool); 11] = [
     ("POST", "/api/v1/auth/login", true),
     ("POST", "/api/v1/auth/refresh", true),
     ("POST", "/api/v1/share/access", true),
     ("POST", "/api/v1/share/content", true),
     ("POST", "/api/v1/share/thumbnail", true),
+    ("POST", "/api/v1/share/preview", true),
     ("POST", "/api/v1/file-requests/upload", true),
     ("POST", "/csp-report", true),
     ("POST", "/api/v1/auth/logout", false),
