@@ -28,7 +28,7 @@ const CASES: u32 = 100;
 #[derive(Debug, Clone)]
 struct StoredVersion {
     version_number: i64,
-    size: String,
+    size: i64,
     content_hash: String,
     storage_path: String,
 }
@@ -42,7 +42,7 @@ fn stored_version(version_number: i64) -> impl Strategy<Value = StoredVersion> {
     (0i64..=i64::MAX, "[0-9a-f]{64}", "versions/[a-z0-9_./-]{1,60}").prop_map(
         move |(size, content_hash, storage_path)| StoredVersion {
             version_number,
-            size: size.to_string(),
+            size,
             content_hash,
             storage_path,
         },
@@ -85,7 +85,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     let mut expected = Vec::new();
     for v in &c.versions {
         let number = v.version_number;
-        let size = v.size.clone();
+        let size = v.size;
         let hash = v.content_hash.clone();
         let path = v.storage_path.clone();
         let _ = db::query!(
@@ -111,7 +111,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
             id,
             file_id,
             version_number: number,
-            size: v.size.clone(),
+            size: v.size,
             content_hash: v.content_hash.clone(),
             storage_path: Some(v.storage_path.clone()),
             chunked: false,

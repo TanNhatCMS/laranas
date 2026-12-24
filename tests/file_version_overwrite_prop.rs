@@ -154,7 +154,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
                 "replace {n}: version content differs from the pre-replace content"
             ));
         }
-        if version.size != prior.len().to_string() {
+        if version.size != prior.len() as i64 {
             return Err(format!("replace {n}: version size {} != {}", version.size, prior.len()));
         }
         if version.content_hash != hash_content(&prior) {
@@ -178,7 +178,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
             return Err(format!("replace {n}: live object does not hold the new content"));
         }
         let fresh = File::find_alive(file_id).await.map_err(e)?.ok_or("file vanished")?;
-        if fresh.size != next.len().to_string() {
+        if fresh.size != next.len() as i64 {
             return Err(format!("replace {n}: files.size {} != {}", fresh.size, next.len()));
         }
         prior = next.clone();

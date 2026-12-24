@@ -104,8 +104,8 @@ async fn files_already_on_a_disk_become_the_users_files(app: Application) -> lar
     let deep = nas.file("Ảnh/2024/hè.png").await?.expect("indexed");
     assert_eq!(deep.name.as_deref(), Some("hè.png"));
     assert_eq!(
-        (deep.user_id, deep.size.as_str(), deep.file_type.as_str()),
-        (nas.owner.id, "3", "image")
+        (deep.user_id, deep.size, deep.file_type.as_str()),
+        (nas.owner.id, 3, "image")
     );
     let year = Folder::find_alive(deep.folder_id).await?.expect("mirrored folder");
     assert_eq!(
@@ -221,7 +221,7 @@ async fn a_remote_disk_is_indexed_without_downloading_it(app: Application) -> la
         .first()
         .await?
         .unwrap();
-    assert_eq!((film.size.as_str(), film.disk_id), ("5", Some(disk.id)));
+    assert_eq!((film.size, film.disk_id), (5, Some(disk.id)));
     let bytes = file_disk::get(film.disk_id, "media/films/one.mp4").await.unwrap();
     assert_eq!(bytes, "movie");
     // A viewer stays a viewer in the mirrored subfolders.

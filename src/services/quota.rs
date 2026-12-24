@@ -6,11 +6,11 @@
 //! `db::transaction` voi thay doi do (Req 8.4). Ly do: neu hang quota chua
 //! ton tai, `ensure_row` tinh `used_bytes` ban dau tu du lieu hien co; goi
 //! sau khi da sua du lieu se dem trung thay doi.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use laravel::db;
 
-use crate::models::{File, Folder};
+use crate::models::File;
 
 /// 15 GiB (khop default cua cot `user_quotas.quota_bytes`).
 pub const DEFAULT_QUOTA_BYTES: i64 = 16_106_127_360;
@@ -37,7 +37,7 @@ pub struct QuotaExceeded {
     pub quota_bytes: i64,
 }
 
-/// Parse `files.size` / `file_versions.size` (chuoi). Gia tri khong phai so
+/// Parse kich thuoc client gui dang chuoi (upload link). Gia tri khong phai so
 /// nguyen khong am (rong, chu, am, tran i64, co dau/khoang trang) -> 0 va ghi
 /// warning co `id` cua file (Req 8.7).
 pub fn parse_size(file_id: u64, raw: &str) -> i64 {
@@ -68,87 +68,48 @@ impl QuotaService {
     /// trong cay folder cua mot shared drive KHONG tinh cho user ma tinh cho
     /// drive (Req 14.3).
     pub async fn compute_used(user_id: u64) -> laravel::Result<i64> {
-        let drive_folders = Self::drive_tree_folder_ids().await?;
-        let mut total: i64 = 0;
-        let files = db::query!("SELECT id, size, folder_id FROM files WHERE user_id = {user_id}")
-            .select()
-            .await?;
-        for row in files {
-            let folder_id: u64 = row.try_get("folder_id")?;
-            if drive_folders.contains(&folder_id) {
-                continue;
-            }
-            let id: u64 = row.try_get("id")?;
-            let size: String = row.try_get("size")?;
-            total = total.saturating_add(parse_size(id, &size));
-        }
-        let versions = db::query!(
-            "SELECT v.size AS size, f.id AS file_id, f.folder_id AS folder_id FROM file_versions v \
-             JOIN files f ON f.id = v.file_id WHERE f.user_id = {user_id}"
+        Ok(db::query!(
+            "WITH RECURSIVE drive(id) AS ( \
+               SELECT root_folder_id FROM shared_drives \
+               UNION SELECT c.id FROM folders c JOIN drive ON c.folder_id = drive.id) \
+             SELECT CAST(COALESCE(SUM(f.size + COALESCE( \
+               (SELECT SUM(v.size) FROM file_versions v WHERE v.file_id = f.id), 0)), 0) AS BIGINT) \
+             FROM files f WHERE f.user_id = {user_id} AND f.folder_id NOT IN (SELECT id FROM drive)"
         )
-        .select()
-        .await?;
-        for row in versions {
-            let folder_id: u64 = row.try_get("folder_id")?;
-            if drive_folders.contains(&folder_id) {
-                continue;
-            }
-            let file_id: u64 = row.try_get("file_id")?;
-            let size: String = row.try_get("size")?;
-            total = total.saturating_add(parse_size(file_id, &size));
-        }
-        Ok(total)
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0))
     }
 
     /// Tat ca folder (ke ca da xoa mem) nam trong cay cua `root_id`, gom ca root.
     pub async fn tree_folder_ids(root_id: u64) -> laravel::Result<Vec<u64>> {
-        let mut out = Vec::new();
-        let mut stack = vec![root_id];
-        while let Some(current) = stack.pop() {
-            out.push(current);
-            let rows = db::query!("SELECT id FROM folders WHERE folder_id = {current}")
-                .select()
-                .await?;
-            for row in rows {
-                stack.push(row.try_get::<u64>("id")?);
-            }
-        }
-        Ok(out)
-    }
-
-    /// Tap folder thuoc cay cua bat ky shared drive nao (rong neu chua co drive).
-    async fn drive_tree_folder_ids() -> laravel::Result<HashSet<u64>> {
-        let roots = db::query!("SELECT root_folder_id FROM shared_drives").select().await?;
-        let mut set = HashSet::new();
-        for row in roots {
-            let root: u64 = row.try_get("root_folder_id")?;
-            set.extend(Self::tree_folder_ids(root).await?);
-        }
-        Ok(set)
+        // UNION (khong phai UNION ALL) dung lai ca khi du lieu cha-con bi vong.
+        db::query!(
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT CAST({root_id} AS BIGINT) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT id FROM tree"
+        )
+        .select()
+        .await?
+        .iter()
+        .map(|row| row.try_get::<u64>("id"))
+        .collect()
     }
 
     /// Shared drive chua `folder_id` (di nguoc len cha toi `root_folder_id`).
     pub async fn drive_for_folder(folder_id: u64) -> laravel::Result<Option<u64>> {
-        let mut current = Some(folder_id);
         // Gioi han do sau de khong lap vo han neu du lieu cha-con bi vong.
-        for _ in 0..1024 {
-            let Some(id) = current else {
-                return Ok(None);
-            };
-            let drive = db::query!("SELECT id FROM shared_drives WHERE root_folder_id = {id}")
-                .select_one()
-                .await?;
-            if let Some(row) = drive {
-                return Ok(Some(row.try_get::<u64>("id")?));
-            }
-            current = db::query!("SELECT folder_id FROM folders WHERE id = {id}")
-                .select_one()
-                .await?
-                .map(|row| row.try_get::<Option<u64>>("folder_id"))
-                .transpose()?
-                .flatten();
-        }
-        Ok(None)
+        db::query!(
+            "WITH RECURSIVE up(id, parent_id, depth) AS ( \
+               SELECT id, folder_id, 0 FROM folders WHERE id = {folder_id} \
+               UNION ALL SELECT p.id, p.folder_id, up.depth + 1 FROM folders p \
+                 JOIN up ON p.id = up.parent_id WHERE up.depth < 1024) \
+             SELECT d.id FROM up JOIN shared_drives d ON d.root_folder_id = up.id \
+             ORDER BY up.depth, d.id LIMIT 1"
+        )
+        .scalar::<u64>()
+        .await
     }
 
     /// Tai khoan quota cho noi dung dat trong `folder_id` do `user_id` tai len:
@@ -162,36 +123,24 @@ impl QuotaService {
 
     /// Tong byte hien tai cua shared drive (file + File_Version trong cay).
     pub async fn compute_drive_used(drive_id: u64) -> laravel::Result<i64> {
-        let Some(root) = db::query!("SELECT root_folder_id FROM shared_drives WHERE id = {drive_id}")
-            .select_one()
-            .await?
-        else {
-            return Ok(0);
-        };
-        let root_id: u64 = root.try_get("root_folder_id")?;
-        let mut total: i64 = 0;
-        for folder_id in Self::tree_folder_ids(root_id).await? {
-            let files = db::query!("SELECT id, size FROM files WHERE folder_id = {folder_id}")
-                .select()
-                .await?;
-            for row in files {
-                let id: u64 = row.try_get("id")?;
-                let size: String = row.try_get("size")?;
-                total = total.saturating_add(parse_size(id, &size));
-            }
-            let versions = db::query!(
-                "SELECT v.size AS size, f.id AS file_id FROM file_versions v \
-                 JOIN files f ON f.id = v.file_id WHERE f.folder_id = {folder_id}"
-            )
-            .select()
-            .await?;
-            for row in versions {
-                let file_id: u64 = row.try_get("file_id")?;
-                let size: String = row.try_get("size")?;
-                total = total.saturating_add(parse_size(file_id, &size));
-            }
-        }
-        Ok(total)
+        Ok(Self::drive_totals(drive_id).await?.0)
+    }
+
+    /// `(tong byte ke ca File_Version, so file)` trong cay cua drive, ke ca thung rac.
+    async fn drive_totals(drive_id: u64) -> laravel::Result<(i64, i64)> {
+        let row = db::query!(
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id = {drive_id} \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT CAST(COALESCE(SUM(f.size + COALESCE( \
+               (SELECT SUM(v.size) FROM file_versions v WHERE v.file_id = f.id), 0)), 0) AS BIGINT) AS bytes, \
+               COUNT(*) AS n \
+             FROM files f JOIN tree ON tree.id = f.folder_id"
+        )
+        .select_one()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("drive totals query returned no row"))?;
+        Ok((row.try_get("bytes")?, row.try_get("n")?))
     }
 
     /// Tao hang quota cua drive (quota mac dinh, `used_bytes` tinh tu cay) neu chua co.
@@ -225,19 +174,7 @@ impl QuotaService {
             Some(row) => (row.try_get::<i64>("quota_bytes")?, row.try_get::<i64>("used_bytes")?),
             None => (DEFAULT_QUOTA_BYTES, 0),
         };
-        let mut file_count = 0;
-        if let Some(root) = db::query!("SELECT root_folder_id FROM shared_drives WHERE id = {drive_id}")
-            .select_one()
-            .await?
-        {
-            let root_id: u64 = root.try_get("root_folder_id")?;
-            for folder_id in Self::tree_folder_ids(root_id).await? {
-                file_count += db::query!("SELECT COUNT(*) FROM files WHERE folder_id = {folder_id}")
-                    .scalar::<i64>()
-                    .await?
-                    .unwrap_or(0);
-            }
-        }
+        let file_count = Self::drive_totals(drive_id).await?.1;
         Ok(Usage {
             used_bytes,
             quota_bytes,
@@ -379,16 +316,13 @@ impl QuotaService {
 
     /// Byte cua mot file: `files.size` + moi File_Version cua no.
     async fn file_total(file: &File) -> laravel::Result<i64> {
-        let mut total = parse_size(file.id, &file.size);
         let file_id = file.id;
-        let versions = db::query!("SELECT size FROM file_versions WHERE file_id = {file_id}")
-            .select()
-            .await?;
-        for row in versions {
-            let size: String = row.try_get("size")?;
-            total = total.saturating_add(parse_size(file.id, &size));
-        }
-        Ok(total)
+        let versions =
+            db::query!("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM file_versions WHERE file_id = {file_id}")
+                .scalar::<i64>()
+                .await?
+                .unwrap_or(0);
+        Ok(file.size.saturating_add(versions))
     }
 
     /// Giai phong quota cua chu file TRUOC KHI xoa vinh vien file do (Req 8.4).
@@ -415,17 +349,20 @@ impl QuotaService {
     /// theo tung chu file. Goi TRUOC khi xoa vinh vien folder.
     pub async fn release_folder_tree(folder_id: u64) -> laravel::Result<()> {
         let mut per_user: HashMap<QuotaAccount, i64> = HashMap::new();
-        let mut stack = vec![folder_id];
-        while let Some(current) = stack.pop() {
-            for file in File::all_in_folder(current).await? {
-                let total = Self::file_total(&file).await?;
-                let account = Self::account_for(file.user_id, current).await?;
-                let entry = per_user.entry(account).or_insert(0);
-                *entry = entry.saturating_add(total);
-            }
-            for child in Folder::children_with_trashed(current).await? {
-                stack.push(child.id);
-            }
+        let rows = db::query!(
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT CAST({folder_id} AS BIGINT) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT f.folder_id, f.user_id, CAST(SUM(f.size + COALESCE( \
+               (SELECT SUM(v.size) FROM file_versions v WHERE v.file_id = f.id), 0)) AS BIGINT) AS bytes \
+             FROM files f JOIN tree ON tree.id = f.folder_id GROUP BY f.folder_id, f.user_id"
+        )
+        .select()
+        .await?;
+        for row in &rows {
+            let account = Self::account_for(row.try_get("user_id")?, row.try_get("folder_id")?).await?;
+            let entry = per_user.entry(account).or_insert(0);
+            *entry = entry.saturating_add(row.try_get::<i64>("bytes")?);
         }
         db::transaction(async |_tx| {
             for (account, total) in &per_user {

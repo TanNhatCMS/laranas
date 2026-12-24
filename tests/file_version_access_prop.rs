@@ -150,7 +150,7 @@ async fn post(app: &Application, uri: &str, actor: &User, body: serde_json::Valu
     (status, response.json())
 }
 
-async fn snapshot(file_id: u64) -> Result<Vec<(u64, i64, String)>, String> {
+async fn snapshot(file_id: u64) -> Result<Vec<(u64, i64, i64)>, String> {
     let rows = db::query!("SELECT id, version_number, size FROM file_versions WHERE file_id = {file_id} ORDER BY id")
         .select()
         .await
@@ -159,7 +159,7 @@ async fn snapshot(file_id: u64) -> Result<Vec<(u64, i64, String)>, String> {
     for row in rows {
         let id: u64 = row.try_get("id").map_err(|e| format!("{e:?}"))?;
         let number: i64 = row.try_get("version_number").map_err(|e| format!("{e:?}"))?;
-        let size: String = row.try_get("size").map_err(|e| format!("{e:?}"))?;
+        let size: i64 = row.try_get("size").map_err(|e| format!("{e:?}"))?;
         out.push((id, number, size));
     }
     Ok(out)

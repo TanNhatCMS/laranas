@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::models::File;
 use crate::services::chunk_store::{self, ChunkError, ChunkStore};
 use crate::services::file_disk;
-use crate::services::quota::{QuotaAccount, QuotaExceeded, QuotaService, parse_size};
+use crate::services::quota::{QuotaAccount, QuotaExceeded, QuotaService};
 use crate::services::storage::{self as storage_service, StorageError};
 
 /// Gioi han phien ban moi file mac dinh (Req 7.3). Gia tri cau hinh nam o
@@ -33,7 +33,7 @@ pub struct FileVersion {
     pub id: u64,
     pub file_id: u64,
     pub version_number: i64,
-    pub size: String,
+    pub size: i64,
     pub content_hash: String,
     /// Object rieng cua phien ban kieu cu; `None` khi `chunked`.
     pub storage_path: Option<String>,
@@ -224,8 +224,7 @@ impl FileVersionService {
         let account = QuotaService::account_for(file.user_id, file.folder_id).await?;
         let number = Self::next_number(file_id).await?;
         let hash = hash_content(&current);
-        let size_text = current.len().to_string();
-        let new_size_text = next_size.to_string();
+        let size = current.len() as i64;
         let next_hash = hash_content(&next);
 
         // Blob moi mo coi cho toi khi `retain`: neu transaction loi, GC don.
@@ -235,7 +234,7 @@ impl FileVersionService {
             QuotaService::adjust_account(account, next_size).await?;
             let version_id = db::query!(
                 "INSERT INTO file_versions (file_id, version_number, size, content_hash, storage_path, chunked, created_by) \
-                 VALUES ({file_id}, {number}, {size_text}, {hash}, NULL, true, {actor_id}) RETURNING id"
+                 VALUES ({file_id}, {number}, {size}, {hash}, NULL, true, {actor_id}) RETURNING id"
             )
             .scalar::<i64>()
             .await?
@@ -244,7 +243,7 @@ impl FileVersionService {
             let now: Timestamp = laravel::now().into();
             db::table("files")
                 .filter(col("id").eq(file_id))
-                .update(values! { size: new_size_text.clone(), checksum_sha256: next_hash.clone(), updated_at: now })
+                .update(values! { size: next_size, checksum_sha256: next_hash.clone(), updated_at: now })
                 .await?;
             // Noi dung song doi: manifest cu (neu co) khong con dung.
             Self::release_current_manifest(file_id).await?;
@@ -348,8 +347,7 @@ impl FileVersionService {
         let mut paths = Vec::with_capacity(excess);
         // `list` giam dan: cac phien ban cu nhat nam o cuoi.
         for old in versions.iter().rev().take(excess) {
-            let size = parse_size(file_id, &old.size);
-            QuotaService::adjust_account(account, -size).await?;
+            QuotaService::adjust_account(account, -old.size).await?;
             let object = Self::release(old).await?;
             let id = old.id;
             db::query!("DELETE FROM file_versions WHERE id = {id}").update().await?;

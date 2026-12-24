@@ -244,11 +244,10 @@ pub async fn store(
         let Some(name) = input.name.clone() else {
             return Ok(respond::bad_request(messages::required("Name")));
         };
-        let size = input.size.clone().unwrap_or_else(|| "0".to_string());
-        let size_bytes = quota::parse_size(0, &size);
+        let size = quota::parse_size(0, input.size.as_deref().unwrap_or("0"));
         let user_id = user.id;
         let file: File = db::transaction(async |_tx| {
-            QuotaService::adjust_in(user_id, folder_id, size_bytes).await?;
+            QuotaService::adjust_in(user_id, folder_id, size).await?;
             create!(File {
                 name: Some(name),
                 path: Some(path),
@@ -318,11 +317,10 @@ async fn store_new_uploaded_file(
     let path = placed.path;
     let file_type = crate::models::determine_file_type(mime);
     let name = custom_name.map(str::to_string).unwrap_or(stored_name);
-    let size = upload.size().to_string();
-    let size_bytes = quota::parse_size(0, &size);
+    let size = i64::try_from(upload.size()).unwrap_or(i64::MAX);
     let user_id = user.id;
     let file: File = db::transaction(async |_tx| {
-        QuotaService::adjust_in(user_id, folder_id, size_bytes).await?;
+        QuotaService::adjust_in(user_id, folder_id, size).await?;
         create!(File {
             name: Some(name),
             path: Some(path),
@@ -812,7 +810,7 @@ async fn version_json(version: &FileVersion) -> laravel::Result<serde_json::Valu
         "id": version.id,
         "file_id": version.file_id,
         "version_number": version.version_number,
-        "size": version.size.parse::<i64>().unwrap_or(0),
+        "size": version.size,
         "content_hash": version.content_hash,
         "created_by": version.created_by,
         "created_by_name": created_by_name,

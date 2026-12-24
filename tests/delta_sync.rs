@@ -529,7 +529,7 @@ async fn an_empty_file_uploads_without_chunks(app: Application) -> laravel::Resu
 
     let file = upload_new(&app, &admin, &folder, "empty.txt", &[]).await;
 
-    assert_eq!(file.size, "0");
+    assert_eq!(file.size, 0);
     assert_eq!(live_content(&file).await, "");
     assert_eq!(file.checksum_sha256, Some(hash_content(b"")));
     Ok(())

@@ -52,6 +52,11 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thay đổi
 
+- Tối ưu database: `files.size` và `file_versions.size` đổi từ chuỗi sang `BIGINT` (giá trị không phải
+  số thành 0), nên quota, dashboard và dung lượng ổ đĩa được tính bằng một câu SQL thay vì đọc mọi
+  dòng. Thêm index cho khóa ngoại, `files.path` và thùng rác; unique của `folders`/`files` đổi thứ tự
+  thành `(folder_id, name)` để dùng luôn cho việc mở thư mục. API upload qua link chia sẻ
+  (`file_requests`) trả `size` là số.
 - Nâng `laravel-rust` 0.3 → 0.4.0 và đồng bộ theo skeleton v0.4.0 (`package.json`, `vite.config.ts`,
   `vitest.config.ts`).
 - Gộp trang `/register` và `/user-manager` vào `/admin/users`.

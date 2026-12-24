@@ -60,7 +60,7 @@ pub struct File {
     pub path: Option<String>,
     #[column("type")]
     pub file_type: String,
-    pub size: String,
+    pub size: i64,
     pub folder_id: u64,
     pub user_id: u64,
     pub disk_id: Option<u64>,
@@ -205,7 +205,7 @@ impl FileFactory {
             name: Some(fake.unique().name()),
             path: Some(fake.url()),
             file_type: fake.pick(&TYPES).to_string(),
-            size: fake.number(0..100000).to_string(),
+            size: fake.number(0..100000),
             folder: Folder::factory(),
             user: User::factory(),
         })

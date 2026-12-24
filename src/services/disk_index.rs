@@ -603,7 +603,7 @@ impl Indexer {
                 name: Some(name),
                 path: Some(path.to_string()),
                 file_type: file_type,
-                size: size.to_string(),
+                size: size,
                 folder_id: folder_id,
                 user_id: user_id,
                 disk_id: disk_id,

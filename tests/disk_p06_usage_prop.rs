@@ -24,8 +24,7 @@ enum Placement {
 #[derive(Debug, Clone)]
 struct FileSpec {
     placement: Placement,
-    /// `None` produces a non-numeric size string, which counts as 0.
-    size: Option<u64>,
+    size: i64,
 }
 
 fn file_spec() -> impl Strategy<Value = FileSpec> {
@@ -35,11 +34,7 @@ fn file_spec() -> impl Strategy<Value = FileSpec> {
         2 => Just(Placement::Other),
         1 => Just(Placement::NoDisk),
     ];
-    let size = prop_oneof![
-        9 => (0u64..=1_000_000_000_000u64).prop_map(Some),
-        1 => Just(None),
-    ];
-    (placement, size).prop_map(|(placement, size)| FileSpec { placement, size })
+    (placement, 0i64..=1_000_000_000_000).prop_map(|(placement, size)| FileSpec { placement, size })
 }
 
 fn application() -> laravel::Application {
@@ -102,7 +97,7 @@ async fn ensure_owner() -> (u64, u64) {
     (user_id, folder_id)
 }
 
-async fn insert_file(owner: (u64, u64), disk_id: Option<u64>, size: &str, deleted: bool) {
+async fn insert_file(owner: (u64, u64), disk_id: Option<u64>, size: i64, deleted: bool) {
     let (user_id, folder_id) = owner;
     let name = format!("f-{}", uuid::Uuid::new_v4());
     db::query!(
@@ -126,16 +121,15 @@ async fn insert_file(owner: (u64, u64), disk_id: Option<u64>, size: &str, delete
 async fn seed_files(owner: (u64, u64), specs: &[FileSpec], mine: u64, other: u64) -> (u64, u64) {
     let (mut sum, mut count) = (0u64, 0u64);
     for spec in specs {
-        let size = spec.size.map_or_else(|| "abc".to_string(), |s| s.to_string());
         let (disk_id, deleted, counted) = match spec.placement {
             Placement::Mine => (Some(mine), false, true),
             Placement::MineSoftDeleted => (Some(mine), true, true),
             Placement::Other => (Some(other), false, false),
             Placement::NoDisk => (None, false, false),
         };
-        insert_file(owner, disk_id, &size, deleted).await;
+        insert_file(owner, disk_id, spec.size, deleted).await;
         if counted {
-            sum += spec.size.unwrap_or(0);
+            sum += spec.size as u64;
             count += 1;
         }
     }

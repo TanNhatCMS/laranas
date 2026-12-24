@@ -48,20 +48,15 @@ pub fn folder_json_raw(folder: &Folder, perms: &FolderPermissions) -> Value {
     })
 }
 
-/// File serialize: `size` ra so khi parse duoc (DB luu string — xem
-/// ke-hoach §5.4), `permissions` object bool, `_display: true`,
+/// File serialize: `permissions` object bool, `_display: true`,
 /// `upload_by` la ten nguoi upload (thay cho object `user`).
 pub fn file_json(file: &File, perms: &FolderPermissions, upload_by: &str) -> Value {
-    let size: Value = match file.size.parse::<i64>() {
-        Ok(n) => json!(n),
-        Err(_) => json!(file.size),
-    };
     json!({
         "id": file.id,
         "name": file.name,
         "path": file.path,
         "type": file.file_type,
-        "size": size,
+        "size": file.size,
         "folder_id": file.folder_id,
         "user_id": file.user_id,
         "version": file.version,
