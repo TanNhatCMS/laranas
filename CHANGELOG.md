@@ -52,6 +52,8 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thay đổi
 
+- Gộp 10 migration sửa bảng vào migration tạo bảng tương ứng (bỏ luôn bảng `personal_access_tokens`
+  không dùng tới). Database đã có sẵn không bị ảnh hưởng: chỉ cần chạy `migrate` như thường.
 - Tối ưu database: `files.size` và `file_versions.size` đổi từ chuỗi sang `BIGINT` (giá trị không phải
   số thành 0), nên quota, dashboard và dung lượng ổ đĩa được tính bằng một câu SQL thay vì đọc mọi
   dòng. Thêm index cho khóa ngoại, `files.path` và thùng rác; unique của `folders`/`files` đổi thứ tự
