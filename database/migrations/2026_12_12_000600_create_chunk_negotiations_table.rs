@@ -17,7 +17,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
                 .cascade_on_delete();
             table.string("name");
             table.big_integer("size");
-            table.string("checksum_sha256").length(64);
+            // Optional: every chunk is checked on arrival, so the web client does not hash the file again.
+            table.string("checksum_sha256").length(64).nullable();
             table.big_integer("base_version").nullable();
             table.timestamp("expires_at");
             table.timestamps();

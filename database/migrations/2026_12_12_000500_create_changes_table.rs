@@ -9,6 +9,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.id();
             table.big_integer("folder_id");
             table.big_integer("previous_folder_id").nullable();
+            // The parent of a changed folder, so whoever has it open sees the change. NULL for files.
+            table.big_integer("parent_folder_id").nullable();
             table.string("item_type").length(16);
             table.big_integer("item_id");
             table.string("action").length(16);
@@ -21,6 +23,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.timestamp("created_at").use_current();
             table.index(["folder_id", "id"]);
             table.index(["previous_folder_id"]);
+            table.index(["parent_folder_id"]);
         })
         .await
 }

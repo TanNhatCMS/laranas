@@ -18,6 +18,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.string("causer_type").nullable();
             table.string("causer_id").nullable();
             table.json("properties").nullable();
+            table.string("event").nullable();
+            table.json("attribute_changes").nullable();
             table.timestamps();
             table
                 .index(["subject_type", "subject_id"])
