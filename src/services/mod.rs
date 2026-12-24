@@ -26,6 +26,7 @@ pub mod media_disks;
 pub mod messages;
 pub mod office_preview;
 pub mod permissions;
+pub mod pinned_certificate;
 pub mod placement;
 pub mod quota;
 pub mod remote_disk;

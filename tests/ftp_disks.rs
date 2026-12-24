@@ -242,7 +242,7 @@ fn message(response: &TestResponse) -> String {
 
 #[laravel::test]
 async fn an_admin_connects_an_ftp_disk_and_the_password_stays_secret(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let port = Nas::new().serve().await;
 
@@ -260,7 +260,7 @@ async fn an_admin_connects_an_ftp_disk_and_the_password_stays_secret(app: Applic
 
 #[laravel::test]
 async fn a_disk_without_an_account_signs_in_as_anonymous(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let nas = Nas::new();
     let mut body = connection(nas.serve().await);
@@ -275,7 +275,7 @@ async fn a_disk_without_an_account_signs_in_as_anonymous(app: Application) -> la
 
 #[laravel::test]
 async fn ftps_is_the_default_and_never_falls_back_to_clear_text(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let nas = Nas::new();
     let mut body = connection(nas.serve().await);
@@ -290,7 +290,7 @@ async fn ftps_is_the_default_and_never_falls_back_to_clear_text(app: Application
 
 #[laravel::test]
 async fn bad_connection_details_are_rejected(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let nas = Nas::new();
     let port = nas.serve().await;
@@ -335,7 +335,7 @@ async fn bad_connection_details_are_rejected(app: Application) -> laravel::Resul
 
 #[laravel::test]
 async fn a_large_file_with_a_special_name_round_trips(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let nas = Nas::new();
     let port = nas.serve().await;
@@ -356,7 +356,7 @@ async fn a_large_file_with_a_special_name_round_trips(app: Application) -> larav
     );
 
     // Drop the cached copy, so the read has to come from the NAS.
-    let cached = storage::disk("local")?;
+    let cached = storage::disk("remote_cache")?;
     cached.delete(&format!("remote/{}/read/{path}", disk.id)).await?;
     assert!(handle.get_with_limit(path, 10_000_000).await? == content);
 
@@ -371,7 +371,7 @@ async fn a_large_file_with_a_special_name_round_trips(app: Application) -> larav
 
 #[laravel::test]
 async fn a_file_is_replaced_even_when_the_server_refuses_to_rename_over_it(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let nas = Nas {
         refuses_overwrite: true,
@@ -398,7 +398,7 @@ async fn a_file_is_replaced_even_when_the_server_refuses_to_rename_over_it(app: 
 
 #[laravel::test]
 async fn a_file_name_with_a_line_break_never_reaches_the_server(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let nas = Nas::new();
     let port = nas.serve().await;

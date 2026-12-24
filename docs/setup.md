@@ -573,7 +573,13 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
   [`.env.example`](../.env.example)); khóa bí mật chỉ nằm trong biến này, không nhập trên giao diện.
   Các `kind`: `local`, `amazon_s3`, `s3_compatible`, `r2`, `idrive_e2`, `minio`, `rustfs`, `sftp`,
   `webdav`, `ftp`.
-- Ổ từ xa `sftp` được đọc và ghi qua một ổ cache local; ghi chờ được đẩy lên máy chủ SFTP bởi
+- **Ổ cache cho ổ từ xa** (`sftp`, `webdav`, `ftp`) là disk local riêng, không phụ thuộc
+  `FILESYSTEM_DISK`: thư mục `REMOTE_CACHE_PATH` (bỏ trống = `storage/app/remote-cache`), giới hạn
+  `REMOTE_CACHE_QUOTA_MB` (MiB, `0` = không giới hạn). Nên đặt trên SSD còn nhiều chỗ. Ổ local có vai trò
+  `cache` thêm ở `/admin/disks` được ưu tiên hơn. App và queue worker phải thấy cùng một thư mục (chạy
+  container thì mount chung một volume), vì tệp vừa tải lên nằm ở đây cho tới khi được đẩy lên ổ từ xa.
+  Chỉ đổi ổ cache khi không còn tệp nào chờ đẩy (bảng `remote_syncs` trống).
+- Ổ từ xa `sftp` được đọc và ghi qua ổ cache trên; ghi chờ được đẩy lên máy chủ SFTP bởi
   `RemoteSyncJob` mỗi phút. Khai báo `host`, `port` (mặc định 22), `root` (bỏ trống = thư mục của tài
   khoản), `username` và đúng một trong `password` (mã hóa bằng `APP_KEY`) hoặc `key_path`. Khóa riêng là
   đường dẫn tệp trên máy chủ chạy LaraNAS, không lưu trong DB, và không được có passphrase.
@@ -582,9 +588,14 @@ quy tắc đặt tệp (placement rules), chuyển tệp giữa các ổ, quét 
   trong tệp đó) hoặc `accept` (không kiểm tra, chỉ để thử).
 - Ổ `webdav` (Nextcloud, Synology, QNAP, Apache…) dùng cùng cơ chế cache và `RemoteSyncJob`. Khai báo
   `endpoint` (`http(s)://máy-chủ[:cổng]`), `root` (đường dẫn, ví dụ `/remote.php/dav/files/tên`),
-  `username` và `password` (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Mật khẩu
-  được mã hóa bằng `APP_KEY`. Chứng chỉ HTTPS phải hợp lệ với hệ điều hành; chứng chỉ tự ký chưa thêm
-  vào kho tin cậy sẽ bị từ chối.
+  `username` và `password` (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Tùy chọn:
+  `tls_version` (`1.2` hoặc `1.3`; bỏ trống = tự động, không hỗ trợ TLS 1.1 trở xuống) và `proxy` (proxy
+  HTTP dạng `http://máy-chủ:cổng`, không kèm tài khoản). Mật khẩu được mã hóa bằng `APP_KEY`. Chứng chỉ HTTPS phải hợp lệ với hệ điều
+  hành và khớp địa chỉ. Với NAS dùng chứng chỉ tự ký, khai báo `cert_sha256`: LaraNAS chỉ tin đúng chứng
+  chỉ có vân tay SHA-256 đó (không xét tên máy và ngày hết hạn). Khi thêm ổ thất bại vì chứng chỉ, thông
+  báo lỗi có vân tay máy chủ đang dùng; hãy so với chứng chỉ trên NAS trước khi điền.
+  `trust_first_certificate: true` tự lấy vân tay đó lúc tạo ổ nếu chứng chỉ chưa được tin cậy, rồi từ chối
+  khi nó đổi; máy giả mạo ở đúng lần kết nối đầu sẽ không bị phát hiện, nên chỉ dùng trên mạng tin cậy.
 - Ổ `ftp` cũng dùng cùng cơ chế cache và `RemoteSyncJob`. Khai báo `host`, `port` (mặc định 21), `root`
   (bỏ trống = thư mục gốc của máy chủ FTP, không phải thư mục của tài khoản), `username` và `password`
   (bỏ cả hai = ẩn danh), `timeout_secs` (1 đến 600, mặc định 30). Mật khẩu được mã hóa bằng `APP_KEY`.

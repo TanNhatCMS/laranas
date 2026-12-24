@@ -9,4 +9,6 @@ bootstrap
 node_modules
 public/hot
 storage/app/private
+storage/app/remote-cache
+storage/app/backups
 target

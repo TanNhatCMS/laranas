@@ -336,7 +336,7 @@ fn message(response: &TestResponse) -> String {
 
 #[laravel::test]
 async fn an_admin_connects_an_sftp_disk_and_the_password_stays_secret(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let port = Nas::new().serve().await;
 
@@ -355,7 +355,7 @@ async fn an_admin_connects_an_sftp_disk_and_the_password_stays_secret(app: Appli
 
 #[laravel::test]
 async fn an_sftp_disk_signs_in_with_a_key_file(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let nas = Nas::new();
     let port = nas.serve().await;
@@ -395,7 +395,7 @@ async fn an_sftp_disk_signs_in_with_a_key_file(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn bad_connection_details_are_rejected(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let port = Nas::new().serve().await;
     let with = |field: &str, value: Value| {
@@ -435,7 +435,7 @@ async fn bad_connection_details_are_rejected(app: Application) -> laravel::Resul
 
 #[laravel::test]
 async fn a_large_file_with_a_special_name_round_trips(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     let admin = admin().await?;
     let nas = Nas::new();
     let port = nas.serve().await;
@@ -456,7 +456,7 @@ async fn a_large_file_with_a_special_name_round_trips(app: Application) -> larav
     );
 
     // Drop the cached copy, so the read has to come from the NAS.
-    let cached = storage::disk("local")?;
+    let cached = storage::disk("remote_cache")?;
     cached.delete(&format!("remote/{}/read/{path}", disk.id)).await?;
     assert!(handle.get_with_limit(path, 10_000_000).await? == content);
 

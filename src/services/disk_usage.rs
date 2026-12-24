@@ -8,7 +8,7 @@
 //! - Canh bao do khi `free < 5%`: gui thong bao trong app (`DiskLowSpace`) cho moi
 //!   Admin va ghi `activity_log` (nguon su that cho gioi han 24 gio).
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -152,6 +152,14 @@ pub async fn usage(disk: &StorageDisk) -> laravel::Result<DiskUsage> {
         notify_low_space(disk, total, free).await;
     }
     Ok(result)
+}
+
+/// Free bytes of the partition that holds `path`.
+pub async fn free_space(path: PathBuf) -> laravel::Result<Option<u64>> {
+    let space = tokio::task::spawn_blocking(move || partition_space(&path))
+        .await
+        .map_err(|e| laravel::Error::msg(format!("disk space task failed: {e}")))?;
+    Ok(space.map(|(_, free)| free))
 }
 
 /// `(total, free)` cua phan vung chua `path`; thu muc chua co thi do thu muc cha.

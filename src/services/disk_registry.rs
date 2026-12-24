@@ -219,6 +219,15 @@ pub struct WebdavDiskConfig {
     pub password_encrypted: Option<Secret>,
     #[serde(default = "default_webdav_timeout")]
     pub timeout_secs: u64,
+    /// `1.2` | `1.3`: chi dung dung phien ban nay; `None` = tu chon (1.2 tro len).
+    #[serde(default)]
+    pub tls_version: Option<String>,
+    /// `http(s)://may-chu[:cong]` cua proxy HTTP, khong kem tai khoan.
+    #[serde(default)]
+    pub proxy: Option<String>,
+    /// Van tay SHA-256 (64 ky tu hex thuong) cua chung chi duy nhat duoc tin; `None` = kiem tra nhu binh thuong.
+    #[serde(default)]
+    pub cert_sha256: Option<String>,
 }
 
 fn default_webdav_timeout() -> u64 {
@@ -332,6 +341,9 @@ impl DiskConfig {
                 "username": c.username,
                 "has_password": c.password_encrypted.is_some(),
                 "timeout_secs": c.timeout_secs,
+                "tls_version": c.tls_version,
+                "cert_sha256": c.cert_sha256,
+                "proxy": c.proxy,
             }),
             Self::Ftp(c) => json!({
                 "host": c.host,
@@ -439,13 +451,13 @@ pub async fn probe_s3(config: &S3DiskConfig) -> Result<(), DiskError> {
     disk.delete(&key).await.map_err(failed)
 }
 
-/// O tu xa: phai co o cache local, roi ghi, doc va xoa mot tep thu truc tiep tren may chu.
+/// O tu xa: o cache phai san sang, roi ghi, doc va xoa mot tep thu truc tiep tren may chu.
 async fn probe_remote(config: &DiskConfig) -> Result<(), DiskError> {
     remote_disk::cache_disk()
         .await
         .map_err(|err| DiskError::InvalidConfig(err.to_string()))?;
     let operator = remote_disk::operator(config)?;
-    remote_disk::probe_operator(&operator)
+    remote_disk::probe_operator(&operator, Some(config))
         .await
         .map_err(DiskError::ConnectionFailed)
 }
@@ -495,6 +507,8 @@ pub struct DiskExtras {
     pub provider_config: Option<Value>,
     /// `Some(ROLE_CACHE)` danh dau o local lam cache cho o tu xa; `None` = `storage`.
     pub role: Option<String>,
+    /// WebDAV: ghi nho chung chi chua duoc tin cua may chu ngay luc tao o.
+    pub trust_first_certificate: bool,
 }
 
 /// Dau vao sua disk. `driver` / `mount_path` chi de phat hien yeu cau doi
@@ -599,10 +613,16 @@ impl DiskRegistry {
     pub async fn create(input: CreateDiskInput) -> Result<StorageDisk, DiskError> {
         Self::create_with(input, DiskExtras::default()).await
     }
-    pub async fn create_with(input: CreateDiskInput, extras: DiskExtras) -> Result<StorageDisk, DiskError> {
+    pub async fn create_with(mut input: CreateDiskInput, extras: DiskExtras) -> Result<StorageDisk, DiskError> {
         let name = input.name.trim().to_string();
         if name.is_empty() {
             return Err(DiskError::InvalidConfig(messages::disk_name_required()));
+        }
+        if extras.trust_first_certificate
+            && let DiskConfig::Webdav(webdav) = &mut input.config
+        {
+            webdav_disk::validate_endpoint(&webdav.endpoint)?;
+            webdav_disk::pin_first_certificate(webdav).await;
         }
         match &input.config {
             DiskConfig::Local(local) => validate_mount_path(Path::new(&local.mount_path))?,

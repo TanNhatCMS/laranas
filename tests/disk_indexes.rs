@@ -175,7 +175,7 @@ async fn indexing_again_only_adds_new_files_and_can_change_the_owner(app: Applic
 
 #[laravel::test]
 async fn a_remote_disk_is_indexed_without_downloading_it(app: Application) -> laravel::Result<()> {
-    let _cache = storage::fake("local")?;
+    let _cache = storage::fake("remote_cache")?;
     ensure_default_disk().await?;
     root_folder().await?;
     let (admin, owner) = (user_with_role("admin").await?, user_with_role("member").await?);

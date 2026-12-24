@@ -150,6 +150,57 @@
     color: var(--accent-hover);
 }
 
+/* ---------- Storage picker (add disk) ---------- */
+.soft-ui .storage-picker {
+    display: grid;
+    gap: 10px;
+}
+.soft-ui .storage-groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.soft-ui .storage-group {
+    padding: 7px 14px;
+    border-radius: var(--radius-control);
+    font-weight: 600;
+    cursor: pointer;
+}
+.soft-ui .storage-group[aria-pressed='true'] {
+    background: var(--info-bg);
+    color: var(--info-ink);
+}
+.soft-ui .storage-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 4px;
+    padding: 8px;
+    border-radius: var(--radius-card);
+    box-shadow: var(--inset-shadow);
+}
+.soft-ui .storage-tile {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: var(--radius-control);
+    font-size: 14px;
+    cursor: pointer;
+}
+.soft-ui .storage-tile:hover {
+    background: var(--info-bg);
+}
+.soft-ui .storage-tile:has(input:checked) {
+    background: var(--accent);
+    color: var(--action-ink);
+}
+.soft-ui .storage-tile:has(input:focus-visible) {
+    outline: 2px solid var(--focus-accent);
+    outline-offset: 2px;
+}
+
 /* ---------- Buttons ---------- */
 .soft-ui .btn {
     display: inline-flex;

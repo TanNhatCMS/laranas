@@ -5,7 +5,7 @@
 //!   cache file from eviction until the remote has it, so a dead remote never loses an upload.
 //! - Reads serve the pending upload, else the read cache (`remote/<id>/read/`), else download the
 //!   file from the remote into the read cache first. The read cache is evicted oldest-first when the
-//!   cache disk goes over its `quota_bytes`.
+//!   cache disk goes over its quota.
 //! - Deletes drop both cache copies and queue a `delete` row for the remote.
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -17,6 +17,7 @@ use laravel::stream::{Stream, TryStreamExt};
 use laravel::time::{Timestamp, ToSpan};
 use opendal::{ErrorKind, Operator};
 
+use crate::config::{REMOTE_CACHE_DISK, RemoteCacheConfig};
 use crate::models::StorageDisk;
 use crate::services::disk_registry::{
     DiskConfig, DiskError, ROLE_CACHE, SftpDiskConfig, decrypt_secret, framework_disk, is_remote_driver,
@@ -189,52 +190,62 @@ impl DiskHandle {
 }
 
 /// The local disk that fronts remote disks: the first enabled disk with `role = cache`, else the
-/// Default_Disk when it is local (`FILESYSTEM_DISK=local`).
+/// `remote_cache` disk of the config (`REMOTE_CACHE_PATH`). Never `FILESYSTEM_DISK`.
 pub struct CacheDisk {
-    pub row: StorageDisk,
     pub disk: Disk,
+    pub quota_bytes: Option<u64>,
+    /// The `role = cache` disk; `None` for the `remote_cache` disk of the config.
+    row: Option<StorageDisk>,
+}
+
+impl CacheDisk {
+    async fn free_space(&self) -> laravel::Result<Option<u64>> {
+        match &self.row {
+            Some(row) => Ok(disk_usage::usage(row).await?.free),
+            None => match self.disk.path("")? {
+                Some(path) => disk_usage::free_space(path).await,
+                None => Ok(None),
+            },
+        }
+    }
 }
 
 pub async fn cache_disk() -> Result<CacheDisk, StorageError> {
-    let explicit = StorageDisk::query()
+    let row = StorageDisk::query()
         .filter(StorageDisk::role.eq(ROLE_CACHE.to_string()) & StorageDisk::is_enabled.eq(true))
         .order_by(StorageDisk::id)
         .first()
         .await?;
-    let row = match explicit {
-        Some(row) => row,
-        None => StorageDisk::query()
-            .filter(StorageDisk::is_default.eq(true))
-            .first()
-            .await?
-            .filter(|disk| disk.driver == "local")
-            .ok_or(StorageError::NoCache)?,
+    let Some(row) = row else {
+        return Ok(CacheDisk {
+            disk: storage::disk(REMOTE_CACHE_DISK)?,
+            quota_bytes: laravel::config().section::<RemoteCacheConfig>().quota_bytes(),
+            row: None,
+        });
     };
     if row.health_status == "offline" {
-        return Err(StorageError::NoCache);
+        return Err(StorageError::CacheOffline);
     }
-    let disk = if row.is_default {
-        storage::default_disk()?
-    } else {
-        framework_disk(&row)?
-    };
-    Ok(CacheDisk { row, disk })
+    Ok(CacheDisk {
+        disk: framework_disk(&row)?,
+        quota_bytes: row.quota_bytes.and_then(|quota| u64::try_from(quota).ok()),
+        row: Some(row),
+    })
 }
 
 /// 507 when the upload area of the cache cannot take `size` more bytes. Pending uploads count against
-/// the cache disk's `quota_bytes` and its free partition space; the read cache never blocks a write.
+/// the cache disk's quota and its free partition space; the read cache never blocks a write.
 pub async fn ensure_upload_room(size: u64) -> Result<(), StorageError> {
     let cache = cache_disk().await?;
     let pending = pending_upload_bytes().await?;
-    if let Some(quota) = cache.row.quota_bytes.and_then(|q| u64::try_from(q).ok())
+    if let Some(quota) = cache.quota_bytes
         && pending.saturating_add(size) > quota
     {
         return Err(StorageError::InsufficientSpace {
             free: quota.saturating_sub(pending),
         });
     }
-    if cache.row.driver == "local"
-        && let Some(free) = disk_usage::usage(&cache.row).await?.free
+    if let Some(free) = cache.free_space().await?
         && size > free
     {
         return Err(StorageError::InsufficientSpace { free });
@@ -343,6 +354,13 @@ fn probe_error(action: &str, err: &opendal::Error) -> String {
             "{action}: máy chủ báo không có thư mục hoặc tài khoản không có quyền ghi, hãy kiểm tra đường dẫn ({err})."
         );
     }
+    // Synology answers this for every path outside a shared folder.
+    if err.to_string().contains("service: webdav") && err.to_string().contains("status: 405") {
+        return format!(
+            "{action}: máy chủ không cho dùng WebDAV ở đường dẫn này (HTTP 405). Hãy điền đường dẫn bắt đầu bằng tên \
+             một thư mục chia sẻ mà tài khoản được ghi, ví dụ /ten-thu-muc-chia-se/laranas."
+        );
+    }
     if err.message() == "ftp error" && err.to_string().contains("certificate") {
         return format!("{action}: chứng chỉ TLS của máy chủ FTP không được tin cậy hoặc không khớp tên máy ({err}).");
     }
@@ -350,14 +368,19 @@ fn probe_error(action: &str, err: &opendal::Error) -> String {
 }
 
 /// Write, read back and delete a probe object directly on the remote (no cache).
-pub async fn probe_operator(operator: &Operator) -> Result<(), String> {
+pub async fn probe_operator(operator: &Operator, config: Option<&DiskConfig>) -> Result<(), String> {
     let key = format!(".laranas-probe/{}", uuid::Uuid::new_v4());
     let payload = "laranas-probe";
     ensure_parent(operator, &key).await;
-    operator
-        .write(&key, payload)
-        .await
-        .map_err(|err| probe_error("Không ghi được tệp thử", &err))?;
+    if let Err(err) = operator.write(&key, payload).await {
+        if let Some(DiskConfig::Webdav(config)) = config
+            && err.message() == "send http request"
+            && let Some(problem) = webdav_disk::certificate_problem(config).await
+        {
+            return Err(problem);
+        }
+        return Err(probe_error("Không ghi được tệp thử", &err));
+    }
     let read = operator
         .read(&key)
         .await
@@ -374,8 +397,8 @@ pub async fn probe_operator(operator: &Operator) -> Result<(), String> {
 
 /// Health probe of a remote disk, straight against the server.
 pub async fn probe(disk: &StorageDisk) -> Result<(), String> {
-    let (operator, _) = connect(disk).await.map_err(|err| err.to_string())?;
-    probe_operator(&operator).await
+    let (operator, config) = connect(disk).await.map_err(|err| err.to_string())?;
+    probe_operator(&operator, config.as_ref()).await
 }
 
 /// SFTP has no "create parents on write"; make the parent directory first and ignore "exists".
@@ -418,7 +441,7 @@ impl Pending {
     }
 }
 
-/// Open a remote disk with its cache. Fails with `NoCache` when no local cache disk is set up.
+/// Open a remote disk with its cache. Fails with `CacheOffline` when its cache disk is offline.
 pub async fn open(disk: &StorageDisk) -> Result<RemoteDisk, StorageError> {
     if !is_remote_driver(&disk.driver) {
         return Err(StorageError::Other(laravel::Error::msg("not a remote disk")));
@@ -689,11 +712,11 @@ impl RemoteDisk {
     }
 }
 
-/// Drop the oldest read-cache files until the cache disk is back under its `quota_bytes`. Upload
+/// Drop the oldest read-cache files until the cache disk is back under its quota. Upload
 /// files are never dropped: they are the only copy until the remote has them.
 /// ponytail: lists the whole cache on each call; keep an index table if the cache grows to many files.
 async fn evict_read_cache(cache: &CacheDisk) -> laravel::Result<()> {
-    let Some(quota) = cache.row.quota_bytes.and_then(|q| u64::try_from(q).ok()) else {
+    let Some(quota) = cache.quota_bytes else {
         return Ok(());
     };
     let mut total = pending_upload_bytes().await?;
