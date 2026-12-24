@@ -34,7 +34,11 @@ export const ROUTE_LINKS = [
     },
     { key: 'disks', label: 'Ổ đĩa', href: '/admin/disks', minRole: 'admin' },
     { key: 'admin-users', label: 'Người dùng', href: '/admin/users', minRole: 'admin' },
+    { key: 'admin-shared-drives', label: 'Drive dùng chung', href: '/admin/shared-drives', minRole: 'admin' },
+    { key: 'admin-audit-log', label: 'Nhật ký kiểm toán', href: '/admin/audit-log', minRole: 'admin' },
     { key: 'admin-login-attempts', label: 'Lượt đăng nhập', href: '/admin/login-attempts', minRole: 'admin' },
+    { key: 'admin-maintenance', label: 'Bảo trì dữ liệu', href: '/admin/maintenance', minRole: 'admin' },
+    { key: 'admin-redirect-rules', label: 'Quy tắc chuyển hướng', href: '/admin/redirect-rules', minRole: 'admin' },
     { key: 'admin-health', label: 'Sức khỏe hệ thống', href: '/admin/health', minRole: 'admin' },
 ] as const;
 

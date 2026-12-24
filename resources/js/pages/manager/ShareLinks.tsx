@@ -1,5 +1,9 @@
+import { usePage } from '@inertiajs/react';
+import { Button, Popconfirm } from 'antd';
 import { useState } from 'react';
 import AreaListing, { formatTime, type Column } from '../../components/AreaListing';
+import { apiPost } from '../../lib/api';
+import type { SharedProps } from '../../types/models';
 
 interface ShareLinkRow {
     id: number;
@@ -24,28 +28,86 @@ const columns: Column<ShareLinkRow>[] = [
     { header: 'Tạo lúc', cell: (r) => formatTime(r.created_at) },
 ];
 
-/** Xem toàn bộ liên kết chia sẻ (chỉ đọc). */
+/** Toàn bộ liên kết chia sẻ: quản lý chỉ xem, admin thu hồi được liên kết của bất kỳ ai. */
 export default function ManagerShareLinks() {
+    const { props } = usePage<SharedProps>();
+    const isAdmin = props.auth.role === 'admin';
     const [revoked, setRevoked] = useState('');
+    const [refreshKey, setRefreshKey] = useState(0);
+    const [notice, setNotice] = useState('');
+    const [error, setError] = useState('');
+
+    async function revoke(link: ShareLinkRow) {
+        setNotice('');
+        setError('');
+        try {
+            const res = await apiPost('/api/v1/share-links/revoke', { id: link.id });
+            if (res.success) {
+                setNotice('Đã thu hồi liên kết chia sẻ.');
+                setRefreshKey((k) => k + 1);
+            } else {
+                setError(res.message ?? 'Không thu hồi được liên kết.');
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Không thu hồi được liên kết.');
+        }
+    }
+
+    const allColumns: Column<ShareLinkRow>[] = isAdmin
+        ? [
+              ...columns,
+              {
+                  header: 'Thao tác',
+                  cell: (r) =>
+                      r.revoked_at ? null : (
+                          <Popconfirm
+                              title={`Thu hồi liên kết #${r.id}? Người đang giữ liên kết sẽ không mở được nữa.`}
+                              okText="Thu hồi"
+                              cancelText="Hủy"
+                              okButtonProps={{ danger: true }}
+                              onConfirm={() => void revoke(r)}
+                          >
+                              <Button size="small" danger>
+                                  Thu hồi
+                              </Button>
+                          </Popconfirm>
+                      ),
+              },
+          ]
+        : columns;
+
     return (
         <AreaListing<ShareLinkRow>
             soft
             title="Liên kết chia sẻ (quản lý)"
             endpoint="/api/v1/manager/share-links"
             dataKey="share_links"
-            columns={columns}
+            columns={allColumns}
             params={{ include: 'creator', 'filter[revoked]': revoked || undefined }}
+            refreshKey={refreshKey}
             toolbar={
-                <select
-                    aria-label="Lọc theo trạng thái"
-                    value={revoked}
-                    onChange={(e) => setRevoked(e.target.value)}
-                    className="soft-input"
-                >
-                    <option value="">Tất cả</option>
-                    <option value="false">Đang hoạt động</option>
-                    <option value="true">Đã thu hồi</option>
-                </select>
+                <>
+                    <select
+                        aria-label="Lọc theo trạng thái"
+                        value={revoked}
+                        onChange={(e) => setRevoked(e.target.value)}
+                        className="soft-input"
+                    >
+                        <option value="">Tất cả</option>
+                        <option value="false">Đang hoạt động</option>
+                        <option value="true">Đã thu hồi</option>
+                    </select>
+                    {notice && (
+                        <span role="status" className="notice" data-tone="success">
+                            {notice}
+                        </span>
+                    )}
+                    {error && (
+                        <span role="alert" className="notice" data-tone="danger">
+                            {error}
+                        </span>
+                    )}
+                </>
             }
             emptyText="Không có liên kết chia sẻ nào."
         />

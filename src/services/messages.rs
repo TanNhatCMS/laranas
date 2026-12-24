@@ -198,6 +198,14 @@ pub fn invalid_query(kind: &str) -> String {
     .to_string()
 }
 
+pub fn account_disabled() -> String {
+    "Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.".to_string()
+}
+
+pub fn cannot_lock_self() -> String {
+    "Không thể tự khóa tài khoản của chính mình.".to_string()
+}
+
 pub fn login_blocked() -> String {
     "Đăng nhập bị chặn vì nghi ngờ bất thường. Vui lòng kiểm tra email để xác minh.".to_string()
 }

@@ -1,9 +1,9 @@
 import { FolderOutlined } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Tag } from 'antd';
 import { useState } from 'react';
 import AreaListing, { formatTime, type Column } from '../../components/AreaListing';
 import Spinner from '../../components/Spinner';
-import { apiPost } from '../../lib/api';
+import { apiPost, convertBytes } from '../../lib/api';
 import type { Folder, GlobalRole } from '../../types/models';
 
 interface UserRow {
@@ -11,8 +11,18 @@ interface UserRow {
     name: string;
     username: string;
     role?: GlobalRole;
+    disabled_at?: string | null;
     created_at?: string | null;
 }
+
+interface Usage {
+    user_id: number;
+    used_bytes: number;
+    quota_bytes: number;
+    file_count: number;
+}
+
+const GIB = 1024 ** 3;
 
 type NewUser = {
     name: string;
@@ -35,7 +45,7 @@ const ROLE_OPTIONS: { value: GlobalRole; label: string }[] = [
 
 const required = (message: string) => [{ required: true, message }];
 
-/** Danh sách người dùng: lọc, sắp xếp, tạo mới, phân quyền, sửa, xóa và xem thư mục (chỉ admin). */
+/** Danh sách người dùng: lọc, sắp xếp, tạo mới, phân quyền, hạn mức, khóa, sửa, xóa và xem thư mục (chỉ admin). */
 export default function Users() {
     const [name, setName] = useState('');
     const [sort, setSort] = useState('-created_at');
@@ -57,6 +67,12 @@ export default function Users() {
     const [userFolders, setUserFolders] = useState<Folder[]>([]);
     const [loadingFolders, setLoadingFolders] = useState(false);
     const [folderError, setFolderError] = useState('');
+
+    const [quotaUser, setQuotaUser] = useState<UserRow | null>(null);
+    const [usage, setUsage] = useState<Usage | null>(null);
+    const [quotaGib, setQuotaGib] = useState<number | null>(null);
+    const [quotaError, setQuotaError] = useState('');
+    const [savingQuota, setSavingQuota] = useState(false);
 
     function closeCreateModal() {
         setCreateOpen(false);
@@ -154,6 +170,93 @@ export default function Users() {
         }
     }
 
+    async function toggleLock(user: UserRow) {
+        setPageError('');
+        setNotice('');
+        const locked = !user.disabled_at;
+        try {
+            const res = await apiPost('/api/v1/admin/users/lock', { user_id: user.id, locked });
+            if (res.success) {
+                setNotice(res.message ?? (locked ? 'Đã khóa tài khoản.' : 'Đã mở khóa tài khoản.'));
+                setRefreshKey((k) => k + 1);
+            } else {
+                setPageError(res.message ?? 'Không đổi được trạng thái tài khoản.');
+            }
+        } catch (err) {
+            setPageError(err instanceof Error ? err.message : 'Không đổi được trạng thái tài khoản.');
+        }
+    }
+
+    async function openQuota(user: UserRow) {
+        setQuotaUser(user);
+        setUsage(null);
+        setQuotaGib(null);
+        setQuotaError('');
+        try {
+            const res = await apiPost<Usage>('/api/v1/admin/quota/show', { user_id: user.id });
+            if (res.success && res.data) {
+                setUsage(res.data);
+                setQuotaGib(Math.round((res.data.quota_bytes / GIB) * 100) / 100);
+            } else {
+                setQuotaError(res.message ?? 'Không tải được dung lượng.');
+            }
+        } catch (err) {
+            setQuotaError(err instanceof Error ? err.message : 'Không tải được dung lượng.');
+        }
+    }
+
+    async function saveQuota() {
+        if (!quotaUser || quotaGib === null) return;
+        setQuotaError('');
+        setSavingQuota(true);
+        try {
+            const res = await apiPost<Usage>('/api/v1/admin/quota/set', {
+                user_id: quotaUser.id,
+                quota_bytes: Math.round(quotaGib * GIB),
+            });
+            if (res.success) {
+                setQuotaUser(null);
+                setNotice('Đã cập nhật hạn mức dung lượng.');
+            } else {
+                setQuotaError(res.message ?? 'Không lưu được hạn mức.');
+            }
+        } catch (err) {
+            setQuotaError(err instanceof Error ? err.message : 'Không lưu được hạn mức.');
+        } finally {
+            setSavingQuota(false);
+        }
+    }
+
+    async function recalculateQuota() {
+        if (!quotaUser) return;
+        setQuotaError('');
+        try {
+            const res = await apiPost('/api/v1/admin/quota/recalculate', { user_id: quotaUser.id });
+            if (!res.success) {
+                setQuotaError(res.message ?? 'Không tính lại được dung lượng.');
+                return;
+            }
+            await openQuota(quotaUser);
+        } catch (err) {
+            setQuotaError(err instanceof Error ? err.message : 'Không tính lại được dung lượng.');
+        }
+    }
+
+    async function recalculateAll() {
+        setPageError('');
+        setNotice('');
+        try {
+            const res = await apiPost<{ users: unknown[] }>('/api/v1/admin/quota/recalculate', {});
+            if (res.success) {
+                setNotice(`Đã tính lại dung lượng cho ${res.data?.users.length ?? 0} người dùng.`);
+            } else {
+                setPageError(res.message ?? 'Không tính lại được dung lượng.');
+            }
+        } catch (err) {
+            setPageError(err instanceof Error ? err.message : 'Không tính lại được dung lượng.');
+        }
+    }
+
     async function viewFolders(user: UserRow) {
         setViewingFolders(user);
         setUserFolders([]);
@@ -192,6 +295,17 @@ export default function Users() {
                 />
             ),
         },
+        {
+            header: 'Trạng thái',
+            cell: (r) =>
+                r.disabled_at ? (
+                    <Tag color="red" title={`Khóa lúc ${formatTime(r.disabled_at)}`}>
+                        Đã khóa
+                    </Tag>
+                ) : (
+                    <Tag color="green">Hoạt động</Tag>
+                ),
+        },
         { header: 'Tạo lúc', cell: (r) => formatTime(r.created_at) },
         {
             header: 'Thao tác',
@@ -200,9 +314,25 @@ export default function Users() {
                     <Button size="small" onClick={() => void viewFolders(r)}>
                         Thư mục
                     </Button>
+                    <Button size="small" onClick={() => void openQuota(r)}>
+                        Dung lượng
+                    </Button>
                     <Button size="small" onClick={() => openEditModal(r)}>
                         Sửa
                     </Button>
+                    <Popconfirm
+                        title={
+                            r.disabled_at
+                                ? `Mở khóa tài khoản "${r.username}"?`
+                                : `Khóa "${r.username}"? Người này bị đăng xuất khỏi mọi thiết bị và không đăng nhập được nữa.`
+                        }
+                        okText={r.disabled_at ? 'Mở khóa' : 'Khóa'}
+                        cancelText="Hủy"
+                        okButtonProps={{ danger: !r.disabled_at }}
+                        onConfirm={() => void toggleLock(r)}
+                    >
+                        <Button size="small">{r.disabled_at ? 'Mở khóa' : 'Khóa'}</Button>
+                    </Popconfirm>
                     <Popconfirm
                         title={`Xóa người dùng "${r.name}" (${r.username})?`}
                         okText="Xóa"
@@ -258,6 +388,7 @@ export default function Users() {
                         >
                             Tạo người dùng
                         </Button>
+                        <Button onClick={() => void recalculateAll()}>Tính lại dung lượng</Button>
                         {notice && (
                             <span role="status" className="notice" data-tone="success">
                                 {notice}
@@ -328,6 +459,44 @@ export default function Users() {
                     </Form.Item>
                     {editError && <Alert type="error" showIcon title={editError} className="mb-3" />}
                 </Form>
+            </Modal>
+
+            <Modal
+                open={quotaUser !== null}
+                title={quotaUser ? `Dung lượng của ${quotaUser.name} (${quotaUser.username})` : 'Dung lượng'}
+                okText="Lưu hạn mức"
+                cancelText="Đóng"
+                confirmLoading={savingQuota}
+                okButtonProps={{ disabled: usage === null || quotaGib === null }}
+                onOk={() => void saveQuota()}
+                onCancel={() => setQuotaUser(null)}
+                destroyOnHidden
+            >
+                {quotaError && <Alert type="error" showIcon title={quotaError} className="mb-3" />}
+                {usage === null ? (
+                    !quotaError && <Spinner />
+                ) : (
+                    <div className="stack">
+                        <p className="text-sm">
+                            Đã dùng {convertBytes(usage.used_bytes)} / {convertBytes(usage.quota_bytes)} (
+                            {usage.file_count} tệp)
+                        </p>
+                        <label className="text-sm" htmlFor="quota-gib">
+                            Hạn mức mới (GiB)
+                        </label>
+                        <InputNumber
+                            id="quota-gib"
+                            min={0}
+                            step={1}
+                            value={quotaGib}
+                            onChange={(value) => setQuotaGib(value)}
+                            style={{ width: '100%' }}
+                        />
+                        <Button size="small" onClick={() => void recalculateQuota()}>
+                            Tính lại dung lượng đã dùng
+                        </Button>
+                    </div>
+                )}
             </Modal>
 
             <Modal

@@ -16,11 +16,17 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    /// Admin da khoa tai khoan luc nay; `None` = dang hoat dong.
+    pub disabled_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
 impl User {
+    pub fn is_disabled(&self) -> bool {
+        self.disabled_at.is_some()
+    }
+
     /// Spatie `hasRole` — query truc tiep 5 bang spatie (khong co cache
     /// permission nhu ban PHP; xem ke-hoach §2.1).
     pub async fn has_role(&self, role: &str) -> laravel::Result<bool> {
