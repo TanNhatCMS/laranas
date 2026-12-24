@@ -35,6 +35,12 @@ pub async fn shared_with_me(Authenticated(_user): Authenticated<User>) -> larave
     Ok(inertia::render("SharedWithMe", props! {}))
 }
 
+/// GET /s/{token} — trang link chia se cong khai (khong dang nhap). Chi tra token; trang tu goi
+/// `POST /api/v1/share/access` nen link sai/het han khong lo gi khac voi link dung.
+pub async fn share(Params(token): Params<String>) -> Page {
+    inertia::render("Share", props! { token })
+}
+
 /// GET /file-request/{token} — trang tai len cong khai (khong dang nhap).
 /// Chi tra ten folder, trang thai link va token; khong liet ke noi dung
 /// folder. Link khong hop le van render trang (`valid = false`) de khong

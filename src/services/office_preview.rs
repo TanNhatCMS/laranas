@@ -1,12 +1,16 @@
 //! Office_Preview: ban xem truoc noi dung cua file Word, Excel, PowerPoint
 //! (docx, xlsx, pptx) doc ngay tren server bang `zip` + `quick-xml` (hai crate
-//! da dung cho chi muc noi dung).
+//! da dung cho chi muc noi dung), va cua file chu (txt, md, csv...).
 //!
 //! - File khong roi server, khong goi dich vu xem truoc ben ngoai, khong chay
 //!   macro, khong can LibreOffice.
 //! - Chi giu noi dung: doan van (tieu de, dam/nghieng/gach chan, danh sach),
 //!   bang, o tinh (gia tri da tinh san trong file, ngay theo dinh dang o),
-//!   chu tren tung trang chieu. Hinh, mau, bo cuc khong duoc giu.
+//!   chu tren tung trang chieu, va hinh nhung trong file (png, jpeg, gif, webp,
+//!   bmp, svg) duoi dang `data:` URI. Mau, bo cuc khong duoc giu.
+//! - Markdown duoc doc thanh khoi van ban (tieu de, danh sach, bang, khoi ma);
+//!   khong bao gio tra HTML, lien ket chi con chu.
+//! - `extract_text` dung cung bo doc (khong lay hinh) cho chi muc noi dung.
 //! - Dinh dang cu (doc, xls, ppt) va file co mat khau (khong phai zip) khong
 //!   doc duoc: tra `PreviewError::Corrupt`.
 //! - Moi phan XML doc toi da `MAX_PART_BYTES` (chong zip bomb); ket qua bi cat
@@ -39,34 +43,48 @@ pub const MAX_SLIDES: usize = 300;
 pub const MAX_CELL_CHARS: usize = 1000;
 /// Tong so ky tu chu toi da cua ca ban xem truoc.
 pub const MAX_TEXT_CHARS: usize = 1_000_000;
+/// So hinh toi da duoc nhung vao ban xem truoc.
+pub const MAX_IMAGES: usize = 40;
+/// Kich thuoc toi da cua mot hinh nhung.
+pub const MAX_IMAGE_BYTES: u64 = 3 * 1024 * 1024;
+/// Tong kich thuoc hinh nhung toi da (truoc base64).
+pub const MAX_IMAGES_TOTAL_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OfficeKind {
+pub enum PreviewKind {
     Document,
     Spreadsheet,
     Presentation,
+    /// File chu thuong: txt, log, json, xml, yaml, ini.
+    Text,
+    /// Bang phan cach bang dau phay / cham phay / tab.
+    Csv,
+    Markdown,
 }
 
-/// Loai file Office theo duoi ten (`docx`, `xlsx`, `pptx`); `None` voi duoi khac.
-pub fn office_kind_of_name(name: &str) -> Option<OfficeKind> {
+/// Loai ban xem truoc theo duoi ten; `None` voi duoi khac (ke ca doc, xls, ppt cu).
+pub fn preview_kind_of_name(name: &str) -> Option<PreviewKind> {
     let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
     match ext.as_str() {
-        "docx" => Some(OfficeKind::Document),
-        "xlsx" => Some(OfficeKind::Spreadsheet),
-        "pptx" => Some(OfficeKind::Presentation),
+        "docx" => Some(PreviewKind::Document),
+        "xlsx" => Some(PreviewKind::Spreadsheet),
+        "pptx" => Some(PreviewKind::Presentation),
+        "txt" | "log" | "json" | "xml" | "yml" | "yaml" | "ini" => Some(PreviewKind::Text),
+        "csv" | "tsv" => Some(PreviewKind::Csv),
+        "md" | "markdown" => Some(PreviewKind::Markdown),
         _ => None,
     }
 }
 
-/// Loai file Office cua `file` theo ten, roi theo path; link khong co ban xem truoc.
-pub fn office_kind(file: &File) -> Option<OfficeKind> {
+/// Loai ban xem truoc cua `file` theo ten, roi theo path; link khong co ban xem truoc.
+pub fn preview_kind(file: &File) -> Option<PreviewKind> {
     if file.file_type == "link" {
         return None;
     }
     [file.name.as_deref(), file.path.as_deref()]
         .into_iter()
         .flatten()
-        .find_map(office_kind_of_name)
+        .find_map(preview_kind_of_name)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -75,6 +93,7 @@ pub enum OfficePreview {
     Document { blocks: Vec<Block>, truncated: bool },
     Spreadsheet { sheets: Vec<Sheet>, truncated: bool },
     Presentation { slides: Vec<Slide>, truncated: bool },
+    Text { text: String, truncated: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -91,6 +110,14 @@ pub enum Block {
     },
     Table {
         rows: Vec<Vec<String>>,
+    },
+    /// Hinh nhung, `src` la `data:image/...;base64,...`.
+    Image {
+        src: String,
+    },
+    /// Khoi ma cua Markdown.
+    Code {
+        text: String,
     },
 }
 
@@ -119,6 +146,9 @@ pub struct Slide {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub paragraphs: Vec<String>,
+    /// Hinh tren trang chieu (`data:` URI).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -137,13 +167,96 @@ fn corrupt(reason: impl std::fmt::Display) -> PreviewError {
     PreviewError::Corrupt(reason.to_string())
 }
 
-/// Doc `bytes` (noi dung file `kind`) thanh ban xem truoc.
-pub fn build_preview(kind: OfficeKind, bytes: &[u8]) -> Result<OfficePreview, PreviewError> {
+/// Doc `bytes` (noi dung file `kind`) thanh ban xem truoc, kem hinh nhung.
+pub fn build_preview(kind: PreviewKind, bytes: &[u8]) -> Result<OfficePreview, PreviewError> {
+    build(kind, bytes, &mut Images::new(true))
+}
+
+/// Toan bo chu cua file (khong lay hinh), cho chi muc noi dung.
+pub fn extract_text(kind: PreviewKind, bytes: &[u8]) -> Result<String, PreviewError> {
+    build(kind, bytes, &mut Images::new(false)).map(|preview| plain_text(&preview))
+}
+
+fn build(kind: PreviewKind, bytes: &[u8], images: &mut Images) -> Result<OfficePreview, PreviewError> {
+    match kind {
+        PreviewKind::Text => {
+            let (text, truncated) = clip_text(decode_text(bytes));
+            return Ok(OfficePreview::Text { text, truncated });
+        }
+        PreviewKind::Csv => return Ok(parse_csv(&decode_text(bytes))),
+        PreviewKind::Markdown => return Ok(parse_markdown(&decode_text(bytes))),
+        _ => {}
+    }
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| corrupt(format!("not a zip: {e}")))?;
     match kind {
-        OfficeKind::Document => parse_document(&mut archive),
-        OfficeKind::Spreadsheet => parse_spreadsheet(&mut archive),
-        OfficeKind::Presentation => parse_presentation(&mut archive),
+        PreviewKind::Document => parse_document(&mut archive, images),
+        PreviewKind::Spreadsheet => parse_spreadsheet(&mut archive),
+        _ => parse_presentation(&mut archive, images),
+    }
+}
+
+/// Chu thuan cua ban xem truoc, moi doan / dong / o mot dong.
+pub fn plain_text(preview: &OfficePreview) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    match preview {
+        OfficePreview::Document { blocks, .. } => {
+            for block in blocks {
+                match block {
+                    Block::Paragraph { runs, .. } => lines.push(runs.iter().map(|r| r.text.as_str()).collect()),
+                    Block::Table { rows } => lines.extend(rows.iter().map(|row| row.join(" "))),
+                    Block::Code { text } => lines.push(text.clone()),
+                    Block::Image { .. } => {}
+                }
+            }
+        }
+        OfficePreview::Spreadsheet { sheets, .. } => {
+            for sheet in sheets {
+                lines.push(sheet.name.clone());
+                lines.extend(sheet.rows.iter().map(|row| row.join(" ")));
+            }
+        }
+        OfficePreview::Presentation { slides, .. } => {
+            for slide in slides {
+                lines.extend(slide.title.iter().cloned());
+                lines.extend(slide.paragraphs.iter().cloned());
+            }
+        }
+        OfficePreview::Text { text, .. } => lines.push(text.clone()),
+    }
+    lines.retain(|line| !line.trim().is_empty());
+    lines.join("\n")
+}
+
+/// Chu cua file van ban: UTF-8 (bo BOM), UTF-16 co BOM; byte loi thay bang `�`.
+pub fn decode_text(bytes: &[u8]) -> String {
+    let utf16 = |little: bool, body: &[u8]| -> String {
+        let units: Vec<u16> = body
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| {
+                if little {
+                    u16::from_le_bytes(pair)
+                } else {
+                    u16::from_be_bytes(pair)
+                }
+            })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        [0xFF, 0xFE, rest @ ..] => utf16(true, rest),
+        [0xFE, 0xFF, rest @ ..] => utf16(false, rest),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// Cat chu o `MAX_TEXT_CHARS` ky tu; `true` khi da cat.
+fn clip_text(text: String) -> (String, bool) {
+    match text.char_indices().nth(MAX_TEXT_CHARS) {
+        Some((cut, _)) => (text[..cut].to_string(), true),
+        None => (text, false),
     }
 }
 
@@ -165,6 +278,104 @@ fn read_part(archive: &mut Archive<'_>, name: &str) -> Result<Option<String>, Pr
         return Err(PreviewError::TooLarge);
     }
     Ok(Some(xml))
+}
+
+/// Noi dung nhi phan mot phan; `None` khi khong co hoac lon hon `max`.
+fn read_binary(archive: &mut Archive<'_>, name: &str, max: u64) -> Result<Option<Vec<u8>>, PreviewError> {
+    let entry = match archive.by_name(name) {
+        Ok(entry) => entry,
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(err) => return Err(corrupt(format!("{name}: {err}"))),
+    };
+    let mut bytes = Vec::new();
+    entry
+        .take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| corrupt(format!("{name}: {e}")))?;
+    Ok((bytes.len() as u64 <= max).then_some(bytes))
+}
+
+/// Kieu MIME cua hinh trinh duyet hien duoc; `None` voi emf, wmf, tiff...
+fn image_mime(part: &str) -> Option<&'static str> {
+    let ext = part.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    })
+}
+
+/// Hinh nhung da doc (moi phan mot lan) va han muc so luong / kich thuoc.
+struct Images {
+    enabled: bool,
+    count: usize,
+    total_bytes: usize,
+    cache: HashMap<String, Option<String>>,
+    /// Co hinh bi bo vi vuot han muc.
+    skipped: bool,
+}
+
+impl Images {
+    fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            count: 0,
+            total_bytes: 0,
+            cache: HashMap::new(),
+            skipped: false,
+        }
+    }
+
+    /// `data:` URI cua phan `part`; `None` khi tat, khong ho tro, thieu hoac vuot han muc.
+    fn data_uri(&mut self, archive: &mut Archive<'_>, part: &str) -> Result<Option<String>, PreviewError> {
+        use base64::Engine;
+
+        if !self.enabled {
+            return Ok(None);
+        }
+        if let Some(cached) = self.cache.get(part) {
+            return Ok(cached.clone());
+        }
+        let Some(mime) = image_mime(part) else {
+            return Ok(None);
+        };
+        if self.count >= MAX_IMAGES {
+            self.skipped = true;
+            return Ok(None);
+        }
+        let uri = match read_binary(archive, part, MAX_IMAGE_BYTES)? {
+            Some(bytes) if self.total_bytes + bytes.len() <= MAX_IMAGES_TOTAL_BYTES => {
+                self.count += 1;
+                self.total_bytes += bytes.len();
+                let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                Some(format!("data:{mime};base64,{encoded}"))
+            }
+            Some(_) => {
+                self.skipped = true;
+                None
+            }
+            None => None,
+        };
+        self.cache.insert(part.to_string(), uri.clone());
+        Ok(uri)
+    }
+}
+
+/// File `.rels` cua mot phan: `word/document.xml` -> `word/_rels/document.xml.rels`.
+fn rels_path(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+/// Thu muc chua phan (co `/` cuoi), de giai `Target` tuong doi.
+fn part_dir(part: &str) -> &str {
+    part.rsplit_once('/').map_or("", |(dir, _)| &part[..=dir.len()])
 }
 
 fn reader(xml: &str) -> quick_xml::Reader<&[u8]> {
@@ -346,7 +557,7 @@ impl Paragraph {
     }
 }
 
-fn parse_document(archive: &mut Archive<'_>) -> Result<OfficePreview, PreviewError> {
+fn parse_document(archive: &mut Archive<'_>, images: &mut Images) -> Result<OfficePreview, PreviewError> {
     let styles = match read_part(archive, "word/styles.xml")? {
         Some(xml) => heading_styles(&xml)?,
         None => HashMap::new(),
@@ -363,6 +574,8 @@ fn parse_document(archive: &mut Archive<'_>) -> Result<OfficePreview, PreviewErr
     // Doan long nhau (khung chu trong doan) gop vao doan ngoai cung.
     let mut p_depth = 0usize;
     let mut paragraph = Paragraph::default();
+    // `r:embed` cua hinh trong doan dang doc; them thanh khoi `Image` sau doan.
+    let mut paragraph_images: Vec<String> = Vec::new();
     let (mut in_ppr, mut in_run, mut in_rpr, mut in_text) = (false, false, false, false);
     let mut run = Run::default();
     // Bang long nhau gop chu vao o cua bang ngoai cung.
@@ -399,6 +612,7 @@ fn parse_document(archive: &mut Archive<'_>) -> Result<OfficePreview, PreviewErr
                     p_depth += 1;
                     if p_depth == 1 {
                         paragraph = Paragraph::default();
+                        paragraph_images.clear();
                     } else {
                         paragraph.push_run(Run {
                             text: " ".to_string(),
@@ -429,6 +643,11 @@ fn parse_document(archive: &mut Archive<'_>) -> Result<OfficePreview, PreviewErr
                 "t" if in_run => in_text = true,
                 "tab" if in_run && !in_ppr => run.text.push('\t'),
                 "br" | "cr" if in_run => run.text.push('\n'),
+                "blip" if p_depth > 0 && tbl_depth == 0 => {
+                    if let Some(id) = attr(e, "r:embed") {
+                        paragraph_images.push(id);
+                    }
+                }
                 _ => {}
             },
             Event::End(e) => match e.local_name().as_ref() {
@@ -458,16 +677,25 @@ fn parse_document(archive: &mut Archive<'_>) -> Result<OfficePreview, PreviewErr
                             }
                             cell.push_str(text);
                         }
-                    } else if !done.is_blank() {
-                        if blocks.len() >= MAX_BLOCKS {
-                            truncated = true;
-                            break;
+                    } else {
+                        if !done.is_blank() {
+                            if blocks.len() >= MAX_BLOCKS {
+                                truncated = true;
+                                break;
+                            }
+                            blocks.push(Block::Paragraph {
+                                heading: done.heading,
+                                list: done.list,
+                                runs: done.runs,
+                            });
                         }
-                        blocks.push(Block::Paragraph {
-                            heading: done.heading,
-                            list: done.list,
-                            runs: done.runs,
-                        });
+                        for id in paragraph_images.drain(..) {
+                            if blocks.len() >= MAX_BLOCKS {
+                                truncated = true;
+                                break;
+                            }
+                            blocks.push(Block::Image { src: id });
+                        }
                     }
                 }
                 "tc" if tbl_depth == 1 => {
@@ -510,7 +738,41 @@ fn parse_document(archive: &mut Archive<'_>) -> Result<OfficePreview, PreviewErr
             }
         }
     }
+    resolve_document_images(archive, &mut blocks, images)?;
+    truncated |= images.skipped;
     Ok(OfficePreview::Document { blocks, truncated })
+}
+
+/// Doi `src` cua cac khoi `Image` (dang la `r:embed`) thanh `data:` URI; bo khoi khong doc duoc.
+fn resolve_document_images(
+    archive: &mut Archive<'_>,
+    blocks: &mut Vec<Block>,
+    images: &mut Images,
+) -> Result<(), PreviewError> {
+    if !blocks.iter().any(|b| matches!(b, Block::Image { .. })) {
+        return Ok(());
+    }
+    let part = "word/document.xml";
+    let rels = match read_part(archive, &rels_path(part))? {
+        Some(xml) => relationships(&xml)?,
+        None => HashMap::new(),
+    };
+    let mut resolved = Vec::with_capacity(blocks.len());
+    for block in blocks.drain(..) {
+        match block {
+            Block::Image { src } => {
+                let Some(target) = rels.get(&src) else {
+                    continue;
+                };
+                if let Some(uri) = images.data_uri(archive, &resolve_target(part_dir(part), target))? {
+                    resolved.push(Block::Image { src: uri });
+                }
+            }
+            other => resolved.push(other),
+        }
+    }
+    *blocks = resolved;
+    Ok(())
 }
 
 // ---------------------------------------------------------------- Excel (xlsx)
@@ -964,6 +1226,8 @@ fn parse_slide(number: usize, xml: &str, budget: &mut Budget) -> Result<(Slide, 
     let mut shapes: Vec<bool> = Vec::new();
     let mut paragraph: Option<String> = None;
     let mut in_text = false;
+    let mut pic_depth = 0usize;
+    let mut image_ids: Vec<String> = Vec::new();
     loop {
         let event = reader.read_event().map_err(corrupt)?;
         if skip_depth > 0 {
@@ -979,6 +1243,12 @@ fn parse_slide(number: usize, xml: &str, budget: &mut Budget) -> Result<(Slide, 
             Event::Start(e) => match e.local_name().as_ref() {
                 "Fallback" => skip_depth = 1,
                 "sp" => shapes.push(false),
+                "pic" => pic_depth += 1,
+                "blip" if pic_depth > 0 => {
+                    if let Some(id) = attr(e, "r:embed") {
+                        image_ids.push(id);
+                    }
+                }
                 "ph" => {
                     if let Some(top) = shapes.last_mut() {
                         *top = matches!(attr(e, "type").as_deref(), Some("title" | "ctrTitle"));
@@ -998,6 +1268,7 @@ fn parse_slide(number: usize, xml: &str, budget: &mut Budget) -> Result<(Slide, 
                 "sp" => {
                     shapes.pop();
                 }
+                "pic" => pic_depth = pic_depth.saturating_sub(1),
                 "p" => {
                     let Some(text) = paragraph.take() else {
                         continue;
@@ -1034,12 +1305,13 @@ fn parse_slide(number: usize, xml: &str, budget: &mut Budget) -> Result<(Slide, 
             number,
             title,
             paragraphs,
+            images: image_ids,
         },
         truncated,
     ))
 }
 
-fn parse_presentation(archive: &mut Archive<'_>) -> Result<OfficePreview, PreviewError> {
+fn parse_presentation(archive: &mut Archive<'_>, images: &mut Images) -> Result<OfficePreview, PreviewError> {
     let presentation =
         read_part(archive, "ppt/presentation.xml")?.ok_or_else(|| corrupt("missing ppt/presentation.xml"))?;
     let ids = slide_ids(&presentation)?;
@@ -1054,10 +1326,12 @@ fn parse_presentation(archive: &mut Archive<'_>) -> Result<OfficePreview, Previe
         let Some(target) = rels.get(rid) else {
             continue;
         };
-        let Some(xml) = read_part(archive, &resolve_target("ppt/", target))? else {
+        let part = resolve_target("ppt/", target);
+        let Some(xml) = read_part(archive, &part)? else {
             continue;
         };
-        let (slide, cut) = parse_slide(index + 1, &xml, &mut budget)?;
+        let (mut slide, cut) = parse_slide(index + 1, &xml, &mut budget)?;
+        slide.images = slide_images(archive, &part, std::mem::take(&mut slide.images), images)?;
         truncated |= cut;
         slides.push(slide);
         if budget.used > MAX_TEXT_CHARS {
@@ -1065,5 +1339,302 @@ fn parse_presentation(archive: &mut Archive<'_>) -> Result<OfficePreview, Previe
             break;
         }
     }
+    truncated |= images.skipped;
     Ok(OfficePreview::Presentation { slides, truncated })
+}
+
+/// `data:` URI cua cac hinh `ids` (`r:embed`) tren trang chieu `part`.
+fn slide_images(
+    archive: &mut Archive<'_>,
+    part: &str,
+    ids: Vec<String>,
+    images: &mut Images,
+) -> Result<Vec<String>, PreviewError> {
+    if ids.is_empty() || !images.enabled {
+        return Ok(Vec::new());
+    }
+    let rels = match read_part(archive, &rels_path(part))? {
+        Some(xml) => relationships(&xml)?,
+        None => return Ok(Vec::new()),
+    };
+    let mut uris = Vec::new();
+    for id in ids {
+        if let Some(target) = rels.get(&id)
+            && let Some(uri) = images.data_uri(archive, &resolve_target(part_dir(part), target))?
+        {
+            uris.push(uri);
+        }
+    }
+    Ok(uris)
+}
+
+// ------------------------------------------------------------------ CSV
+
+/// Dau phan cach cua dong dau: dau nao (ngoai ngoac kep) xuat hien nhieu nhat trong `,` `;` tab.
+fn csv_delimiter(text: &str) -> char {
+    let first_line = text.lines().next().unwrap_or("");
+    let mut counts = [(',', 0usize), (';', 0), ('\t', 0)];
+    let mut quoted = false;
+    for c in first_line.chars() {
+        if c == '"' {
+            quoted = !quoted;
+        } else if !quoted && let Some(entry) = counts.iter_mut().find(|(d, _)| *d == c) {
+            entry.1 += 1;
+        }
+    }
+    counts
+        .iter()
+        .max_by_key(|(_, n)| *n)
+        .filter(|(_, n)| *n > 0)
+        .map_or(',', |(d, _)| *d)
+}
+
+/// CSV theo RFC 4180 (ngoac kep, `""` la dau ngoac kep, xuong dong trong o) thanh mot trang tinh.
+fn parse_csv(text: &str) -> OfficePreview {
+    let delimiter = csv_delimiter(text);
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut cell = String::new();
+    let mut quoted = false;
+    let mut truncated = false;
+    let mut chars = text.chars().peekable();
+
+    let end_cell = |row: &mut Vec<String>, cell: &mut String, truncated: &mut bool| {
+        if row.len() < MAX_COLUMNS {
+            row.push(clip(std::mem::take(cell), MAX_CELL_CHARS));
+        } else {
+            cell.clear();
+            *truncated = true;
+        }
+    };
+    while let Some(c) = chars.next() {
+        if quoted {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
+                    chars.next();
+                    cell.push('"');
+                }
+                '"' => quoted = false,
+                _ => cell.push(c),
+            }
+            continue;
+        }
+        match c {
+            '"' if cell.is_empty() => quoted = true,
+            '\r' => {}
+            '\n' => {
+                end_cell(&mut row, &mut cell, &mut truncated);
+                rows.push(std::mem::take(&mut row));
+                if rows.len() >= MAX_ROWS {
+                    truncated |= chars.peek().is_some();
+                    break;
+                }
+            }
+            d if d == delimiter => end_cell(&mut row, &mut cell, &mut truncated),
+            _ => cell.push(c),
+        }
+    }
+    if !cell.is_empty() || !row.is_empty() {
+        end_cell(&mut row, &mut cell, &mut truncated);
+        rows.push(row);
+    }
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    for row in &mut rows {
+        row.resize(width, String::new());
+    }
+    OfficePreview::Spreadsheet {
+        sheets: vec![Sheet {
+            name: String::new(),
+            rows,
+            truncated,
+        }],
+        truncated,
+    }
+}
+
+// ------------------------------------------------------------- Markdown
+
+/// Chu trong dong Markdown: `**dam**` / `__dam__`, `*nghieng*`, `` `ma` ``;
+/// `[chu](url)` chi giu chu. Khong bao gio sinh HTML.
+fn markdown_runs(line: &str) -> Vec<Run> {
+    let mut runs: Vec<Run> = Vec::new();
+    let mut bold = false;
+    let mut italic = false;
+    let mut current = String::new();
+    let mut chars = line.chars().peekable();
+    let flush = |runs: &mut Vec<Run>, current: &mut String, bold: bool, italic: bool| {
+        if current.is_empty() {
+            return;
+        }
+        let text = std::mem::take(current);
+        match runs.last_mut() {
+            Some(last) if (last.bold, last.italic) == (bold, italic) => last.text.push_str(&text),
+            _ => runs.push(Run {
+                text,
+                bold,
+                italic,
+                underline: false,
+            }),
+        }
+    };
+    while let Some(c) = chars.next() {
+        match c {
+            '*' | '_' if chars.peek() == Some(&c) => {
+                chars.next();
+                flush(&mut runs, &mut current, bold, italic);
+                bold = !bold;
+            }
+            // `_` don giu nguyen: hay gap trong ten nhu `ten_bien`.
+            '*' => {
+                flush(&mut runs, &mut current, bold, italic);
+                italic = !italic;
+            }
+            '`' => {
+                let code: String = chars.by_ref().take_while(|&d| d != '`').collect();
+                current.push_str(&code);
+            }
+            '[' => {
+                let label: String = chars.by_ref().take_while(|&d| d != ']').collect();
+                current.push_str(&label);
+                if chars.peek() == Some(&'(') {
+                    chars.by_ref().take_while(|&d| d != ')').for_each(drop);
+                }
+            }
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            }
+            _ => current.push(c),
+        }
+    }
+    flush(&mut runs, &mut current, bold, italic);
+    runs
+}
+
+/// Dong bang Markdown `| a | b |` thanh cac o.
+fn markdown_cells(line: &str) -> Vec<String> {
+    let trimmed = line.trim().trim_start_matches('|').trim_end_matches('|');
+    trimmed
+        .split('|')
+        .map(|cell| clip(cell.trim().to_string(), MAX_CELL_CHARS))
+        .take(MAX_COLUMNS)
+        .collect()
+}
+
+fn is_table_separator(line: &str) -> bool {
+    let cells = markdown_cells(line);
+    !cells.is_empty()
+        && cells
+            .iter()
+            .all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
+}
+
+fn list_item(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    for marker in ["- ", "* ", "+ "] {
+        if let Some(rest) = trimmed.strip_prefix(marker) {
+            return Some(rest);
+        }
+    }
+    let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+    if digits > 0 {
+        let rest = &trimmed[digits..];
+        return rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "));
+    }
+    None
+}
+
+/// Markdown thanh cac khoi van ban (tieu de, doan, danh sach, bang, khoi ma).
+fn parse_markdown(text: &str) -> OfficePreview {
+    let (text, mut truncated) = clip_text(text.to_string());
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut paragraph: Vec<String> = Vec::new();
+    let mut table: Vec<Vec<String>> = Vec::new();
+    let mut code: Option<String> = None;
+
+    fn flush_paragraph(blocks: &mut Vec<Block>, paragraph: &mut Vec<String>) {
+        if !paragraph.is_empty() {
+            blocks.push(Block::Paragraph {
+                heading: None,
+                list: false,
+                runs: markdown_runs(&paragraph.join(" ")),
+            });
+            paragraph.clear();
+        }
+    }
+    fn flush_table(blocks: &mut Vec<Block>, table: &mut Vec<Vec<String>>) {
+        if !table.is_empty() {
+            blocks.push(Block::Table {
+                rows: std::mem::take(table),
+            });
+        }
+    }
+
+    for line in text.lines() {
+        if blocks.len() >= MAX_BLOCKS {
+            truncated = true;
+            break;
+        }
+        if let Some(body) = code.as_mut() {
+            if line.trim_start().starts_with("```") {
+                blocks.push(Block::Code {
+                    text: std::mem::take(body),
+                });
+                code = None;
+            } else {
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                body.push_str(line);
+            }
+            continue;
+        }
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            flush_paragraph(&mut blocks, &mut paragraph);
+            flush_table(&mut blocks, &mut table);
+            code = Some(String::new());
+            continue;
+        }
+        if trimmed.starts_with('|') {
+            flush_paragraph(&mut blocks, &mut paragraph);
+            if !is_table_separator(trimmed) && table.len() < MAX_ROWS {
+                table.push(markdown_cells(trimmed));
+            }
+            continue;
+        }
+        flush_table(&mut blocks, &mut table);
+        if trimmed.is_empty() {
+            flush_paragraph(&mut blocks, &mut paragraph);
+            continue;
+        }
+        let hashes = trimmed.chars().take_while(|&c| c == '#').count();
+        if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
+            flush_paragraph(&mut blocks, &mut paragraph);
+            blocks.push(Block::Paragraph {
+                heading: u8::try_from(hashes).ok(),
+                list: false,
+                runs: markdown_runs(trimmed[hashes..].trim().trim_end_matches('#').trim()),
+            });
+            continue;
+        }
+        if let Some(item) = list_item(line) {
+            flush_paragraph(&mut blocks, &mut paragraph);
+            blocks.push(Block::Paragraph {
+                heading: None,
+                list: true,
+                runs: markdown_runs(item),
+            });
+            continue;
+        }
+        paragraph.push(trimmed.trim_start_matches('>').trim().to_string());
+    }
+    if let Some(body) = code {
+        blocks.push(Block::Code { text: body });
+    }
+    flush_paragraph(&mut blocks, &mut paragraph);
+    flush_table(&mut blocks, &mut table);
+    blocks.truncate(MAX_BLOCKS);
+    OfficePreview::Document { blocks, truncated }
 }

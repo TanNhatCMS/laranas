@@ -105,6 +105,19 @@ function DocumentView({ blocks }: { blocks: OfficeBlock[] }) {
                     );
                 }
                 if (group.type === 'table') return <Table key={i} rows={group.rows} />;
+                if (group.type === 'image') {
+                    return <img key={i} src={group.src} alt="Hình trong tài liệu" className="max-w-full self-start" />;
+                }
+                if (group.type === 'code') {
+                    return (
+                        <pre
+                            key={i}
+                            className="overflow-x-auto rounded bg-gray-100 p-3 font-mono text-xs text-gray-800"
+                        >
+                            {group.text}
+                        </pre>
+                    );
+                }
                 if (group.heading) return <Heading key={i} level={group.heading} runs={group.runs} />;
                 return (
                     <p key={i} className="whitespace-pre-wrap">
@@ -204,6 +217,18 @@ function PresentationView({ slides }: { slides: OfficeSlide[] }) {
                         Trang chiếu {slide.number} / {slides.length}
                     </p>
                     {slide.title && <h3 className="mt-1 text-lg font-semibold text-gray-900">{slide.title}</h3>}
+                    {slide.images && slide.images.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                            {slide.images.map((src, i) => (
+                                <img
+                                    key={i}
+                                    src={src}
+                                    alt={`Hình ${i + 1} trên trang chiếu ${slide.number}`}
+                                    className="max-h-64 max-w-full rounded border border-gray-200"
+                                />
+                            ))}
+                        </div>
+                    )}
                     {slide.paragraphs.length > 0 ? (
                         <ul className="mt-2 list-disc pl-6 text-sm text-gray-800">
                             {slide.paragraphs.map((text, i) => (
@@ -213,7 +238,8 @@ function PresentationView({ slides }: { slides: OfficeSlide[] }) {
                             ))}
                         </ul>
                     ) : (
-                        !slide.title && <p className="mt-2 text-sm text-gray-500">Trang không có chữ.</p>
+                        !slide.title &&
+                        !slide.images?.length && <p className="mt-2 text-sm text-gray-500">Trang không có chữ.</p>
                     )}
                 </li>
             ))}
@@ -221,18 +247,25 @@ function PresentationView({ slides }: { slides: OfficeSlide[] }) {
     );
 }
 
-/** Text content of a Word, Excel or PowerPoint file; layout, images and colours are not kept. */
+/** Content of a Word, Excel, PowerPoint, text, CSV or Markdown file; layout and colours are not kept. */
 export default function OfficeViewer({ preview, name }: OfficeViewerProps) {
     return (
         <div data-testid="office-viewer" aria-label={`Nội dung ${name}`} className="flex w-full flex-col gap-3">
             <p className="text-xs text-gray-500">
-                Bản xem trước chỉ hiện nội dung chữ, không giữ hình ảnh và định dạng gốc.
+                {preview.kind === 'text'
+                    ? 'Bản xem trước hiện nội dung chữ của tập tin.'
+                    : 'Bản xem trước hiện chữ và hình của tập tin, không giữ bố cục và màu gốc.'}
                 {preview.truncated && ' Tập tin dài hơn phần đang hiện, hãy tải xuống để xem đầy đủ.'}
             </p>
             <div className="max-h-[75vh] overflow-auto rounded bg-white p-4">
                 {preview.kind === 'document' && <DocumentView blocks={preview.blocks} />}
                 {preview.kind === 'spreadsheet' && <SpreadsheetView sheets={preview.sheets} />}
                 {preview.kind === 'presentation' && <PresentationView slides={preview.slides} />}
+                {preview.kind === 'text' && (
+                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-gray-800">
+                        {preview.text}
+                    </pre>
+                )}
             </div>
         </div>
     );

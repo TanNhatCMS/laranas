@@ -97,4 +97,42 @@ describe('OfficeViewer', () => {
         expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeTruthy();
         expect(document.querySelector('img')).toBeNull();
     });
+
+    it('shows embedded pictures, code blocks and plain text', () => {
+        render(
+            <OfficeViewer
+                name="ghi-chu.md"
+                preview={{
+                    kind: 'document',
+                    truncated: false,
+                    blocks: [
+                        { type: 'image', src: 'data:image/png;base64,AAAA' },
+                        { type: 'code', text: 'let x = 1;' },
+                    ],
+                }}
+            />,
+        );
+        expect(screen.getByRole('img', { name: 'Hình trong tài liệu' }).getAttribute('src')).toBe(
+            'data:image/png;base64,AAAA',
+        );
+        expect(screen.getByText('let x = 1;').tagName).toBe('PRE');
+        cleanup();
+
+        render(<OfficeViewer name="log.txt" preview={{ kind: 'text', truncated: false, text: 'dòng 1\ndòng 2' }} />);
+        expect(screen.getByText(/dòng 1/).tagName).toBe('PRE');
+        cleanup();
+
+        render(
+            <OfficeViewer
+                name="anh.pptx"
+                preview={{
+                    kind: 'presentation',
+                    truncated: false,
+                    slides: [{ number: 1, paragraphs: [], images: ['data:image/png;base64,BBBB'] }],
+                }}
+            />,
+        );
+        expect(screen.getByRole('img', { name: 'Hình 1 trên trang chiếu 1' })).toBeTruthy();
+        expect(screen.queryByText('Trang không có chữ.')).toBeNull();
+    });
 });

@@ -8,7 +8,7 @@ use laravel::stream::TryStreamExt;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
-use crate::http::handlers::files;
+use crate::http::handlers::{file_previews, files};
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, ShareLink, User};
 use crate::services::activity_log::{ACTION_DOWNLOADED, ACTION_SHARE_REVOKED, ACTION_SHARED, ActivityLogService};
@@ -238,31 +238,51 @@ pub async fn access(request: Request) -> respond::ApiResult {
 /// trong pham vi link, quyen `read`); `block_download` van cho xem thumbnail.
 pub async fn thumbnail(request: Request) -> laravel::Result<Response> {
     let body = validate::body(&request).await;
-    let Some(token) = validate::as_str(&body, "token") else {
-        return Ok(invalid_link());
+    match readable_shared_file(&body).await? {
+        Ok(file) => Ok(files::thumbnail_response(
+            ThumbnailService::load_or_placeholder(&file).await,
+        )),
+        Err(response) => Ok(response),
+    }
+}
+
+/// POST /api/v1/share/preview — cong khai, `{token, file_id?}`: ban xem truoc noi dung (Word, Excel,
+/// PowerPoint, txt, csv, md) cua file trong link, nhu `POST /api/v1/file/office-preview`. Cung dieu
+/// kien voi `content` che do preview: `block_download` van cho xem.
+pub async fn preview(request: Request) -> respond::ApiResult {
+    let body = validate::body(&request).await;
+    match readable_shared_file(&body).await? {
+        Ok(file) => file_previews::preview_response(&file).await,
+        Err(response) => Ok(response),
+    }
+}
+
+/// File ma link (`token`, `file_id` khi link la folder) cho phep xem: link con hieu luc, file nam
+/// trong pham vi link, quyen `read`. `Err` la response loi tra thang cho client.
+async fn readable_shared_file(body: &Value) -> laravel::Result<Result<File, Response>> {
+    let Some(token) = validate::as_str(body, "token") else {
+        return Ok(Err(invalid_link()));
     };
     let Some(resolved) = ShareLinkService::resolve(token).await? else {
-        return Ok(invalid_link());
+        return Ok(Err(invalid_link()));
     };
     let file_id = match resolved.kind {
         ShareableKind::File => resolved.link.shareable_id,
-        ShareableKind::Folder => match validate::as_u64(&body, "file_id") {
+        ShareableKind::Folder => match validate::as_u64(body, "file_id") {
             Some(id) => id,
-            None => return Ok(respond::bad_request(messages::required("file_id"))),
+            None => return Ok(Err(respond::bad_request(messages::required("file_id")))),
         },
     };
     let Some(file) = File::find_alive(file_id).await? else {
-        return Ok(invalid_link());
+        return Ok(Err(invalid_link()));
     };
     if resolved.kind == ShareableKind::Folder && !folder_in_subtree(resolved.link.shareable_id, file.folder_id).await? {
-        return Ok(invalid_link());
+        return Ok(Err(invalid_link()));
     }
     if !resolved.access.read {
-        return Ok(respond::forbidden(messages::permission_denied()));
+        return Ok(Err(respond::forbidden(messages::permission_denied())));
     }
-    Ok(files::thumbnail_response(
-        ThumbnailService::load_or_placeholder(&file).await,
-    ))
+    Ok(Ok(file))
 }
 
 /// POST /api/v1/share/content — cong khai, `{token, file_id?, mode}` voi

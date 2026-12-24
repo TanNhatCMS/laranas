@@ -23,7 +23,7 @@ function file(id: number, name: string, size: number, type = 'file'): FileItem {
 }
 
 const A = file(1, 'a.png', 300, 'image');
-const B = file(2, 'b.txt', 100);
+const B = file(2, 'b.bin', 100);
 const C = file(3, 'c.pdf', 200);
 const FILES = [A, B, C];
 
@@ -58,6 +58,9 @@ describe('previewKind', () => {
         expect(previewKind(file(9, 'Báo cáo.DOCX', 1, 'document'))).toBe('office');
         expect(previewKind(file(9, 'luong.xlsx', 1, 'document'))).toBe('office');
         expect(previewKind(file(9, 'slide.pptx', 1, 'document'))).toBe('office');
+        expect(previewKind(file(9, 'ghi-chu.txt', 1))).toBe('office');
+        expect(previewKind(file(9, 'bang.csv', 1))).toBe('office');
+        expect(previewKind(file(9, 'README.md', 1))).toBe('office');
         expect(previewKind(file(9, 'cu.doc', 1, 'document'))).toBe('unsupported');
     });
 });
@@ -113,7 +116,7 @@ describe('PreviewPane', () => {
     it('falls back to the details view for an unsupported type', async () => {
         renderPane({ file: B });
         const fallback = await screen.findByTestId('preview-unsupported');
-        expect(fallback.textContent).toContain('b.txt');
+        expect(fallback.textContent).toContain('b.bin');
         expect(fallback.textContent).toContain('Kích thước');
         expect(screen.queryByRole('img')).toBeNull();
     });
@@ -201,8 +204,8 @@ describe('BrowserShell preview integration', () => {
 
     it('opens a file, replaces the list, and Escape restores the folder with its scroll position', async () => {
         render(<Harness />);
-        fireEvent.click(screen.getByRole('button', { name: 'b.txt' }));
-        expect(screen.getByRole('region', { name: 'Xem trước b.txt' })).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'b.bin' }));
+        expect(screen.getByRole('region', { name: 'Xem trước b.bin' })).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'c.pdf' })).toBeNull();
         expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
 
@@ -218,14 +221,14 @@ describe('BrowserShell preview integration', () => {
         await screen.findByAltText('a.png');
         fireEvent.click(screen.getByRole('button', { name: /Quay lại/ }));
         expect(screen.queryByRole('region')).toBeNull();
-        expect(screen.getByRole('button', { name: 'b.txt' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'b.bin' })).toBeTruthy();
     });
 
     it('Previous and Next follow the current sort order, and the sort survives closing', async () => {
         render(<Harness />);
         // Sort by size ascending: b (100), c (200), a (300).
         fireEvent.click(screen.getByRole('button', { name: /Kích cỡ tệp/ }));
-        fireEvent.click(screen.getByRole('button', { name: 'b.txt' }));
+        fireEvent.click(screen.getByRole('button', { name: 'b.bin' }));
         expect(screen.getByText('1 / 3')).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: 'Sau' }));
@@ -236,7 +239,7 @@ describe('BrowserShell preview integration', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /Quay lại/ }));
         const order = names().filter((n) => /^[abc]\./.test(n ?? ''));
-        expect(order).toEqual(['b.txt', 'c.pdf', 'a.png']);
+        expect(order).toEqual(['b.bin', 'c.pdf', 'a.png']);
         expect(screen.getByRole('button', { name: /Kích cỡ tệp/ }).getAttribute('aria-sort')).toBe('ascending');
     });
 

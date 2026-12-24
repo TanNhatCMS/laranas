@@ -4,6 +4,7 @@ use std::io::{Cursor, Write};
 use app::models::{File, Folder, User};
 use app::services::office_preview::MAX_PREVIEW_BYTES;
 use app::services::permissions;
+use app::services::share_links::{ShareLinkService, ShareableKind};
 use laravel::model::create;
 use laravel::storage::{self, Bytes};
 use laravel::testing::prelude::*;
@@ -154,5 +155,72 @@ async fn large_and_broken_files_return_an_error_message(app: Application) -> lar
         .json(json!({ "id": large.id }))
         .await;
     res.assert_status(413);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_share_link_previews_its_file_even_when_downloads_are_blocked(app: Application) -> laravel::Result<()> {
+    storage::fake("local")?;
+    let admin = make_user("admin", true).await?;
+    let root = make_root().await?;
+    let file = store_file(root.id, admin.id, "ghi-chu.md", b"# Chia se\n\nNoi dung".to_vec()).await?;
+    let created = ShareLinkService::create(admin.id, ShareableKind::File, file.id, "viewer", None, true)
+        .await
+        .map_err(|err| laravel::Error::msg(format!("{err:?}")))?;
+
+    let res = app
+        .post("/api/v1/share/preview")
+        .json(json!({ "token": created.token }))
+        .await;
+    res.assert_ok();
+    res.assert_json(json!({
+        "success": true,
+        "data": { "kind": "document", "blocks": [{ "type": "paragraph", "heading": 1, "runs": [{ "text": "Chia se" }] }] },
+    }));
+
+    let bad = app
+        .post("/api/v1/share/preview")
+        .json(json!({ "token": "not-a-token" }))
+        .await;
+    bad.assert_status(404);
+    assert!(!bad.text().contains("Chia se"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_folder_share_link_only_previews_files_inside_it(app: Application) -> laravel::Result<()> {
+    storage::fake("local")?;
+    let admin = make_user("admin", true).await?;
+    let root = make_root().await?;
+    let shared = create!(Folder {
+        name: "Chia se",
+        folder_id: Some(root.id),
+    })
+    .await?;
+    let inside = store_file(shared.id, admin.id, "trong.txt", b"ben trong".to_vec()).await?;
+    let outside = store_file(root.id, admin.id, "ngoai.txt", b"ben ngoai".to_vec()).await?;
+    let created = ShareLinkService::create(admin.id, ShareableKind::Folder, shared.id, "viewer", None, false)
+        .await
+        .map_err(|err| laravel::Error::msg(format!("{err:?}")))?;
+
+    let res = app
+        .post("/api/v1/share/preview")
+        .json(json!({ "token": created.token, "file_id": inside.id }))
+        .await;
+    res.assert_ok();
+    res.assert_json(json!({ "data": { "kind": "text", "text": "ben trong" } }));
+
+    let res = app
+        .post("/api/v1/share/preview")
+        .json(json!({ "token": created.token, "file_id": outside.id }))
+        .await;
+    res.assert_status(404);
+    assert!(!res.text().contains("ben ngoai"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_share_page_opens_without_signing_in(app: Application) -> laravel::Result<()> {
+    app.get("/s/any-token").await.assert_inertia().component("Share");
     Ok(())
 }
