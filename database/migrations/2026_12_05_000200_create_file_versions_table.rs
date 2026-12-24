@@ -13,7 +13,9 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.integer("version_number");
             table.string("size").default("0");
             table.string("content_hash");
-            table.string("storage_path");
+            // NULL when `chunked`: the content is in `version_chunks`, not in an object of its own.
+            table.string("storage_path").nullable();
+            table.boolean("chunked").default(false);
             table
                 .foreign_id("created_by")
                 .references("users")

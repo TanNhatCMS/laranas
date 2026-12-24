@@ -33,24 +33,11 @@ const CASES: u32 = 100;
 const PERMISSION: &str = "2024_07_18_205049_create_permission_tables";
 const CREATED_AT: &str = "2026_12_06_000200_add_created_at_to_model_has_roles_table";
 const FILES: &str = "2024_07_18_142328_create_files_table";
-const FILES_NULLABLE: &str = "2024_08_22_104722_modify_files_name_nullable";
 const STORAGE_DISKS: &str = "2026_12_10_000100_create_storage_disks_table";
 const SEED_DISK: &str = "2026_12_10_000200_seed_default_storage_disk";
+const BIG_SIZES: &str = "2026_12_24_000100_make_file_sizes_big_integers";
+const LOOKUP_INDEXES: &str = "2026_12_24_000200_add_lookup_indexes";
 const FILES_DISK_ID: &str = "2026_12_10_000300_add_disk_id_to_files_table";
-const ACTIVITY_LOG: &str = "2026_12_05_000600_create_activity_log_table";
-const ACTIVITY_LOG_EVENT: &str = "2026_12_10_000600_add_event_and_attribute_changes_to_activity_log";
-const PLACEMENT_RULES: &str = "2026_12_10_000500_create_placement_rules_table";
-const PLACEMENT_RULES_CONSTRAINTS: &str = "2026_12_11_000300_add_constraints_to_placement_rules_table";
-const FILE_VERSIONS: &str = "2026_12_05_000200_create_file_versions_table";
-const SYNC_COLUMNS: &str = "2026_12_12_000300_add_sync_columns_to_files_table";
-const NULLABLE_VERSION_PATH: &str = "2026_12_12_000400_make_file_version_storage_path_nullable";
-const CHANGES: &str = "2026_12_12_000500_create_changes_table";
-const CHANGES_PARENT: &str = "2026_12_12_000800_add_parent_folder_id_to_changes_table";
-const NEGOTIATIONS: &str = "2026_12_12_000600_create_chunk_negotiations_table";
-const NEGOTIATION_CHECKSUM: &str = "2026_12_12_000900_make_negotiation_checksum_nullable";
-const STORAGE_DISKS_TIER: &str = "2026_12_13_000100_add_tier_to_storage_disks_table";
-const STORAGE_DISKS_QUOTA: &str = "2026_12_14_000100_add_quota_and_provider_to_storage_disks_table";
-const STORAGE_DISKS_ROLE: &str = "2026_12_17_000200_add_role_to_storage_disks_and_create_remote_syncs_table";
 
 const PERMISSION_TABLES: &[&str] = &[
     "roles",
@@ -122,33 +109,16 @@ async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], c
         recorded[index(CREATED_AT)].0 = true;
     }
     if recorded[index(FILES)].0 {
-        recorded[index(FILES_NULLABLE)].0 = true;
         recorded[index(FILES_DISK_ID)].0 = true;
     }
     if recorded[index(STORAGE_DISKS)].0 {
         recorded[index(SEED_DISK)].0 = true;
         recorded[index(FILES_DISK_ID)].0 = true;
-        recorded[index(STORAGE_DISKS_TIER)].0 = true;
-        recorded[index(STORAGE_DISKS_QUOTA)].0 = true;
-        recorded[index(STORAGE_DISKS_ROLE)].0 = true;
     }
-    if recorded[index(ACTIVITY_LOG)].0 {
-        recorded[index(ACTIVITY_LOG_EVENT)].0 = true;
-    }
-    if recorded[index(PLACEMENT_RULES)].0 {
-        recorded[index(PLACEMENT_RULES_CONSTRAINTS)].0 = true;
-    }
-    if recorded[index(FILES)].0 || recorded[index(FILE_VERSIONS)].0 {
-        recorded[index(SYNC_COLUMNS)].0 = true;
-    }
-    if recorded[index(FILE_VERSIONS)].0 {
-        recorded[index(NULLABLE_VERSION_PATH)].0 = true;
-    }
-    if recorded[index(CHANGES)].0 {
-        recorded[index(CHANGES_PARENT)].0 = true;
-    }
-    if recorded[index(NEGOTIATIONS)].0 {
-        recorded[index(NEGOTIATION_CHECKSUM)].0 = true;
+    // They alter most tables, so they can only run when all of those were created here.
+    if recorded.iter().any(|r| r.0) {
+        recorded[index(BIG_SIZES)].0 = true;
+        recorded[index(LOOKUP_INDEXES)].0 = true;
     }
 
     // Creates the `migrations` table and nothing else.
@@ -268,23 +238,11 @@ async fn run_cases() {
         PERMISSION,
         CREATED_AT,
         FILES,
-        FILES_NULLABLE,
         STORAGE_DISKS,
         SEED_DISK,
         FILES_DISK_ID,
-        ACTIVITY_LOG,
-        ACTIVITY_LOG_EVENT,
-        PLACEMENT_RULES,
-        PLACEMENT_RULES_CONSTRAINTS,
-        FILE_VERSIONS,
-        SYNC_COLUMNS,
-        NULLABLE_VERSION_PATH,
-        CHANGES,
-        CHANGES_PARENT,
-        NEGOTIATIONS,
-        NEGOTIATION_CHECKSUM,
-        STORAGE_DISKS_QUOTA,
-        STORAGE_DISKS_ROLE,
+        BIG_SIZES,
+        LOOKUP_INDEXES,
     ] {
         assert!(names.contains(&required), "`{required}` must be registered");
     }

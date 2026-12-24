@@ -4,8 +4,6 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("files", |table| {
             table.id();
-            // Nullable ngay tu dau (migration #10 goc doi name -> nullable;
-            // xem 2024_08_22_104722 — chi doi dinh nghia, khong doi du lieu).
             table.string("name").nullable();
             table.string("path").nullable();
             table
@@ -23,6 +21,10 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
                 .constrained()
                 .cascade_on_delete();
             table.unique(["name", "folder_id"]);
+            // Goes up on every change: the etag of the optimistic lock.
+            table.big_integer("version").default(1);
+            // Of the current content; NULL while it has not been computed.
+            table.string("checksum_sha256").length(64).nullable();
             table.soft_deletes();
             table.timestamps();
         })

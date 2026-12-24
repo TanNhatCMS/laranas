@@ -4,13 +4,9 @@ use laravel::db::Transaction;
 // `remote_syncs`: work still owed to a remote disk, one row per path. `upload` rows point at the
 // cache file (`cache_path`) holding the bytes; the row keeps that file from eviction until
 // `RemoteSyncJob` has pushed it. `delete` rows remove the path on the remote. A row is deleted once done.
+// The `role` column is now created with `storage_disks`. The name stays: databases that ran this file
+// know it by it.
 pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
-    tx.schema()
-        .alter("storage_disks", |table| {
-            table.string("role").default("storage");
-        })
-        .await?;
-
     tx.schema()
         .create("remote_syncs", |table| {
             table.id();
