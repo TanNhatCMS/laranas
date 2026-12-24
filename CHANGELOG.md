@@ -14,12 +14,35 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thêm mới
 
+- Khu quản trị bổ sung các tính năng còn thiếu:
+  - Khóa và mở khóa tài khoản trên `/admin/users` (`POST /api/v1/admin/users/lock`, `{user_id, locked}`).
+    Khóa thì thu hồi mọi refresh token, xóa session của người đó, access token còn hạn bị từ chối;
+    đăng nhập đúng mật khẩu trả 403. Cần migration `2026_12_25_000100_add_disabled_at_to_users_table`
+    (cột `users.disabled_at`) chạy trước bản backend này. Ghi nhật ký `user_locked`/`user_unlocked`.
+  - Xem, đặt và tính lại hạn mức dung lượng từng người trên `/admin/users`
+    (`POST /api/v1/admin/quota/show` mới, dùng `quota/set` và `quota/recalculate` có sẵn).
+  - Trang `/admin/audit-log`: nhật ký kiểm toán, lọc theo người, hành động, loại đối tượng, ngày.
+  - Trang `/admin/shared-drives`: tạo drive dùng chung, thêm/đổi vai trò/gỡ thành viên, đặt hạn mức.
+  - Trang `/admin/maintenance`: chạy ngay `chunks:gc`, `chunks:reconcile`, `chunks:tier` qua hàng đợi
+    (`POST /api/v1/admin/maintenance/runs/create`) và xem lịch sử chạy (`POST /api/v1/admin/maintenance/runs`).
+  - Trang `/admin/redirect-rules`: xem quy tắc chuyển hướng (chỉ đọc).
+  - Admin thu hồi được liên kết chia sẻ của bất kỳ ai ngay trên `/manager/share-links`; quản lý vẫn chỉ xem.
 - Xem trước file Word, Excel, PowerPoint (`docx`, `xlsx`, `pptx`) trong khung xem trước của
-  `/my-drive`: `POST /api/v1/file/office-preview` (quyền như `getfile`) đọc nội dung chữ ngay trên
+  `/my-drive`: `POST /api/v1/file/office-preview` (quyền như `getfile`) đọc nội dung ngay trên
   server bằng `zip` + `quick-xml` sẵn có, không gửi file ra ngoài, không cần LibreOffice. Giữ tiêu
   đề, chữ đậm/nghiêng/gạch chân, danh sách, bảng; trang tính hiện theo ô (ngày theo định dạng ô);
-  trang chiếu hiện tiêu đề và chữ. Không giữ hình ảnh, màu và bố cục. File trên 32 MiB trả 413,
-  file hỏng hoặc có mật khẩu trả 422; định dạng cũ `doc`/`xls`/`ppt` chưa xem trước được.
+  trang chiếu hiện tiêu đề và chữ. Hình png/jpeg/gif/webp/bmp/svg trong tài liệu và trang chiếu
+  được nhúng dạng `data:` (tối đa 40 hình, 8 MiB). Không giữ màu và bố cục. File trên 32 MiB trả
+  413, file hỏng hoặc có mật khẩu trả 422; định dạng cũ `doc`/`xls`/`ppt` chưa xem trước được.
+- Cùng endpoint xem trước file chữ: `txt`, `log`, `json`, `xml`, `yaml`, `ini` (UTF-8, UTF-16 có
+  BOM), `csv`/`tsv` thành bảng (tự nhận dấu `,` `;` tab), Markdown thành tiêu đề, danh sách, bảng,
+  khối mã (không bao giờ ra HTML, liên kết chỉ giữ chữ).
+- Trang công khai `/s/{token}` cho link chia sẻ (trước đây link do hộp thoại Chia sẻ tạo ra đưa về
+  trang đăng nhập): xem file, duyệt thư mục được chia sẻ, xem trước Office/chữ/ảnh, tải xuống khi
+  link cho phép. Thêm `POST /api/v1/share/preview` (`{token, file_id?}`, công khai, miễn CSRF như
+  các route share khác), cùng điều kiện với `share/content` chế độ xem; `block_download` vẫn xem được.
+- Chỉ mục nội dung (`SEARCH_CONTENT_INDEX=true`) đọc thêm `xlsx`, `pptx`, `md`, `csv`, `tsv`, `log`;
+  file đã có từ trước chỉ được chỉ mục khi tải lên hoặc ghi đè lần sau.
 - AI SDK của Laravel (`laravel::ai`, feature `ai`): cấu hình provider qua các biến `AI_*` trong
   `.env.example`. Chưa có tính năng nào dùng; không có khóa API ứng dụng vẫn chạy bình thường.
 - Thông báo trong app (kênh `database`, mỗi người nhận một dòng trong bảng `notifications`):

@@ -31,6 +31,8 @@ pub const SUBJECT_TYPE_USER: &str = "App\\Models\\User";
 pub const SUBJECT_TYPE_STORAGE_DISK: &str = "App\\Models\\StorageDisk";
 
 pub const ACTION_ROLE_CHANGED: &str = "role_changed";
+pub const ACTION_USER_LOCKED: &str = "user_locked";
+pub const ACTION_USER_UNLOCKED: &str = "user_unlocked";
 pub const ACTION_CREATED: &str = "created";
 pub const ACTION_RENAMED: &str = "renamed";
 pub const ACTION_MOVED: &str = "moved";

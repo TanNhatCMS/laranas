@@ -106,6 +106,11 @@ pub async fn login(
         }
         Err(LoginFailure::Other(error)) => return Err(error),
     };
+    // Kiem tra sau khi mat khau dung: sai mat khau van 401 nhu cu, khong lo tai khoan nao bi khoa.
+    if user.is_disabled() {
+        auth.logout().await?;
+        return Ok(respond::fail(403, messages::account_disabled()));
+    }
 
     let (access, refresh, sid) = match jwt::issue_pair(&jwt_config, &user) {
         Ok(pair) => pair,
@@ -246,6 +251,10 @@ pub async fn refresh(jwt_config: Section<JwtConfig>, request: Request) -> respon
     let Some(user) = User::find(user_id).await? else {
         return Ok(respond::fail(401, messages::credentials()));
     };
+    if user.is_disabled() {
+        jwt::revoke_refresh_token(&jti_hash).await?;
+        return Ok(respond::fail(401, messages::account_disabled()));
+    }
     jwt::revoke_refresh_token(&jti_hash).await?;
     let absolute_expiry = row.expires_at.as_second() as u64;
     let (access, refresh) = match jwt::issue_rotated_pair(&jwt_config, &user, &claims.sid, absolute_expiry) {
@@ -502,6 +511,7 @@ pub(crate) fn user_with_role(user: &User, admins: &HashSet<u64>, managers: &Hash
     };
     let mut value = serialize::user_json(user);
     value["role"] = json!(role);
+    value["disabled_at"] = json!(user.disabled_at);
     value
 }
 
@@ -664,7 +674,7 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
 /// - `type`: chuoi hoac mang trong `document|image|video|audio|file|link|folder`.
 /// - `date_from`, `date_to`: `YYYY-MM-DD` hoac RFC 3339, loc theo `updated_at`.
 /// - `owner_id` (so) hoac `owner` (username): chu file (folder khong co chu).
-/// - `content` (bool): them file txt/pdf/docx co noi dung khop `name` khi
+/// - `content` (bool): them file txt/md/csv/pdf/docx/xlsx/pptx co noi dung khop `name` khi
 ///   `SEARCH_CONTENT_INDEX=true`.\n///\n/// Shape response khong doi: `{ files, folders }`.
 pub async fn search_file(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;

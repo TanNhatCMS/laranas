@@ -30,7 +30,17 @@ import type { GlobalRole } from '@/types/models';
 
 const MEMBER = ['/starred', '/recent', '/shared-with-me', '/share-links', '/security/logins'];
 const MANAGER = [...MEMBER, '/manager/share-links', '/manager/login-attempts'];
-const ADMIN = [...MANAGER, '/admin/disks', '/admin/users', '/admin/login-attempts', '/admin/health'];
+const ADMIN = [
+    ...MANAGER,
+    '/admin/disks',
+    '/admin/users',
+    '/admin/shared-drives',
+    '/admin/audit-log',
+    '/admin/login-attempts',
+    '/admin/maintenance',
+    '/admin/redirect-rules',
+    '/admin/health',
+];
 const EXPECTED: Record<GlobalRole, string[]> = { member: MEMBER, manager: MANAGER, admin: ADMIN };
 
 beforeAll(stubAntdBrowserApis);

@@ -13,8 +13,8 @@ export type PreviewKind = 'image' | 'video' | 'pdf' | 'office' | 'unsupported';
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
 const VIDEO_EXT = /\.(mp4|webm|ogv|mov|m4v)$/i;
-/** Word, Excel, PowerPoint files the server can read (the older doc/xls/ppt formats are not). */
-const OFFICE_EXT = /\.(docx|xlsx|pptx)$/i;
+/** Files the server can read for a preview: Word, Excel, PowerPoint (not the older doc/xls/ppt), text, CSV, Markdown. */
+const OFFICE_EXT = /\.(docx|xlsx|pptx|txt|log|json|xml|ya?ml|ini|csv|tsv|md|markdown)$/i;
 
 /** Which viewer a file gets; anything else falls back to the details view. */
 export function previewKind(file: Pick<FileItem, 'name' | 'type'>): PreviewKind {

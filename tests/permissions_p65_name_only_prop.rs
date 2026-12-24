@@ -38,6 +38,8 @@ const SEED_DISK: &str = "2026_12_10_000200_seed_default_storage_disk";
 const BIG_SIZES: &str = "2026_12_24_000100_make_file_sizes_big_integers";
 const LOOKUP_INDEXES: &str = "2026_12_24_000200_add_lookup_indexes";
 const FILES_DISK_ID: &str = "2026_12_10_000300_add_disk_id_to_files_table";
+const USERS: &str = "0001_01_01_000000_create_users_table";
+const USERS_DISABLED_AT: &str = "2026_12_25_000100_add_disabled_at_to_users_table";
 
 const PERMISSION_TABLES: &[&str] = &[
     "roles",
@@ -110,6 +112,9 @@ async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], c
     }
     if recorded[index(FILES)].0 {
         recorded[index(FILES_DISK_ID)].0 = true;
+    }
+    if recorded[index(USERS)].0 {
+        recorded[index(USERS_DISABLED_AT)].0 = true;
     }
     if recorded[index(STORAGE_DISKS)].0 {
         recorded[index(SEED_DISK)].0 = true;
@@ -243,6 +248,8 @@ async fn run_cases() {
         FILES_DISK_ID,
         BIG_SIZES,
         LOOKUP_INDEXES,
+        USERS,
+        USERS_DISABLED_AT,
     ] {
         assert!(names.contains(&required), "`{required}` must be registered");
     }

@@ -91,6 +91,7 @@ impl RequestGuard for JwtAuth {
             // Khong co Bearer -> fallback session; session cung khong
             // co thi la guest -> 401 `Missing`.
             return match request.user::<User>().await? {
+                Some(user) if user.is_disabled() => Err(laravel::Error::new(401, AuthFailure::Invalid)),
                 Some(user) => Ok(Some(user)),
                 None => Err(laravel::Error::new(401, AuthFailure::Missing)),
             };
@@ -120,6 +121,8 @@ impl RequestGuard for JwtAuth {
         };
         let user = User::find(user_id).await?;
         match user {
+            // Tai khoan bi khoa: access token con han cung khong dung duoc nua.
+            Some(user) if user.is_disabled() => Err(laravel::Error::new(401, AuthFailure::Invalid)),
             Some(user) => Ok(Some(user)),
             None => Err(laravel::Error::new(401, AuthFailure::Invalid)),
         }

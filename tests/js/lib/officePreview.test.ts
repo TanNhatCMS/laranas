@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { OFFICE_PREVIEW_FAILED, columnLabel, fetchOfficePreview } from '@/lib/officePreview';
+import { OFFICE_PREVIEW_FAILED, columnLabel, fetchOfficePreview, fetchSharedPreview } from '@/lib/officePreview';
 
 // Node không có `document`: stub tối thiểu đủ cho `document.cookie`.
 beforeEach(() => {
@@ -37,6 +37,17 @@ describe('fetchOfficePreview', () => {
     it('rejects with a generic message when the server gives none', async () => {
         respond(200, { success: false });
         await expect(fetchOfficePreview({ id: 7 })).rejects.toThrow(OFFICE_PREVIEW_FAILED);
+    });
+});
+
+describe('fetchSharedPreview', () => {
+    it('posts the token and the file id to the share endpoint', async () => {
+        const data = { kind: 'text', truncated: false, text: 'x' };
+        const fetch = respond(200, { success: true, data });
+        await expect(fetchSharedPreview('tok', 3)).resolves.toEqual(data);
+        const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+        expect(url).toBe('/api/v1/share/preview');
+        expect(JSON.parse(init.body as string)).toEqual({ token: 'tok', file_id: 3 });
     });
 });
 

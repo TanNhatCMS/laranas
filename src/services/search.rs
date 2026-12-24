@@ -1,5 +1,5 @@
 //! Tim kiem nang cao (Req 13.1-13.4): bo loc type / date range / owner va chi
-//! muc noi dung tuy chon cho txt, pdf, docx.
+//! muc noi dung tuy chon cho txt/md/csv, pdf, docx, xlsx, pptx.
 //!
 //! - Bo loc thuan tuy (`SearchFilters`) ap len file/folder da qua buoc so khop
 //!   ten (giu nguyen hanh vi cu), nen khong doi shape response.
@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::models::{File, Folder};
 use crate::services::accents;
+use crate::services::office_preview::{self, PreviewKind};
 use crate::services::storage as storage_service;
 
 /// Toi da bao nhieu byte van ban duoc luu cho mot file.
@@ -178,6 +179,8 @@ pub enum TextKind {
     Txt,
     Pdf,
     Docx,
+    /// xlsx, pptx: doc bang `office_preview` (cung bo doc voi ban xem truoc).
+    Office(PreviewKind),
 }
 
 /// Loai van ban co the trich, theo duoi file (ten, roi path).
@@ -186,9 +189,11 @@ pub fn text_kind(file: &File) -> Option<TextKind> {
     candidates.into_iter().flatten().find_map(|n| {
         let ext = n.rsplit_once('.')?.1.to_ascii_lowercase();
         match ext.as_str() {
-            "txt" => Some(TextKind::Txt),
+            "txt" | "md" | "markdown" | "csv" | "tsv" | "log" => Some(TextKind::Txt),
             "pdf" => Some(TextKind::Pdf),
             "docx" => Some(TextKind::Docx),
+            "xlsx" => Some(TextKind::Office(PreviewKind::Spreadsheet)),
+            "pptx" => Some(TextKind::Office(PreviewKind::Presentation)),
             _ => None,
         }
     })
@@ -205,7 +210,8 @@ pub fn normalize(text: &str) -> String {
 
 pub fn extract_text(kind: TextKind, bytes: &[u8]) -> Result<String, String> {
     match kind {
-        TextKind::Txt => Ok(String::from_utf8_lossy(bytes).into_owned()),
+        TextKind::Txt => Ok(office_preview::decode_text(bytes)),
+        TextKind::Office(kind) => office_preview::extract_text(kind, bytes).map_err(|e| e.to_string()),
         TextKind::Docx => extract_docx(bytes),
         TextKind::Pdf => extract_pdf(bytes),
     }

@@ -2,7 +2,7 @@ use laravel::queue::{Queueable, job};
 
 use crate::services::search::ContentIndex;
 
-/// Chi muc noi dung txt/pdf/docx sau upload/ghi de (Req 13.3). Trich that bai
+/// Chi muc noi dung txt/md/csv/pdf/docx/xlsx/pptx sau upload/ghi de (Req 13.3). Trich that bai
 /// chi ghi log va khong thu lai; dispatch loi khong lam hong upload.
 #[derive(Queueable)]
 pub struct ContentIndexJob {

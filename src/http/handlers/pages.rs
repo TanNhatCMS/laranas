@@ -35,6 +35,12 @@ pub async fn shared_with_me(Authenticated(_user): Authenticated<User>) -> larave
     Ok(inertia::render("SharedWithMe", props! {}))
 }
 
+/// GET /s/{token} — trang link chia se cong khai (khong dang nhap). Chi tra token; trang tu goi
+/// `POST /api/v1/share/access` nen link sai/het han khong lo gi khac voi link dung.
+pub async fn share(Params(token): Params<String>) -> Page {
+    inertia::render("Share", props! { token })
+}
+
 /// GET /file-request/{token} — trang tai len cong khai (khong dang nhap).
 /// Chi tra ten folder, trang thai link va token; khong liet ke noi dung
 /// folder. Link khong hop le van render trang (`valid = false`) de khong
@@ -61,13 +67,38 @@ pub async fn show_login() -> Page {
     inertia::render("Login", props! {})
 }
 
-/// GET /admin/disks — quan ly o dia (chi admin; non-admin ve `/`).
-pub async fn admin_disks(request: Request) -> laravel::Result<Response> {
+/// Trang Inertia chi admin xem; non-admin ve `/`.
+async fn admin_page(request: Request, component: &str) -> laravel::Result<Response> {
     let user: Option<User> = request.user().await?;
     match user {
         Some(user) if user.has_role("admin").await.unwrap_or(false) => {
-            Ok(inertia::render("AdminDisks", props! {}).into_response())
+            Ok(inertia::render(component, props! {}).into_response())
         }
         _ => Ok(laravel::http::Redirect::to("/").into_response()),
     }
+}
+
+/// GET /admin/disks — quan ly o dia (chi admin; non-admin ve `/`).
+pub async fn admin_disks(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "AdminDisks").await
+}
+
+/// GET /admin/audit-log — nhat ky kiem toan toan he thong.
+pub async fn admin_audit_log(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "admin/AuditLog").await
+}
+
+/// GET /admin/shared-drives — drive dung chung: tao, thanh vien, han muc.
+pub async fn admin_shared_drives(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "admin/SharedDrives").await
+}
+
+/// GET /admin/maintenance — chay tay va lich su tac vu bao tri chunk.
+pub async fn admin_maintenance(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "admin/Maintenance").await
+}
+
+/// GET /admin/redirect-rules — quy tac chuyen huong URL cu (chi doc).
+pub async fn admin_redirect_rules(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "admin/RedirectRules").await
 }
