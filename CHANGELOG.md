@@ -14,6 +14,8 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thêm mới
 
+- AI SDK của Laravel (`laravel::ai`, feature `ai`): cấu hình provider qua các biến `AI_*` trong
+  `.env.example`. Chưa có tính năng nào dùng; không có khóa API ứng dụng vẫn chạy bình thường.
 - Thông báo trong app (kênh `database`, mỗi người nhận một dòng trong bảng `notifications`):
   `POST /api/v1/notifications` và `POST /api/v1/notifications/read`, hộp thư và widget trên
   dashboard. Gửi đồng bộ, không cần queue worker.
@@ -59,6 +61,11 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
   dòng. Thêm index cho khóa ngoại, `files.path` và thùng rác; unique của `folders`/`files` đổi thứ tự
   thành `(folder_id, name)` để dùng luôn cho việc mở thư mục. API upload qua link chia sẻ
   (`file_requests`) trả `size` là số.
+- Nâng `laravel-rust` 0.4.0 → 0.5.0 và đồng bộ theo skeleton v0.5.0 (skills, `APP_LOCALE`,
+  `APP_FALLBACK_LOCALE`). Framework nay tự chạy lại một lần truy vấn ngoài transaction khi rớt kết
+  nối database.
+- Giới hạn đăng nhập sai và `POST /csp-report` tính theo mạng IPv6 `/64` thay vì từng địa chỉ; IPv4
+  không đổi.
 - Nâng `laravel-rust` 0.3 → 0.4.0 và đồng bộ theo skeleton v0.4.0 (`package.json`, `vite.config.ts`,
   `vitest.config.ts`).
 - Gộp trang `/register` và `/user-manager` vào `/admin/users`.

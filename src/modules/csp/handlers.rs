@@ -30,7 +30,7 @@ pub async fn report(raw: http::Request<Body>) -> laravel::Result<StatusCode> {
     let limit = laravel::config()
         .get::<LaranasCspConfig>()
         .map_or(DEFAULT_REPORT_RATE_LIMIT_PER_MINUTE, LaranasCspConfig::rate_limit);
-    let key = format!("csp-report:{}", request.ip());
+    let key = format!("csp-report:{}", request.ip_network());
     if rate_limit::attempt(&key, Limit::per_minute(limit)).await?.is_err() {
         return Ok(StatusCode::TOO_MANY_REQUESTS);
     }

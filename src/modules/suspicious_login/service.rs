@@ -188,7 +188,7 @@ pub async fn authenticate(
         return Err(LoginFailure::Rejected);
     }
     let limit = Limit::per_minute(laravel::config().section::<SuspiciousLoginSettings>().max_failed());
-    let key = format!("login:{}|{}", identifier.to_lowercase(), request.ip());
+    let key = format!("login:{}|{}", identifier.to_lowercase(), request.ip_network());
     rate_limit::check(&key, limit)
         .await?
         .map_err(LoginFailure::TooManyAttempts)?;
