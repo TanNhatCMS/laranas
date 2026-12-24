@@ -139,7 +139,7 @@ Quy tắc nạp:
 - Trên Windows nên viết đường dẫn dạng `C:/duong/dan` (dùng `/`), không dùng `\`.
 
 Các nhóm biến tùy chọn còn lại: `REDIS_URL`, `AWS_*` (disk S3), `DISK_SOURCES` (nguồn ổ đĩa),
-`HEALTH_*`, `CSP_*`, `MAIL_*` có chú giải trong [`.env.example`](../.env.example);
+`HEALTH_*`, `CSP_*`, `MAIL_*`, `AI_*` (AI SDK, chưa có tính năng nào dùng) có chú giải trong [`.env.example`](../.env.example);
 `SEARCH_CONTENT_INDEX` và `DASHBOARD_DISK_PATH` được nêu ở mục [Lưu trữ](#lưu-trữ).
 
 ### 4. Build frontend
