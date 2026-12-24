@@ -15,6 +15,7 @@ pub mod dashboard;
 pub mod drive;
 pub mod file_commits;
 pub mod file_manifests;
+pub mod file_previews;
 pub mod file_requests;
 pub mod files;
 pub mod folders;

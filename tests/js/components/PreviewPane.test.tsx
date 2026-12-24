@@ -55,6 +55,10 @@ describe('previewKind', () => {
         expect(previewKind(C)).toBe('pdf');
         expect(previewKind(B)).toBe('unsupported');
         expect(previewKind(file(9, 'x.png', 1, 'link'))).toBe('unsupported');
+        expect(previewKind(file(9, 'Báo cáo.DOCX', 1, 'document'))).toBe('office');
+        expect(previewKind(file(9, 'luong.xlsx', 1, 'document'))).toBe('office');
+        expect(previewKind(file(9, 'slide.pptx', 1, 'document'))).toBe('office');
+        expect(previewKind(file(9, 'cu.doc', 1, 'document'))).toBe('unsupported');
     });
 });
 
@@ -118,6 +122,29 @@ describe('PreviewPane', () => {
         renderPane({ resolveUrl: async () => null });
         const fallback = await screen.findByTestId('preview-unsupported');
         expect(fallback.textContent).toContain('Không tải được bản xem trước.');
+    });
+
+    it('shows the text of an office file from the server preview', async () => {
+        const doc = file(4, 'bao-cao.docx', 500, 'document');
+        const loadOfficePreview = vi.fn(async () => ({
+            kind: 'document' as const,
+            truncated: false,
+            blocks: [{ type: 'paragraph' as const, heading: 1, runs: [{ text: 'Báo cáo tháng 12' }] }],
+        }));
+        renderPane({ file: doc, files: [doc], loadOfficePreview });
+        expect(await screen.findByRole('heading', { name: 'Báo cáo tháng 12' })).toBeTruthy();
+        expect(loadOfficePreview).toHaveBeenCalledWith(doc);
+        expect(await screen.findByRole('link', { name: 'Tải xuống' })).toBeTruthy();
+    });
+
+    it('shows the server message when an office file cannot be previewed', async () => {
+        const doc = file(4, 'hong.xlsx', 500, 'document');
+        const loadOfficePreview = vi.fn(async () => {
+            throw new Error('Tập tin quá lớn để xem trước. Vui lòng tải xuống để xem.');
+        });
+        renderPane({ file: doc, files: [doc], loadOfficePreview });
+        const fallback = await screen.findByTestId('preview-unsupported');
+        expect(fallback.textContent).toContain('Tập tin quá lớn để xem trước.');
     });
 
     it('shows the download control only when allowed', async () => {

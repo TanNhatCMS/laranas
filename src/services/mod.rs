@@ -24,6 +24,7 @@ pub mod jwt;
 pub mod maintenance_runs;
 pub mod media_disks;
 pub mod messages;
+pub mod office_preview;
 pub mod permissions;
 pub mod placement;
 pub mod quota;

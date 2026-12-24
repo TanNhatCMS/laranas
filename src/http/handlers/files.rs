@@ -617,8 +617,30 @@ pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Req
     let Some(file) = found else {
         return Ok(Json(json!({ "success": false, "message": "Không tìm thấy tập tin này!" })).into_response());
     };
-    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+    if let Some(err) = content_access_denied(&user, &file).await? {
         return Ok(err);
+    }
+
+    let exp_minutes = validate::as_i64(&body, "exp").unwrap_or(3);
+    if id.is_some() {
+        let url = storage_service::temporary_file_url_by_id(file.id, exp_minutes)?;
+        ActivityLogService::record_file(&user, ACTION_DOWNLOADED, file.id, None).await;
+        return Ok(respond::ok(json!({ "url": url })));
+    }
+    // Goc (PHP + Angular): getfile nhan basename (`dot.png`), khong phai
+    // full path (`files/dot.png`); viewFile ben kia prepend `files/`.
+    // Encode basename de ca hai kieu goi deu dung.
+    let encoded = base64::engine::general_purpose::STANDARD.encode(basename);
+    let url = storage_service::temporary_file_url(&encoded, exp_minutes)?;
+    ActivityLogService::record_file(&user, ACTION_DOWNLOADED, file.id, None).await;
+    Ok(respond::ok(json!({ "url": url })))
+}
+
+/// Quyen doc noi dung file (`getfile`, xem truoc Office): quyen `read` tren folder, va user
+/// khong phai admin con phai co role tren chinh folder chua file. `None` = duoc doc.
+pub async fn content_access_denied(user: &User, file: &File) -> laravel::Result<Option<Response>> {
+    if let Some(err) = check_folder_permission(user, file.folder_id, "read", false).await? {
+        return Ok(Some(err));
     }
     if !user.has_role("admin").await? {
         let role_folder_ids: Vec<u64> = user
@@ -635,23 +657,10 @@ pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Req
             })
             .collect();
         if !role_folder_ids.contains(&file.folder_id) {
-            return Ok(respond::forbidden(messages::permission_denied()));
+            return Ok(Some(respond::forbidden(messages::permission_denied())));
         }
     }
-
-    let exp_minutes = validate::as_i64(&body, "exp").unwrap_or(3);
-    if id.is_some() {
-        let url = storage_service::temporary_file_url_by_id(file.id, exp_minutes)?;
-        ActivityLogService::record_file(&user, ACTION_DOWNLOADED, file.id, None).await;
-        return Ok(respond::ok(json!({ "url": url })));
-    }
-    // Goc (PHP + Angular): getfile nhan basename (`dot.png`), khong phai
-    // full path (`files/dot.png`); viewFile ben kia prepend `files/`.
-    // Encode basename de ca hai kieu goi deu dung.
-    let encoded = base64::engine::general_purpose::STANDARD.encode(basename);
-    let url = storage_service::temporary_file_url(&encoded, exp_minutes)?;
-    ActivityLogService::record_file(&user, ACTION_DOWNLOADED, file.id, None).await;
-    Ok(respond::ok(json!({ "url": url })))
+    Ok(None)
 }
 
 /// Hai o dia co the cung co mot duong dan: file cu nhat thang, o ca `getfile` lan `/view`.

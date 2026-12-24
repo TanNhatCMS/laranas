@@ -14,6 +14,12 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thêm mới
 
+- Xem trước file Word, Excel, PowerPoint (`docx`, `xlsx`, `pptx`) trong khung xem trước của
+  `/my-drive`: `POST /api/v1/file/office-preview` (quyền như `getfile`) đọc nội dung chữ ngay trên
+  server bằng `zip` + `quick-xml` sẵn có, không gửi file ra ngoài, không cần LibreOffice. Giữ tiêu
+  đề, chữ đậm/nghiêng/gạch chân, danh sách, bảng; trang tính hiện theo ô (ngày theo định dạng ô);
+  trang chiếu hiện tiêu đề và chữ. Không giữ hình ảnh, màu và bố cục. File trên 32 MiB trả 413,
+  file hỏng hoặc có mật khẩu trả 422; định dạng cũ `doc`/`xls`/`ppt` chưa xem trước được.
 - AI SDK của Laravel (`laravel::ai`, feature `ai`): cấu hình provider qua các biến `AI_*` trong
   `.env.example`. Chưa có tính năng nào dùng; không có khóa API ứng dụng vẫn chạy bình thường.
 - Thông báo trong app (kênh `database`, mỗi người nhận một dòng trong bảng `notifications`):
