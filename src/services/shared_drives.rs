@@ -8,6 +8,8 @@
 //!   `files.user_id` / `file_versions.created_by` / `shared_drives.created_by`
 //!   sang "custodian" (khong bi cascade xoa).
 //! - Quota tinh cho drive (bang `shared_drive_quotas`), xem `QuotaService`.
+use std::collections::HashSet;
+
 use laravel::db;
 use laravel::model::create;
 use serde_json::{Value, json};
@@ -147,6 +149,24 @@ impl SharedDriveService {
     pub async fn members(drive_id: u64) -> Result<crate::models::Members, DriveError> {
         let (_, root) = Self::root_of(drive_id).await?;
         Ok(root.members().await?)
+    }
+
+    /// Thanh vien `user_id` va role hien tai cua ho tren folder goc.
+    pub async fn member(drive_id: u64, user_id: u64) -> Result<(User, &'static str), DriveError> {
+        let (_, root) = Self::root_of(drive_id).await?;
+        let user = User::find(user_id).await?.ok_or(DriveError::UserNotFound)?;
+        let role = Self::member_role(&root, &user).await?.ok_or(DriveError::NotMember)?;
+        Ok((user, role))
+    }
+
+    /// Nguoi giu role `admin` tren folder goc cua it nhat mot drive.
+    pub async fn drive_admin_ids() -> laravel::Result<HashSet<u64>> {
+        let roles: Vec<String> = Self::list()
+            .await?
+            .iter()
+            .map(|drive| format!("Folder.{}.admin", drive.root_folder_id))
+            .collect();
+        permissions::user_ids_with_any_role(&roles).await
     }
 
     /// Them thanh vien voi mot role (de quy xuong cay folder cua drive).

@@ -1,4 +1,5 @@
 pub mod accents;
+pub mod accounts;
 pub mod activity_log;
 pub mod changes;
 pub mod chunk_gc;

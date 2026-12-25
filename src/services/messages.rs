@@ -206,6 +206,22 @@ pub fn account_disabled() -> String {
     "Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.".to_string()
 }
 
+pub fn account_lock_changed(locked: bool) -> &'static str {
+    if locked {
+        "Đã khóa tài khoản."
+    } else {
+        "Đã mở khóa tài khoản."
+    }
+}
+
+pub fn drive_root_not_movable() -> String {
+    "Không thể di chuyển thư mục gốc của drive dùng chung hoặc thư mục đang chứa nó.".to_string()
+}
+
+pub fn unlock_before_removal() -> String {
+    "Tài khoản đang bị khóa. Hãy mở khóa trước khi gỡ khỏi drive.".to_string()
+}
+
 pub fn cannot_lock_self() -> String {
     "Không thể tự khóa tài khoản của chính mình.".to_string()
 }

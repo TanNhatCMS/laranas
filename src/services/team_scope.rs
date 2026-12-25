@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::models::ROLES;
 use crate::services::permissions;
 use crate::services::role_policy::{GlobalRole, RolePolicy};
+use crate::services::shared_drives::SharedDriveService;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TeamScope {
@@ -18,6 +19,15 @@ pub enum TeamScope {
     All,
     /// Cac drive da sap xep; rong = khong thay gi.
     Drives(Vec<u64>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountAccess {
+    /// Khong phai thanh vien drive nao trong pham vi.
+    Hidden,
+    /// Thanh vien, nhung chi admin duoc sua tai khoan.
+    Protected,
+    Manageable,
 }
 
 impl TeamScope {
@@ -44,6 +54,37 @@ impl TeamScope {
     /// Manager chua duoc giao drive nao.
     pub fn is_empty(&self) -> bool {
         matches!(self, Self::Drives(ids) if ids.is_empty())
+    }
+
+    pub fn contains_drive(&self, drive_id: u64) -> bool {
+        match self {
+            Self::All => true,
+            Self::Drives(ids) => ids.contains(&drive_id),
+        }
+    }
+
+    /// Nguoi goi lam duoc gi voi tai khoan `user_id`: phai la thanh vien cua mot drive trong pham vi
+    /// (role tren folder goc). Khong ai o day duoc dung toi tai khoan co quyen quan tri, ke ca quan
+    /// tri mot drive khac: dat lai mat khau cua ho la co luon quyen do.
+    pub async fn account_access(&self, user_id: u64) -> laravel::Result<AccountAccess> {
+        let held: BTreeSet<String> = permissions::role_names(user_id).await?.into_iter().collect();
+        let drives = SharedDriveService::list().await?;
+        let holds = |root: u64, role: &str| held.contains(&format!("Folder.{root}.{role}"));
+        let in_scope = drives
+            .iter()
+            .filter(|drive| self.contains_drive(drive.id))
+            .any(|drive| ROLES.iter().any(|role| holds(drive.root_folder_id, role)));
+        if !in_scope {
+            return Ok(AccountAccess::Hidden);
+        }
+        let protected = held.contains("admin")
+            || held.contains("manager")
+            || drives.iter().any(|drive| holds(drive.root_folder_id, "admin"));
+        Ok(if protected {
+            AccountAccess::Protected
+        } else {
+            AccountAccess::Manageable
+        })
     }
 
     /// Id drive de dua vao `IN ({...ids})`. Khong bao gio rong (`db::query!` bao loi voi danh sach
