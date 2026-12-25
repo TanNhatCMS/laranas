@@ -49,7 +49,7 @@ pub fn install(middleware: &mut MiddlewareConfig, config: &Config) {
 fn build(
     settings: &MissingPagesConfig,
 ) -> Result<RedirectsMissingPages<LaranasRedirector>, spatie_missing_page_redirector::Error> {
-    let redirector = LaranasRedirector::new(rules()?);
+    let redirector = LaranasRedirector::database(rules()?);
     let mut middleware = RedirectsMissingPages::new(redirector, &settings.app_url)?;
     for origin in settings.origins() {
         middleware = middleware.allow_external_origin(origin)?;
