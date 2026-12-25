@@ -1,6 +1,6 @@
 # Kế hoạch: Phạm vi nhóm, trang "Nhóm của tôi" và thu hồi liên kết cho Quản lý
 
-Trạng thái: **mục 1 (`ae04f4d`) và mục 2 đã xong; mục 3 chưa làm**. Mục 5.4 (tài khoản thành viên) bổ sung
+Trạng thái: **mục 1 (`ae04f4d`), mục 2 (`3f0d417`) và mục 3 đã xong**. Mục 5.4 (tài khoản thành viên) bổ sung
 ngày 2026-12-24; ngày 2026-12-25 đã chốt Quản lý quản lý mọi thành viên trong drive. Còn một câu hỏi chờ
 xác nhận ở mục 10. Soạn ngày 2026-12-24 trên nhánh `dev` (`7f6fee4`).
 
@@ -235,7 +235,8 @@ khẩu. Đặt lại mật khẩu ghi `password_reset: true` trong thuộc tính
 - Thêm `item_name` và `drive_name` cho từng dòng, lấy theo lô cho cả trang, không truy vấn từng dòng.
 - Thêm bộ lọc `filter[no_expiry]=true` để tìm liên kết không có hạn.
 - Sửa cột trạng thái: liên kết hết hạn đang bị ghi là "Đang hoạt động". Tách thành "Đang hoạt động",
-  "Hết hạn", "Đã thu hồi".
+  "Hết hạn", "Đã thu hồi". Bộ lọc `revoked=false` gồm cả liên kết hết hạn nên ghi là "Chưa thu hồi".
+  Liên kết tới mục đã xóa tạm ghi là "Mục trong thùng rác" và vẫn thu hồi được.
 
 ### 6.3. Giao diện
 

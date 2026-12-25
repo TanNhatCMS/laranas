@@ -32,6 +32,14 @@ interface Props<Row extends { id: number | string }> {
     soft?: boolean;
     /** Bump to re-fetch the current page (e.g. after creating a row). */
     refreshKey?: number;
+    /** Checkbox column (`soft` only). The selection is cleared whenever the rows are fetched again. */
+    selection?: {
+        selected: number[];
+        /** Must be stable between renders (e.g. a state setter). */
+        onChange: (ids: number[]) => void;
+        isSelectable: (row: Row) => boolean;
+        label: (row: Row) => string;
+    };
 }
 
 /** Read-only listing page: loads one paginated GET endpoint and shows the Envelope `message` on failure. */
@@ -46,6 +54,7 @@ export default function AreaListing<Row extends { id: number | string }>({
     emptyText = 'Không có dữ liệu.',
     soft = false,
     refreshKey,
+    selection,
 }: Props<Row>) {
     const [rows, setRows] = useState<Row[]>([]);
     const [page, setPage] = useState(1);
@@ -59,6 +68,11 @@ export default function AreaListing<Row extends { id: number | string }>({
     useEffect(() => {
         setPage(1);
     }, [paramsKey]);
+
+    const onSelectionChange = selection?.onChange;
+    useEffect(() => {
+        onSelectionChange?.([]);
+    }, [onSelectionChange, endpoint, paramsKey, page, refreshKey]);
 
     useEffect(() => {
         let cancelled = false;
@@ -81,7 +95,10 @@ export default function AreaListing<Row extends { id: number | string }>({
                 const perPage = paged?.per_page ?? 25;
                 setPageSize(perPage);
                 setTotal(paged?.total ?? 0);
-                setLastPage(Math.max(1, Math.ceil((paged?.total ?? 0) / perPage)));
+                const last = Math.max(1, Math.ceil((paged?.total ?? 0) / perPage));
+                setLastPage(last);
+                // Rows can leave the list (e.g. a bulk revoke) and take the last page with them.
+                if (page > last) setPage(last);
             } catch (err) {
                 if (!cancelled) setError(err instanceof Error ? err.message : 'Không tải được dữ liệu.');
             } finally {
@@ -110,6 +127,16 @@ export default function AreaListing<Row extends { id: number | string }>({
                             key: column.header,
                             render: (_: unknown, row: Row) => column.cell(row),
                         }))}
+                        rowSelection={
+                            selection && {
+                                selectedRowKeys: selection.selected,
+                                onChange: (keys) => selection.onChange(keys.map(Number)),
+                                getCheckboxProps: (row) => ({
+                                    disabled: isLoading || !selection.isSelectable(row),
+                                    'aria-label': selection.label(row),
+                                }),
+                            }
+                        }
                         onRow={(row) =>
                             ({ 'data-highlighted': isHighlighted(row) }) as React.HTMLAttributes<HTMLElement>
                         }

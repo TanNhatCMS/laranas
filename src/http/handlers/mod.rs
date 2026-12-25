@@ -29,6 +29,7 @@ pub mod team_account_locks;
 pub mod team_accounts;
 pub mod team_drives;
 pub mod team_members;
+pub mod team_share_links;
 pub mod uploads;
 pub mod user_locks;
 pub mod user_roles;

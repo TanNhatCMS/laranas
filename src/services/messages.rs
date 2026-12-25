@@ -214,6 +214,18 @@ pub fn account_lock_changed(locked: bool) -> &'static str {
     }
 }
 
+pub fn share_link_ids(max: usize) -> String {
+    format!("Trường ids phải là danh sách từ 1 đến {max} ID liên kết.")
+}
+
+pub fn share_links_revoked(revoked: usize, skipped: usize) -> String {
+    if skipped == 0 {
+        format!("Đã thu hồi {revoked} liên kết.")
+    } else {
+        format!("Đã thu hồi {revoked} liên kết, bỏ qua {skipped}.")
+    }
+}
+
 pub fn drive_root_not_movable() -> String {
     "Không thể di chuyển thư mục gốc của drive dùng chung hoặc thư mục đang chứa nó.".to_string()
 }

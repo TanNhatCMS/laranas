@@ -3,7 +3,9 @@
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
-use crate::http::handlers::{dashboard, team_account_locks, team_accounts, team_drives, team_members};
+use crate::http::handlers::{
+    dashboard, team_account_locks, team_accounts, team_drives, team_members, team_share_links,
+};
 use crate::http::middleware::require_manager_or_admin;
 use crate::modules::{csp, health, missing_pages, query_listing, suspicious_login};
 
@@ -106,6 +108,7 @@ pub fn mount_api_manager(route: &mut Router) {
             route.post("/accounts/create", team_accounts::store);
             route.post("/accounts/update", team_accounts::update);
             route.post("/accounts/lock", team_account_locks::update);
+            route.post("/share-links/revoke", team_share_links::revoke);
         });
 }
 
