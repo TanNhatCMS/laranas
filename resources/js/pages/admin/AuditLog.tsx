@@ -1,8 +1,7 @@
-import { Button } from 'antd';
+import { Alert, Button, Input, Select, Table } from 'antd';
 import { useEffect, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
 import { formatTime } from '../../components/AreaListing';
-import Spinner from '../../components/Spinner';
 import { apiPost } from '../../lib/api';
 
 export interface AuditEntry {
@@ -138,98 +137,85 @@ export default function AuditLog() {
     return (
         <AdminShell title="Nhật ký kiểm toán" description="Mọi thao tác được ghi lại, mới nhất trước.">
             <div className="toolbar">
-                <select
+                <Select
                     aria-label="Người thực hiện"
                     value={actorId}
-                    onChange={(e) => setActorId(e.target.value)}
-                    className="soft-input"
-                >
-                    <option value="">Mọi người</option>
-                    {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                            {u.name} ({u.username})
-                        </option>
-                    ))}
-                </select>
-                <select
+                    onChange={setActorId}
+                    style={{ minWidth: 180 }}
+                    options={[
+                        { value: '', label: 'Mọi người' },
+                        ...users.map((u) => ({ value: String(u.id), label: `${u.name} (${u.username})` })),
+                    ]}
+                />
+                <Select
                     aria-label="Hành động"
                     value={action}
-                    onChange={(e) => setAction(e.target.value)}
-                    className="soft-input"
-                >
-                    <option value="">Mọi hành động</option>
-                    {Object.entries(ACTION_LABELS).map(([key, label]) => (
-                        <option key={key} value={key}>
-                            {label}
-                        </option>
-                    ))}
-                </select>
-                <select
+                    onChange={setAction}
+                    style={{ minWidth: 180 }}
+                    options={[
+                        { value: '', label: 'Mọi hành động' },
+                        ...Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label })),
+                    ]}
+                />
+                <Select
                     aria-label="Loại đối tượng"
                     value={subjectType}
-                    onChange={(e) => setSubjectType(e.target.value)}
-                    className="soft-input"
-                >
-                    <option value="">Mọi đối tượng</option>
-                    <option value="file">Tệp</option>
-                    <option value="folder">Thư mục</option>
-                </select>
-                <input
+                    onChange={setSubjectType}
+                    style={{ minWidth: 160 }}
+                    options={[
+                        { value: '', label: 'Mọi đối tượng' },
+                        { value: 'file', label: 'Tệp' },
+                        { value: 'folder', label: 'Thư mục' },
+                    ]}
+                />
+                <Input
                     type="date"
                     aria-label="Từ ngày"
                     value={from}
                     onChange={(e) => setFrom(e.target.value)}
-                    className="soft-input"
+                    style={{ width: 160 }}
                 />
-                <input
+                <Input
                     type="date"
                     aria-label="Đến ngày"
                     value={to}
                     onChange={(e) => setTo(e.target.value)}
-                    className="soft-input"
+                    style={{ width: 160 }}
                 />
             </div>
-            {error && (
-                <p role="alert" className="notice" data-tone="danger">
-                    {error}
-                </p>
-            )}
-            {loading ? (
-                <Spinner />
-            ) : (
-                <div className="table-shell">
-                    <table className="data-table">
-                        <thead>
-                            <tr>
-                                <th>Lúc</th>
-                                <th>Người thực hiện</th>
-                                <th>Hành động</th>
-                                <th>Đối tượng</th>
-                                <th>Chi tiết</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {entries.map((entry) => (
-                                <tr key={entry.id}>
-                                    <td>{formatTime(entry.created_at)}</td>
-                                    <td>
-                                        {entry.causer
-                                            ? `${entry.causer.name ?? ''} (${entry.causer.username ?? entry.causer.id})`
-                                            : 'Hệ thống'}
-                                    </td>
-                                    <td>{ACTION_LABELS[entry.action] ?? entry.action}</td>
-                                    <td>{subjectLabel(entry)}</td>
-                                    <td className="text-xs break-all">{propertiesText(entry.properties)}</td>
-                                </tr>
-                            ))}
-                            {entries.length === 0 && (
-                                <tr>
-                                    <td colSpan={5}>Không có dòng nhật ký nào.</td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+            {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
+            {!error && (
+                <Table<AuditEntry>
+                    rowKey="id"
+                    dataSource={entries}
+                    loading={loading}
+                    pagination={false}
+                    scroll={{ x: 'max-content' }}
+                    locale={{ emptyText: 'Không có dòng nhật ký nào.' }}
+                    columns={[
+                        {
+                            title: 'Lúc',
+                            dataIndex: 'created_at',
+                            key: 'time',
+                            render: (value: string) => formatTime(value),
+                        },
+                        {
+                            title: 'Người thực hiện',
+                            key: 'actor',
+                            render: (_, entry) =>
+                                entry.causer
+                                    ? `${entry.causer.name ?? ''} (${entry.causer.username ?? entry.causer.id})`
+                                    : 'Hệ thống',
+                        },
+                        {
+                            title: 'Hành động',
+                            key: 'action',
+                            render: (_, entry) => ACTION_LABELS[entry.action] ?? entry.action,
+                        },
+                        { title: 'Đối tượng', key: 'subject', render: (_, entry) => subjectLabel(entry) },
+                        { title: 'Chi tiết', key: 'details', render: (_, entry) => propertiesText(entry.properties) },
+                    ]}
+                />
             )}
             <div className="toolbar">
                 <Button disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>

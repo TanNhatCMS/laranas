@@ -1,5 +1,6 @@
 import '../css/app.css';
 import '../css/soft-ui.css';
+import '../css/admin.css';
 import { createInertiaApp, router } from '@inertiajs/react';
 import PersistentLayout from './components/PersistentLayout';
 

@@ -1,4 +1,5 @@
 import AreaListing, { formatTime, type Column } from '../../components/AreaListing';
+import { Tag } from 'antd';
 
 interface ShareLinkRow {
     id: number;
@@ -17,7 +18,12 @@ const columns: Column<ShareLinkRow>[] = [
     { header: 'Quyền', cell: (r) => r.role },
     { header: 'Chặn tải xuống', cell: (r) => (r.block_download ? 'Có' : 'Không') },
     { header: 'Hết hạn', cell: (r) => formatTime(r.expires_at) },
-    { header: 'Trạng thái', cell: (r) => (r.revoked_at ? 'Đã thu hồi' : 'Đang hoạt động') },
+    {
+        header: 'Trạng thái',
+        cell: (r) => (
+            <Tag color={r.revoked_at ? 'default' : 'success'}>{r.revoked_at ? 'Đã thu hồi' : 'Đang hoạt động'}</Tag>
+        ),
+    },
     { header: 'Tạo lúc', cell: (r) => formatTime(r.created_at) },
 ];
 
@@ -25,6 +31,7 @@ const columns: Column<ShareLinkRow>[] = [
 export default function ShareLinks() {
     return (
         <AreaListing<ShareLinkRow>
+            soft
             title="Liên kết chia sẻ của tôi"
             endpoint="/api/v1/share-links"
             dataKey="share_links"

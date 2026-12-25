@@ -1,3 +1,19 @@
+import { CloudServerOutlined, DatabaseOutlined, HddOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+    Alert,
+    Button,
+    Card,
+    Checkbox,
+    Empty,
+    Input,
+    Progress,
+    Radio,
+    Select,
+    Statistic,
+    Tabs,
+    Tag,
+    Typography,
+} from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import MigrationProgress from '../components/disks/MigrationProgress';
 import DiskFolders from '../components/disks/DiskFolders';
@@ -53,23 +69,21 @@ const HEALTH_LABEL: Record<DiskHealthStatus, { text: string; tone: string }> = {
 function UsageBar({ disk }: { disk: StorageDisk }) {
     const usage: DiskUsageInfo | undefined = disk.usage;
     if (!usage || usage.total === null || usage.free === null || usage.total === 0) {
-        return <p className="text-xs text-gray-500">Đã dùng {convertBytes(usage?.used ?? 0)} (chưa rõ dung lượng).</p>;
+        return (
+            <Typography.Text type="secondary">
+                {usage
+                    ? `Đã dùng ${convertBytes(usage.used)} · Chưa rõ tổng dung lượng`
+                    : 'Chưa có dữ liệu dung lượng.'}
+            </Typography.Text>
+        );
     }
     const usedBytes = Math.max(usage.total - usage.free, 0);
     const percent = Math.min(100, Math.round((usedBytes / usage.total) * 100));
     const level = disk.driver === 'local' ? classifyUsage(usage.total, usage.free) : 'ok';
-    const barCls = level === 'red' ? 'bg-red-500' : level === 'yellow' ? 'bg-yellow-400' : 'bg-blue-500';
+    const color = level === 'red' ? '#ff4d4f' : level === 'yellow' ? '#faad14' : '#1677ff';
     return (
         <div>
-            <div
-                className="h-2 w-full overflow-hidden rounded bg-gray-200"
-                role="progressbar"
-                aria-valuenow={percent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-            >
-                <div className={`h-full ${barCls}`} style={{ width: `${percent}%` }} />
-            </div>
+            <Progress percent={percent} showInfo={false} strokeColor={color} aria-label={`Dung lượng ${disk.name}`} />
             <p className="mt-1 text-xs text-gray-600">
                 {percent}% đã dùng — {convertBytes(usedBytes)} / {convertBytes(usage.total)} ({usage.files_count} tệp)
             </p>
@@ -377,18 +391,18 @@ function SourcePicker({
     const selected = sources.find((s) => s.key === value);
     return (
         <div className="space-y-1">
-            <select
+            <Select
                 aria-label="Nguồn ổ đĩa"
                 value={value}
-                onChange={(e) => onChange(e.target.value)}
-                className={inputCls}
+                onChange={(value: string) => onChange(value)}
+                style={{ minWidth: 160 }}
             >
                 {sources.map((s) => (
-                    <option key={s.key} value={s.key}>
+                    <Select.Option key={s.key} value={s.key}>
                         {s.label} ({SOURCE_KIND_LABEL[s.kind] ?? s.kind})
-                    </option>
+                    </Select.Option>
                 ))}
-            </select>
+            </Select>
             {selected && (
                 <p className="text-xs text-gray-500">
                     {sourceAddress(selected)}
@@ -413,7 +427,7 @@ function HostFields({
 }) {
     return (
         <div className="flex gap-2">
-            <input
+            <Input
                 value={form.host}
                 onChange={(e) => setHost(e.target.value)}
                 placeholder="Máy chủ — nas.example.com, hoặc dán cả địa chỉ"
@@ -421,7 +435,7 @@ function HostFields({
                 required
                 className={inputCls}
             />
-            <input
+            <Input
                 type="number"
                 min="1"
                 max="65535"
@@ -438,7 +452,7 @@ function HostFields({
 
 function UsernameField({ form, set }: { form: DiskForm; set: SetField }) {
     return (
-        <input
+        <Input
             value={form.username}
             onChange={(e) => set('username', e.target.value)}
             placeholder="Tên tài khoản"
@@ -452,7 +466,7 @@ function UsernameField({ form, set }: { form: DiskForm; set: SetField }) {
 
 function PasswordField({ form, set }: { form: DiskForm; set: SetField }) {
     return (
-        <input
+        <Input
             value={form.password}
             onChange={(e) => set('password', e.target.value)}
             placeholder="Mật khẩu"
@@ -469,10 +483,9 @@ function PasswordField({ form, set }: { form: DiskForm; set: SetField }) {
 function AccountFields({ form, set }: { form: DiskForm; set: SetField }) {
     return (
         <>
-            <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.anonymous} onChange={(e) => set('anonymous', e.target.checked)} />
+            <Checkbox checked={form.anonymous} onChange={(e) => set('anonymous', e.target.checked)}>
                 Ẩn danh (không cần tài khoản)
-            </label>
+            </Checkbox>
             {!form.anonymous && (
                 <>
                     <UsernameField form={form} set={set} />
@@ -487,7 +500,7 @@ function TimeoutField({ form, set }: { form: DiskForm; set: SetField }) {
     return (
         <label className="block text-sm">
             Thời gian chờ (giây)
-            <input
+            <Input
                 type="number"
                 min="1"
                 max="600"
@@ -516,17 +529,16 @@ function WebdavFields({ form, set, reportedCert }: { form: DiskForm; set: SetFie
     }
     return (
         <>
-            <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.https} onChange={(e) => set('https', e.target.checked)} />
+            <Checkbox checked={form.https} onChange={(e) => set('https', e.target.checked)}>
                 Kết nối bảo mật (HTTPS)
-            </label>
+            </Checkbox>
             {!form.https && (
                 <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
                     HTTP gửi mật khẩu và dữ liệu không mã hóa. Chỉ dùng trong mạng nội bộ tin cậy.
                 </p>
             )}
             <HostFields form={form} set={set} setHost={setHost} defaultPort={form.https ? '443' : '80'} />
-            <input
+            <Input
                 value={form.root}
                 onChange={(e) => set('root', e.target.value)}
                 placeholder="Đường dẫn — /thư-mục-chia-sẻ/laranas (Synology cần có)"
@@ -537,27 +549,25 @@ function WebdavFields({ form, set, reportedCert }: { form: DiskForm; set: SetFie
             {form.https && (
                 <label className="block text-sm">
                     TLS/SSL
-                    <select
+                    <Select
                         aria-label="TLS/SSL"
                         value={form.tls_version}
-                        onChange={(e) => set('tls_version', e.target.value as DiskForm['tls_version'])}
-                        className={`${inputCls} mt-1`}
+                        onChange={(value: string) => set('tls_version', value as DiskForm['tls_version'])}
+                        style={{ minWidth: 160 }}
                     >
-                        <option value="">Tự động (TLS 1.2 trở lên)</option>
-                        <option value="1.3">Chỉ TLS 1.3</option>
-                        <option value="1.2">Chỉ TLS 1.2</option>
-                    </select>
+                        <Select.Option value="">Tự động (TLS 1.2 trở lên)</Select.Option>
+                        <Select.Option value="1.3">Chỉ TLS 1.3</Select.Option>
+                        <Select.Option value="1.2">Chỉ TLS 1.2</Select.Option>
+                    </Select>
                 </label>
             )}
             {form.https && (
-                <label className="flex items-center gap-2 text-sm">
-                    <input
-                        type="checkbox"
-                        checked={form.trust_first_certificate}
-                        onChange={(e) => set('trust_first_certificate', e.target.checked)}
-                    />
+                <Checkbox
+                    checked={form.trust_first_certificate}
+                    onChange={(e) => set('trust_first_certificate', e.target.checked)}
+                >
                     Tự ghi nhớ chứng chỉ ở lần kết nối đầu
-                </label>
+                </Checkbox>
             )}
             {form.https && form.trust_first_certificate && (
                 <p className="text-xs text-gray-500">
@@ -566,7 +576,7 @@ function WebdavFields({ form, set, reportedCert }: { form: DiskForm; set: SetFie
                 </p>
             )}
             {form.https && !form.trust_first_certificate && (
-                <input
+                <Input
                     value={form.cert_sha256}
                     onChange={(e) => set('cert_sha256', e.target.value)}
                     placeholder="Vân tay chứng chỉ SHA-256 (chỉ cần khi NAS dùng chứng chỉ tự ký)"
@@ -577,17 +587,14 @@ function WebdavFields({ form, set, reportedCert }: { form: DiskForm; set: SetFie
                 />
             )}
             {form.https && !form.trust_first_certificate && reportedCert && reportedCert !== form.cert_sha256 && (
-                <button type="button" onClick={() => set('cert_sha256', reportedCert)} className="btn">
-                    Tôi đã so với NAS, dùng vân tay này
-                </button>
+                <Button onClick={() => set('cert_sha256', reportedCert)}>Tôi đã so với NAS, dùng vân tay này</Button>
             )}
             <TimeoutField form={form} set={set} />
-            <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.use_proxy} onChange={(e) => set('use_proxy', e.target.checked)} />
+            <Checkbox checked={form.use_proxy} onChange={(e) => set('use_proxy', e.target.checked)}>
                 Kết nối qua proxy
-            </label>
+            </Checkbox>
             {form.use_proxy && (
-                <input
+                <Input
                     value={form.proxy}
                     onChange={(e) => set('proxy', e.target.value)}
                     placeholder="http://proxy.local:3128 (proxy HTTP, không kèm tài khoản)"
@@ -616,7 +623,7 @@ function SftpFields({ form, set }: { form: DiskForm; set: SetField }) {
     return (
         <>
             <HostFields form={form} set={set} setHost={setHost} defaultPort="22" />
-            <input
+            <Input
                 value={form.root}
                 onChange={(e) => set('root', e.target.value)}
                 placeholder="Đường dẫn — /volume1/laranas (trống = thư mục của tài khoản)"
@@ -626,21 +633,21 @@ function SftpFields({ form, set }: { form: DiskForm; set: SetField }) {
             <UsernameField form={form} set={set} />
             <label className="block text-sm">
                 Cách đăng nhập
-                <select
+                <Select
                     aria-label="Cách đăng nhập"
                     value={form.auth}
-                    onChange={(e) => set('auth', e.target.value as DiskForm['auth'])}
-                    className={`${inputCls} mt-1`}
+                    onChange={(value: string) => set('auth', value as DiskForm['auth'])}
+                    style={{ minWidth: 160 }}
                 >
-                    <option value="password">Mật khẩu</option>
-                    <option value="key">Khóa riêng SSH</option>
-                </select>
+                    <Select.Option value="password">Mật khẩu</Select.Option>
+                    <Select.Option value="key">Khóa riêng SSH</Select.Option>
+                </Select>
             </label>
             {form.auth === 'password' ? (
                 <PasswordField form={form} set={set} />
             ) : (
                 <div>
-                    <input
+                    <Input
                         value={form.key_path}
                         onChange={(e) => set('key_path', e.target.value)}
                         placeholder="Đường dẫn tệp khóa — /etc/laranas/id_ed25519"
@@ -656,16 +663,16 @@ function SftpFields({ form, set }: { form: DiskForm; set: SetField }) {
             )}
             <label className="block text-sm">
                 Kiểm tra khóa máy chủ
-                <select
+                <Select
                     aria-label="Kiểm tra khóa máy chủ"
                     value={form.known_hosts}
-                    onChange={(e) => set('known_hosts', e.target.value as DiskForm['known_hosts'])}
-                    className={`${inputCls} mt-1`}
+                    onChange={(value: string) => set('known_hosts', value as DiskForm['known_hosts'])}
+                    style={{ minWidth: 160 }}
                 >
-                    <option value="add">Ghi nhớ ở lần kết nối đầu, từ chối nếu khóa đổi</option>
-                    <option value="strict">Chỉ chấp nhận máy chủ đã có trong known_hosts</option>
-                    <option value="accept">Không kiểm tra</option>
-                </select>
+                    <Select.Option value="add">Ghi nhớ ở lần kết nối đầu, từ chối nếu khóa đổi</Select.Option>
+                    <Select.Option value="strict">Chỉ chấp nhận máy chủ đã có trong known_hosts</Select.Option>
+                    <Select.Option value="accept">Không kiểm tra</Select.Option>
+                </Select>
             </label>
             {form.known_hosts === 'accept' && (
                 <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
@@ -692,17 +699,16 @@ function FtpFields({ form, set }: { form: DiskForm; set: SetField }) {
     }
     return (
         <>
-            <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.tls} onChange={(e) => set('tls', e.target.checked)} />
+            <Checkbox checked={form.tls} onChange={(e) => set('tls', e.target.checked)}>
                 Kết nối bảo mật (FTPS)
-            </label>
+            </Checkbox>
             {!form.tls && (
                 <p className="rounded bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
                     FTP gửi mật khẩu và dữ liệu không mã hóa. Chỉ dùng trong mạng nội bộ tin cậy.
                 </p>
             )}
             <HostFields form={form} set={set} setHost={setHost} defaultPort="21" />
-            <input
+            <Input
                 value={form.root}
                 onChange={(e) => set('root', e.target.value)}
                 placeholder="Đường dẫn — /volume1/laranas (trống = thư mục gốc của máy chủ FTP)"
@@ -722,7 +728,7 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
     const isSftp = form.kind === 'sftp';
     const isFtp = form.kind === 'ftp';
     return (
-        <div className="space-y-3">
+        <div className="disk-connection-fields">
             <StoragePicker
                 value={form.kind}
                 onChange={(kind) => {
@@ -731,7 +737,7 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
                 }}
             />
             {isLocal && (
-                <input
+                <Input
                     value={form.mount_path}
                     onChange={(e) => set('mount_path', e.target.value)}
                     placeholder="Đường dẫn mount (thư mục trên máy chủ)"
@@ -745,7 +751,7 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
             {!isLocal && !isWebdav && !isSftp && !isFtp && (
                 <>
                     {form.kind !== 'amazon_s3' && (
-                        <input
+                        <Input
                             value={form.endpoint}
                             onChange={(e) => set('endpoint', e.target.value)}
                             placeholder={`Endpoint — ${ENDPOINT_HINT[form.kind]}`}
@@ -756,14 +762,14 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
                     )}
                     {form.kind === 'r2' && (
                         <>
-                            <input
+                            <Input
                                 value={form.account_id}
                                 onChange={(e) => set('account_id', e.target.value)}
                                 placeholder="Account ID (tự suy ra endpoint và đọc dung lượng)"
                                 aria-label="Account ID"
                                 className={inputCls}
                             />
-                            <input
+                            <Input
                                 value={form.api_token}
                                 onChange={(e) => set('api_token', e.target.value)}
                                 placeholder="API token quyền Analytics Read (tùy chọn)"
@@ -774,7 +780,7 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
                             />
                         </>
                     )}
-                    <input
+                    <Input
                         value={form.bucket}
                         onChange={(e) => set('bucket', e.target.value)}
                         placeholder="Bucket"
@@ -782,14 +788,14 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
                         required
                         className={inputCls}
                     />
-                    <input
+                    <Input
                         value={form.region}
                         onChange={(e) => set('region', e.target.value)}
                         placeholder={form.kind === 'r2' ? 'Region (mặc định auto)' : 'Region (mặc định us-east-1)'}
                         aria-label="Region"
                         className={inputCls}
                     />
-                    <input
+                    <Input
                         value={form.access_key}
                         onChange={(e) => set('access_key', e.target.value)}
                         placeholder="Access key"
@@ -798,7 +804,7 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
                         required
                         className={inputCls}
                     />
-                    <input
+                    <Input
                         value={form.secret_key}
                         onChange={(e) => set('secret_key', e.target.value)}
                         placeholder="Secret key"
@@ -808,14 +814,9 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
                         required
                         className={inputCls}
                     />
-                    <label className="flex items-center gap-2 text-sm">
-                        <input
-                            type="checkbox"
-                            checked={form.path_style}
-                            onChange={(e) => set('path_style', e.target.checked)}
-                        />
+                    <Checkbox checked={form.path_style} onChange={(e) => set('path_style', e.target.checked)}>
                         Path-style (bật cho MinIO, RustFS, R2, IDrive e2)
-                    </label>
+                    </Checkbox>
                 </>
             )}
         </div>
@@ -825,6 +826,7 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
 export default function AdminDisks() {
     const [disks, setDisks] = useState<StorageDisk[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [loaded, setLoaded] = useState(false);
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
     const [form, setForm] = useState<DiskForm | null>(null);
@@ -848,8 +850,10 @@ export default function AdminDisks() {
     const load = useCallback(async () => {
         try {
             const res = await apiPost<{ disks: StorageDisk[] }>('/api/v1/admin/disks');
-            if (res.success) setDisks(res.data?.disks ?? []);
-            else setError(res.message ?? 'Không tải được danh sách ổ đĩa.');
+            if (res.success) {
+                setDisks(res.data?.disks ?? []);
+                setLoaded(true);
+            } else setError(res.message ?? 'Không tải được danh sách ổ đĩa.');
         } catch (err) {
             setError(errorText(err, 'Không tải được danh sách ổ đĩa.'));
         } finally {
@@ -964,248 +968,285 @@ export default function AdminDisks() {
             title="Quản lý ổ đĩa"
             description="Ổ lưu trữ, quy tắc phân bổ và di chuyển dữ liệu."
             actions={
-                <button type="button" onClick={() => void openCreate()} className="btn btn-primary">
+                <Button onClick={() => void openCreate()} type="primary" icon={<PlusOutlined aria-hidden="true" />}>
                     Thêm ổ đĩa
-                </button>
+                </Button>
             }
         >
-            <div>
-                {message && (
-                    <p role="status" className="notice" data-tone="success">
-                        {message}
-                    </p>
-                )}
-                {error && (
-                    <p role="alert" className="notice" data-tone="danger">
-                        {error}
-                    </p>
-                )}
+            <div className="disks-page">
+                {message && <Alert type="success" showIcon title={message} style={{ marginBottom: 16 }} />}
+                {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
 
                 {form && (
-                    <form onSubmit={submit} className="sheet form-stack" style={{ marginBottom: 16 }}>
-                        <h2 className="section-title">{form.id === null ? 'Thêm ổ đĩa' : `Sửa ổ đĩa #${form.id}`}</h2>
-                        {form.id === null && (
-                            <>
-                                <div className="flex gap-4 text-sm" role="radiogroup" aria-label="Cách thêm">
-                                    <label className="flex items-center gap-2">
-                                        <input
-                                            type="radio"
+                    <Card className="disks-editor" title={form.id === null ? 'Thêm ổ đĩa' : `Sửa ổ đĩa #${form.id}`}>
+                        <form onSubmit={submit} className="form-stack">
+                            {form.id === null && (
+                                <>
+                                    <div className="flex gap-4 text-sm" role="radiogroup" aria-label="Cách thêm">
+                                        <Radio
                                             name="mode"
                                             checked={form.mode === 'manual'}
                                             onChange={() => set('mode', 'manual')}
-                                        />
-                                        Nhập thông tin kết nối
-                                    </label>
-                                    <label className="flex items-center gap-2">
-                                        <input
-                                            type="radio"
+                                        >
+                                            Nhập thông tin kết nối
+                                        </Radio>
+                                        <Radio
                                             name="mode"
                                             checked={form.mode === 'source'}
                                             onChange={() => set('mode', 'source')}
+                                        >
+                                            Dùng nguồn trong cấu hình hệ thống
+                                        </Radio>
+                                    </div>
+                                    {form.mode === 'source' ? (
+                                        <SourcePicker
+                                            sources={sources}
+                                            value={form.source}
+                                            onChange={(key) => set('source', key)}
                                         />
-                                        Dùng nguồn trong cấu hình hệ thống
-                                    </label>
-                                </div>
-                                {form.mode === 'source' ? (
-                                    <SourcePicker
-                                        sources={sources}
-                                        value={form.source}
-                                        onChange={(key) => set('source', key)}
-                                    />
-                                ) : (
-                                    <ConnectionFields form={form} set={set} reportedCert={reportedFingerprint(error)} />
-                                )}
-                            </>
-                        )}
-                        <input
-                            value={form.name}
-                            onChange={(e) => set('name', e.target.value)}
-                            placeholder={
-                                form.id === null && form.mode === 'source'
-                                    ? 'Tên ổ đĩa (để trống = tên nguồn)'
-                                    : 'Tên ổ đĩa'
-                            }
-                            required={form.id !== null || form.mode === 'manual'}
-                            className={inputCls}
-                        />
-                        {form.id !== null && form.driver === 'local' && (
-                            <input
-                                value={form.mount_path}
-                                onChange={(e) => set('mount_path', e.target.value)}
-                                placeholder="Đường dẫn mount"
+                                    ) : (
+                                        <ConnectionFields
+                                            form={form}
+                                            set={set}
+                                            reportedCert={reportedFingerprint(error)}
+                                        />
+                                    )}
+                                </>
+                            )}
+                            <Input
+                                value={form.name}
+                                onChange={(e) => set('name', e.target.value)}
+                                placeholder={
+                                    form.id === null && form.mode === 'source'
+                                        ? 'Tên ổ đĩa (để trống = tên nguồn)'
+                                        : 'Tên ổ đĩa'
+                                }
+                                required={form.id !== null || form.mode === 'manual'}
                                 className={inputCls}
                             />
-                        )}
-                        <label className="block text-sm">
-                            Giới hạn upload (GB, để trống = không giới hạn)
-                            <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                aria-label="Giới hạn upload (GB)"
-                                value={form.quota_gb}
-                                onChange={(e) => set('quota_gb', e.target.value)}
-                                className={`${inputCls} mt-1`}
-                            />
-                        </label>
-                        <label className="flex items-center gap-2 text-sm">
-                            <input
-                                type="checkbox"
-                                checked={form.read_only}
-                                onChange={(e) => set('read_only', e.target.checked)}
-                            />
-                            Chỉ đọc
-                        </label>
-                        {form.id !== null && (
-                            <label className="flex items-center gap-2 text-sm">
-                                <input
-                                    type="checkbox"
+                            {form.id !== null && form.driver === 'local' && (
+                                <Input
+                                    value={form.mount_path}
+                                    onChange={(e) => set('mount_path', e.target.value)}
+                                    placeholder="Đường dẫn mount"
+                                    className={inputCls}
+                                />
+                            )}
+                            <label className="block text-sm">
+                                Giới hạn upload (GB, để trống = không giới hạn)
+                                <Input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    aria-label="Giới hạn upload (GB)"
+                                    value={form.quota_gb}
+                                    onChange={(e) => set('quota_gb', e.target.value)}
+                                    className={`${inputCls} mt-1`}
+                                />
+                            </label>
+                            <Checkbox checked={form.read_only} onChange={(e) => set('read_only', e.target.checked)}>
+                                Chỉ đọc
+                            </Checkbox>
+                            {form.id !== null && (
+                                <Checkbox
                                     checked={form.is_enabled}
                                     onChange={(e) => set('is_enabled', e.target.checked)}
-                                />
-                                Đang bật
-                            </label>
-                        )}
-                        <div className="flex gap-2">
-                            <button
-                                type="submit"
-                                disabled={form.id === null && form.mode === 'source' && !form.source}
-                                className="btn btn-primary"
-                            >
-                                Lưu
-                            </button>
-                            <button type="button" onClick={() => setForm(null)} className="btn">
-                                Hủy
-                            </button>
-                        </div>
-                    </form>
+                                >
+                                    Đang bật
+                                </Checkbox>
+                            )}
+                            <div className="flex gap-2">
+                                <Button
+                                    htmlType="submit"
+                                    disabled={form.id === null && form.mode === 'source' && !form.source}
+                                    type="primary"
+                                >
+                                    Lưu
+                                </Button>
+                                <Button onClick={() => setForm(null)}>Hủy</Button>
+                            </div>
+                        </form>
+                    </Card>
                 )}
 
+                {(isLoading || loaded) && (
+                    <div className="disks-overview" aria-label="Tổng quan lưu trữ">
+                        <Card loading={isLoading}>
+                            <Statistic
+                                title="Tổng ổ đĩa"
+                                value={disks.length}
+                                prefix={<DatabaseOutlined aria-hidden="true" />}
+                            />
+                        </Card>
+                        <Card loading={isLoading}>
+                            <Statistic
+                                title="Đang hoạt động"
+                                value={
+                                    disks.filter((disk) => disk.is_enabled && disk.health.status === 'online').length
+                                }
+                                prefix={<CloudServerOutlined aria-hidden="true" />}
+                            />
+                        </Card>
+                        <Card loading={isLoading}>
+                            <Statistic
+                                title="Ổ mặc định"
+                                value={disks.find((disk) => disk.is_default)?.name ?? 'Chưa thiết lập'}
+                                prefix={<HddOutlined aria-hidden="true" />}
+                            />
+                        </Card>
+                    </div>
+                )}
+                <div className="disks-section-heading">
+                    <div>
+                        <Typography.Title level={4}>Ổ lưu trữ</Typography.Title>
+                        <Typography.Text type="secondary">Theo dõi dung lượng và quản lý từng ổ đĩa.</Typography.Text>
+                    </div>
+                    <Tag>{disks.length} ổ đĩa</Tag>
+                </div>
                 {isLoading ? (
                     <Spinner />
-                ) : (
-                    <ul className="space-y-3">
+                ) : loaded ? (
+                    <ul className="disks-list">
                         {disks.map((disk) => {
                             const health = HEALTH_LABEL[disk.health.status] ?? HEALTH_LABEL.online;
                             const report = reports[disk.id];
                             return (
-                                <li key={disk.id} className="card">
-                                    <div className="mb-2 flex flex-wrap items-center gap-2">
-                                        <h2 className="section-title" style={{ margin: 0 }}>
-                                            {disk.name}
-                                        </h2>
-                                        <span className="badge">{disk.driver.toUpperCase()}</span>
-                                        <span className="badge" data-tone={health.tone}>
-                                            {health.text}
-                                        </span>
-                                        {disk.is_default && (
-                                            <span className="badge" data-tone="info">
-                                                Mặc định
+                                <li key={disk.id}>
+                                    <Card className="disk-card">
+                                        <div className="disk-card-heading">
+                                            <span className="disk-card-icon" aria-hidden="true">
+                                                <HddOutlined />
                                             </span>
-                                        )}
-                                        {!disk.is_enabled && <span className="badge">Đã tắt</span>}
-                                        {disk.read_only && <span className="badge">Chỉ đọc</span>}
-                                        {tierOf(disk) === 'cold' && (
-                                            <span
-                                                className="badge"
-                                                data-tone="violet"
-                                                title="Chunk của phiên bản cũ ít được đọc sẽ được chuyển sang đây."
-                                            >
-                                                Tầng lạnh
-                                            </span>
-                                        )}
-                                    </div>
-                                    {disk.health.message && (
-                                        <p className="mb-2 text-xs text-gray-500">{disk.health.message}</p>
-                                    )}
-                                    <UsageBar disk={disk} />
-                                    <QuotaLine disk={disk} />
-                                    <div className="row-actions" style={{ marginTop: 14 }}>
-                                        <button
-                                            type="button"
-                                            onClick={() => setFolderDisk(folderDisk?.id === disk.id ? null : disk)}
-                                            aria-pressed={folderDisk?.id === disk.id}
-                                            className="btn btn-sm"
-                                        >
-                                            Thư mục
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setIndexDiskId(indexDiskId === disk.id ? null : disk.id)}
-                                            aria-pressed={indexDiskId === disk.id}
-                                            className="btn btn-sm"
-                                        >
-                                            Index dữ liệu
-                                        </button>
-                                        <button type="button" onClick={() => startEdit(disk)} className="btn btn-sm">
-                                            Sửa
-                                        </button>
-                                        {!disk.is_default && (
-                                            <button
-                                                type="button"
-                                                onClick={() => void makeDefault(disk)}
-                                                className="btn btn-sm"
-                                            >
-                                                Đặt mặc định
-                                            </button>
-                                        )}
-                                        {!disk.is_default && (
-                                            <button
-                                                type="button"
-                                                onClick={() => void toggleTier(disk)}
-                                                className="btn btn-sm"
-                                            >
-                                                {tierOf(disk) === 'cold'
-                                                    ? 'Chuyển sang tầng nóng'
-                                                    : 'Dùng làm tầng lạnh'}
-                                            </button>
-                                        )}
-                                        <button type="button" onClick={() => void rescan(disk)} className="btn btn-sm">
-                                            Quét lại
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => void remove(disk)}
-                                            className="btn btn-sm btn-danger"
-                                        >
-                                            Xóa
-                                        </button>
-                                    </div>
-                                    {folderDisk?.id === disk.id && <DiskFolders disk={disk} />}
-                                    {indexDiskId === disk.id && <DiskIndexes disk={disk} />}
-                                    {report && (
-                                        <div className="well" style={{ marginTop: 14, padding: 12, fontSize: 12 }}>
-                                            <p className="font-medium">
-                                                Orphan DB: {report.orphan_db.length} — Orphan disk:{' '}
-                                                {report.orphan_disk.length}
-                                            </p>
-                                            {report.orphan_db.length > 0 && (
-                                                <ul className="mt-1 list-disc pl-5">
-                                                    {report.orphan_db.map((o) => (
-                                                        <li key={o.id}>
-                                                            #{o.id} {o.path}
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-                                            {report.orphan_disk.length > 0 && (
-                                                <ul className="mt-1 list-disc pl-5">
-                                                    {report.orphan_disk.map((p) => (
-                                                        <li key={p}>{p}</li>
-                                                    ))}
-                                                </ul>
-                                            )}
+                                            <div className="disk-card-name">
+                                                <Typography.Title level={5}>{disk.name}</Typography.Title>
+                                                <Typography.Text type="secondary">
+                                                    {disk.driver.toUpperCase()}
+                                                </Typography.Text>
+                                            </div>
+                                            <div className="disk-card-tags">
+                                                <Tag color={health.tone === 'danger' ? 'error' : health.tone}>
+                                                    {health.text}
+                                                </Tag>
+                                                {disk.is_default && <Tag color="blue">Mặc định</Tag>}
+                                                {!disk.is_enabled && <Tag>Đã tắt</Tag>}
+                                                {disk.read_only && <Tag>Chỉ đọc</Tag>}
+                                                {tierOf(disk) === 'cold' && (
+                                                    <Tag
+                                                        color="purple"
+                                                        title="Chunk của phiên bản cũ ít được đọc sẽ được chuyển sang đây."
+                                                    >
+                                                        Tầng lạnh
+                                                    </Tag>
+                                                )}
+                                            </div>
                                         </div>
-                                    )}
+                                        {disk.health.message && (
+                                            <p className="mb-2 text-xs text-gray-500">{disk.health.message}</p>
+                                        )}
+                                        <div className="disk-card-usage">
+                                            <Typography.Text strong>Dung lượng</Typography.Text>
+                                            <UsageBar disk={disk} />
+                                            <QuotaLine disk={disk} />
+                                        </div>
+                                        <div className="row-actions disk-card-actions">
+                                            <Button
+                                                onClick={() => setFolderDisk(folderDisk?.id === disk.id ? null : disk)}
+                                                aria-pressed={folderDisk?.id === disk.id}
+                                                size="small"
+                                            >
+                                                Thư mục
+                                            </Button>
+                                            <Button
+                                                onClick={() => setIndexDiskId(indexDiskId === disk.id ? null : disk.id)}
+                                                aria-pressed={indexDiskId === disk.id}
+                                                size="small"
+                                            >
+                                                Index dữ liệu
+                                            </Button>
+                                            <Button onClick={() => startEdit(disk)} size="small">
+                                                Sửa
+                                            </Button>
+                                            {!disk.is_default && (
+                                                <Button onClick={() => void makeDefault(disk)} size="small">
+                                                    Đặt mặc định
+                                                </Button>
+                                            )}
+                                            {!disk.is_default && (
+                                                <Button onClick={() => void toggleTier(disk)} size="small">
+                                                    {tierOf(disk) === 'cold'
+                                                        ? 'Chuyển sang tầng nóng'
+                                                        : 'Dùng làm tầng lạnh'}
+                                                </Button>
+                                            )}
+                                            <Button onClick={() => void rescan(disk)} size="small">
+                                                Quét lại
+                                            </Button>
+                                            <Button onClick={() => void remove(disk)} size="small" danger>
+                                                Xóa
+                                            </Button>
+                                        </div>
+                                        {folderDisk?.id === disk.id && <DiskFolders disk={disk} />}
+                                        {indexDiskId === disk.id && <DiskIndexes disk={disk} />}
+                                        {report && (
+                                            <div className="well" style={{ marginTop: 14, padding: 12, fontSize: 12 }}>
+                                                <p className="font-medium">
+                                                    Orphan DB: {report.orphan_db.length} — Orphan disk:{' '}
+                                                    {report.orphan_disk.length}
+                                                </p>
+                                                {report.orphan_db.length > 0 && (
+                                                    <ul className="mt-1 list-disc pl-5">
+                                                        {report.orphan_db.map((o) => (
+                                                            <li key={o.id}>
+                                                                #{o.id} {o.path}
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                )}
+                                                {report.orphan_disk.length > 0 && (
+                                                    <ul className="mt-1 list-disc pl-5">
+                                                        {report.orphan_disk.map((p) => (
+                                                            <li key={p}>{p}</li>
+                                                        ))}
+                                                    </ul>
+                                                )}
+                                            </div>
+                                        )}
+                                    </Card>
                                 </li>
                             );
                         })}
-                        {disks.length === 0 && <li className="py-6 text-center text-gray-500">Chưa có ổ đĩa nào.</li>}
+                        {disks.length === 0 && (
+                            <li>
+                                <Card>
+                                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có ổ đĩa nào." />
+                                </Card>
+                            </li>
+                        )}
                     </ul>
-                )}
+                ) : null}
 
-                <PlacementRules disks={disks} />
-                <MigrationProgress disks={disks} />
+                <Card
+                    className="disks-tools"
+                    title="Quản lý dữ liệu"
+                    extra={<Typography.Text type="secondary">Quy tắc và di chuyển</Typography.Text>}
+                >
+                    <Tabs
+                        items={[
+                            {
+                                key: 'rules',
+                                label: 'Quy tắc đặt tệp',
+                                children: <PlacementRules disks={disks} />,
+                                forceRender: true,
+                            },
+                            {
+                                key: 'migrations',
+                                label: 'Di chuyển dữ liệu',
+                                children: <MigrationProgress disks={disks} />,
+                                forceRender: true,
+                            },
+                        ]}
+                    />
+                </Card>
             </div>
         </AdminShell>
     );

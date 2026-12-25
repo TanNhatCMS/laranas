@@ -1,15 +1,27 @@
-import { CloudOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons';
+import {
+    CloudOutlined,
+    MoonOutlined,
+    SunOutlined,
+    AppstoreOutlined,
+    TeamOutlined,
+    DatabaseOutlined,
+    HddOutlined,
+    AuditOutlined,
+    SafetyOutlined,
+    ToolOutlined,
+    SwapOutlined,
+    HeartOutlined,
+    DashboardOutlined,
+    ArrowLeftOutlined,
+    MenuOutlined,
+} from '@ant-design/icons';
 import { Head, Link, usePage } from '@inertiajs/react';
-import type { ReactNode } from 'react';
+import { Breadcrumb, Button, ConfigProvider, Drawer, Layout, Menu, Space, Typography, theme } from 'antd';
+import { useState, type ReactNode } from 'react';
 import { useTheme } from '../lib/useTheme';
 import type { SharedProps } from '../types/models';
 import { AccountMenu, navGroups, selectedKey } from './TopMenu';
 
-/**
- * Soft UI app shell for the admin and manager areas (dl-soft-ui `patterns.md`): icon dock to switch sections,
- * floating panel with title + account pill, submenu rail listing the current section's pages.
- * ponytail: no global search well (there is no admin search endpoint); add it when one exists.
- */
 export default function AdminShell({
     title,
     description,
@@ -29,6 +41,149 @@ export default function AdminShell({
         groups.find((g) => g.href === current || g.children?.some((l) => l.href === current)) ??
         groups.find((g) => g.key === 'admin');
     const [dark, toggleTheme] = useTheme();
+    const [menuOpen, setMenuOpen] = useState(false);
+
+    const path = url.split('?')[0];
+    const isAdminArea = role === 'admin' && path.startsWith('/admin/');
+    const isManagerArea = role !== 'member' && path.startsWith('/manager/');
+    const isMemberArea = path === '/member/dashboard' || path === '/share-links' || path === '/security/logins';
+
+    if (isAdminArea || isManagerArea || isMemberArea) {
+        const areaName = isAdminArea ? 'Quản trị' : isManagerArea ? 'Quản lý' : 'Cá nhân';
+        const icons = isAdminArea
+            ? [
+                  <DashboardOutlined />,
+                  <TeamOutlined />,
+                  <DatabaseOutlined />,
+                  <HddOutlined />,
+                  <AuditOutlined />,
+                  <SafetyOutlined />,
+                  <ToolOutlined />,
+                  <SwapOutlined />,
+                  <HeartOutlined />,
+              ]
+            : [<DashboardOutlined />, <AppstoreOutlined />, <SafetyOutlined />];
+        const area = groups.find((group) => group.key === (isAdminArea ? 'admin' : 'manager'));
+        const links = isMemberArea
+            ? [
+                  { href: '/member/dashboard', label: 'Không gian của tôi' },
+                  ...(groups.find((group) => group.key === 'personal')?.children ?? []),
+              ]
+            : (area?.children ?? []);
+        const active = isMemberArea && path === '/member/dashboard' ? path : current;
+        const menu = (
+            <nav aria-label={areaName}>
+                <Menu
+                    mode="inline"
+                    selectedKeys={active ? [active] : []}
+                    items={links.map((link, index) => ({
+                        key: link.href,
+                        icon: <span aria-hidden="true">{icons[index] ?? <AppstoreOutlined />}</span>,
+                        label: (
+                            <Link
+                                href={link.href}
+                                onClick={() => setMenuOpen(false)}
+                                aria-current={link.href === active ? 'page' : undefined}
+                            >
+                                {link.label}
+                            </Link>
+                        ),
+                    }))}
+                />
+            </nav>
+        );
+        return (
+            <ConfigProvider
+                theme={{
+                    algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+                    token: { colorPrimary: '#2563eb', borderRadius: 8 },
+                }}
+            >
+                <Layout className="soft-ui admin-workspace antd-admin">
+                    <Head title={title} />
+                    <Layout.Sider className="admin-sidebar" width={240} theme={dark ? 'dark' : 'light'}>
+                        <Link
+                            href={
+                                isAdminArea
+                                    ? '/admin/dashboard'
+                                    : isManagerArea
+                                      ? '/manager/dashboard'
+                                      : '/member/dashboard'
+                            }
+                            className="admin-brand"
+                        >
+                            <span className="admin-brand-icon">
+                                <CloudOutlined />
+                            </span>
+                            <span>
+                                <strong>LaraNAS</strong>
+                                <small>{areaName}</small>
+                            </span>
+                        </Link>
+                        {menu}
+                    </Layout.Sider>
+                    <Layout className="admin-content">
+                        <Layout.Header className="admin-topbar">
+                            <Space>
+                                <Button
+                                    className="admin-menu-trigger"
+                                    icon={<MenuOutlined />}
+                                    aria-label={`Mở menu ${areaName.toLowerCase()}`}
+                                    onClick={() => setMenuOpen(true)}
+                                />
+                                <Breadcrumb items={[{ title: 'LaraNAS' }, { title: areaName }, { title }]} />
+                            </Space>
+                            <Space>
+                                {isAdminArea && (
+                                    <Link href="/manager/dashboard">
+                                        <Button>Quản lý</Button>
+                                    </Link>
+                                )}
+                                {isMemberArea && role !== 'member' && (
+                                    <Link href={role === 'admin' ? '/admin/dashboard' : '/manager/dashboard'}>
+                                        <Button>{role === 'admin' ? 'Quản trị' : 'Quản lý'}</Button>
+                                    </Link>
+                                )}
+                                {isManagerArea && role === 'admin' && (
+                                    <Link href="/admin/dashboard">
+                                        <Button>Quản trị</Button>
+                                    </Link>
+                                )}
+                                <Link href="/">
+                                    <Button icon={<ArrowLeftOutlined />}>Drive</Button>
+                                </Link>
+                                <Button
+                                    icon={dark ? <SunOutlined /> : <MoonOutlined />}
+                                    aria-label={dark ? 'Giao diện sáng' : 'Giao diện tối'}
+                                    onClick={toggleTheme}
+                                />
+                                <AccountMenu />
+                            </Space>
+                        </Layout.Header>
+                        <Drawer
+                            title={`${areaName} LaraNAS`}
+                            placement="left"
+                            open={menuOpen}
+                            onClose={() => setMenuOpen(false)}
+                            styles={{ body: { padding: 0 } }}
+                        >
+                            {menu}
+                        </Drawer>
+                        <Layout.Content className="admin-main">
+                            <header className="admin-page-head">
+                                <div>
+                                    <Typography.Title level={2}>{title}</Typography.Title>
+                                    {description && <Typography.Text type="secondary">{description}</Typography.Text>}
+                                </div>
+                                {actions && <div className="head-actions">{actions}</div>}
+                            </header>
+                            {children}
+                        </Layout.Content>
+                    </Layout>
+                </Layout>
+            </ConfigProvider>
+        );
+    }
 
     return (
         <div className="soft-ui shell">
