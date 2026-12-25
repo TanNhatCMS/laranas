@@ -1,5 +1,5 @@
 use laravel::auth::Authenticated;
-use laravel::db::{self, col, values};
+use laravel::db::{self, Driver, col, values};
 use laravel::model::create;
 use laravel::prelude::*;
 use serde_json::{Value, json};
@@ -199,37 +199,39 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     if let Some(err) = check_folder_permission(&user, id, "update", false).await? {
         return Ok(err);
     }
-    // Trung ten trong cung parent (tru chinh no) -> 400. So sanh `folder_id`
-    // o phia Rust vi `eq(NULL)` trong SQL khong bao gio dung (folder goc
-    // co `folder_id = NULL`).
-    let same_name = Folder::query()
-        .filter(Folder::deleted_at.is_null() & Folder::name.eq(name) & Folder::id.ne(id))
-        .get()
-        .await?;
-    if same_name.iter().any(|f| f.folder_id == folder.folder_id) {
-        return Ok(respond::bad_request(messages::unique("Tên thư mục")));
-    }
-
-    db::table("folders")
-        .filter(col("id").eq(id))
-        .update(values! { name: name.to_string() })
-        .await?;
-    if let Some(new_parent) = validate::as_u64(&body, "folder_id") {
-        db::table("folders")
-            .filter(col("id").eq(id))
-            .update(values! { folder_id: new_parent })
-            .await?;
-    }
-    if validate::as_csv(&body, "permission").is_some() && user.has_role("admin").await? {
-        let permissions = validate::as_csv(&body, "permission").unwrap();
-        if let Err(message) = validate::check_csv_values(&permissions, &crate::models::PERMISSIONS, "Permission") {
-            return Ok(respond::bad_request(message));
+    // Chuyen sang cha khac: cha moi phai con song va user co quyen `update` tren do (nhu `files::update`).
+    let new_parent = match validate::as_u64(&body, "folder_id") {
+        Some(target) if Some(target) != folder.folder_id => {
+            let Some(parent) = Folder::find_alive(target).await? else {
+                return Ok(respond::not_found(messages::not_found("Thư mục")));
+            };
+            if let Some(err) = check_folder_permission(&user, target, "update", false).await? {
+                return Ok(err);
+            }
+            Some(parent)
         }
-        db::table("folders")
-            .filter(col("id").eq(id))
-            .update(values! { permission: permissions.clone() })
-            .await?;
-        folder.update_children_permission(&permissions).await?;
+        _ => None,
+    };
+    let permissions = if user.has_role("admin").await? {
+        validate::as_csv(&body, "permission")
+    } else {
+        None
+    };
+    if let Some(csv) = &permissions
+        && let Err(message) = validate::check_csv_values(csv, &crate::models::PERMISSIONS, "Permission")
+    {
+        return Ok(respond::bad_request(message));
+    }
+    if let Err(message) = Box::pin(apply_update(
+        &user,
+        &folder,
+        name,
+        new_parent.as_ref(),
+        permissions.as_deref(),
+    ))
+    .await?
+    {
+        return Ok(respond::bad_request(message));
     }
 
     let old_name = folder.name.clone();
@@ -256,6 +258,61 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
         "Đã chỉnh sửa thư mục!",
         json!({ "folder": serialize::folder_json(&folder, &perms) }),
     ))
+}
+
+/// Ghi ten / cha moi / permission trong mot transaction. `Err(message)`: bi tu choi, chua ghi gi.
+async fn apply_update(
+    user: &User,
+    folder: &Folder,
+    name: &str,
+    new_parent: Option<&Folder>,
+    permissions: Option<&str>,
+) -> laravel::Result<Result<(), String>> {
+    let id = folder.id;
+    db::transaction(async |tx| {
+        if let Some(parent) = new_parent {
+            // Tuan tu hoa viec chuyen thu muc: hai lan chuyen cheo nhau co the tao vong.
+            if tx.driver() == Driver::Postgres {
+                db::query!("SELECT pg_advisory_xact_lock(5494490482400085326)")
+                    .select()
+                    .await?;
+            }
+            if QuotaService::tree_folder_ids(id).await?.contains(&parent.id) {
+                return Ok(Err(messages::folder_move_cycle()));
+            }
+        }
+        // Trung ten trong thu muc cha dich (tru chinh no), ke ca folder trong thung rac: unique
+        // `(folder_id, name)` tinh ca chung. So sanh `folder_id` o phia Rust vi `eq(NULL)`
+        // trong SQL khong bao gio dung (folder goc co `folder_id = NULL`).
+        let parent_id = new_parent.map(|parent| parent.id).or(folder.folder_id);
+        let same_name = Folder::query()
+            .filter(Folder::name.eq(name) & Folder::id.ne(id))
+            .get()
+            .await?;
+        if same_name.iter().any(|f| f.folder_id == parent_id) {
+            return Ok(Err(messages::unique("Tên thư mục")));
+        }
+
+        if let Some(parent) = new_parent {
+            QuotaService::move_folder_tree(id, parent.id, name).await?;
+            if let Some(old_id) = folder.folder_id
+                && let Some(old_parent) = Folder::find_with_trashed(old_id).await?
+            {
+                folder.drop_inherited_roles(&old_parent, user).await?;
+            }
+            folder.assign_role_after_create(parent).await?;
+        } else {
+            db::table("folders")
+                .filter(col("id").eq(id))
+                .update(values! { name: name.to_string() })
+                .await?;
+        }
+        if let Some(permissions) = permissions {
+            folder.update_children_permission(permissions).await?;
+        }
+        Ok(Ok(()))
+    })
+    .await
 }
 
 /// POST /api/v1/folders/delete — 2 tang: chua xoa mem -> soft-delete +
