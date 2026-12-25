@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import AdminDisks from '@/pages/AdminDisks';
+import { stubAntdBrowserApis } from '../antdEnv';
 
 vi.mock('@/components/AdminShell', () => ({
     default: ({ actions, children }: { actions?: ReactNode; children: ReactNode }) => (
@@ -38,6 +39,7 @@ function disk(id: number, name: string, extra: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+    stubAntdBrowserApis();
     calls = [];
     tier = 'hot';
     vi.stubGlobal(
@@ -73,7 +75,7 @@ describe('AdminDisks add disk', () => {
         const labels = () =>
             picker()
                 .getAllByRole('radio')
-                .map((radio) => radio.parentElement?.textContent);
+                .map((radio) => radio.closest('label')?.textContent?.trim());
         await screen.findByRole('radio', { name: 'Amazon S3' });
         expect(labels()).toEqual(['Amazon S3', 'S3 Compatible', 'Cloudflare R2', 'IDrive e2', 'RustFS']);
         fireEvent.click(screen.getByRole('button', { name: 'NAS' }));
@@ -151,7 +153,7 @@ describe('AdminDisks add disk', () => {
         await openStorage('WebDAV');
         fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.example.com' } });
         fireEvent.click(screen.getByLabelText('Ẩn danh (không cần tài khoản)'));
-        expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
+        expect(document.querySelector('input[aria-label="Mật khẩu"]')).toBeNull();
 
         const body = await submitted();
         expect(body).toMatchObject({ endpoint: 'https://nas.example.com', root: '' });
@@ -164,7 +166,8 @@ describe('AdminDisks add disk', () => {
         fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'cloud.example.com' } });
         fireEvent.change(screen.getByLabelText('Tên tài khoản'), { target: { value: 'lan' } });
         fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'pw' } });
-        fireEvent.change(screen.getByLabelText('TLS/SSL'), { target: { value: '1.3' } });
+        fireEvent.mouseDown(screen.getByLabelText('TLS/SSL'));
+        fireEvent.click(await screen.findByText('Chỉ TLS 1.3'));
         fireEvent.click(screen.getByLabelText('Kết nối qua proxy'));
         fireEvent.change(screen.getByLabelText('Địa chỉ proxy'), { target: { value: 'http://proxy.local:3128' } });
 
@@ -237,10 +240,12 @@ describe('AdminDisks add disk', () => {
         fireEvent.change(screen.getByLabelText('Máy chủ'), { target: { value: 'nas.local' } });
         fireEvent.change(screen.getByLabelText('Tên tài khoản'), { target: { value: 'nas' } });
         fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'typed first' } });
-        fireEvent.change(screen.getByLabelText('Cách đăng nhập'), { target: { value: 'key' } });
-        expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
+        fireEvent.mouseDown(screen.getByLabelText('Cách đăng nhập'));
+        fireEvent.click(await screen.findByText('Khóa riêng SSH'));
+        expect(document.querySelector('input[aria-label="Mật khẩu"]')).toBeNull();
         fireEvent.change(screen.getByLabelText('Đường dẫn tệp khóa'), { target: { value: '/etc/laranas/id' } });
-        fireEvent.change(screen.getByLabelText('Kiểm tra khóa máy chủ'), { target: { value: 'accept' } });
+        fireEvent.mouseDown(screen.getByLabelText('Kiểm tra khóa máy chủ'));
+        fireEvent.click(await screen.findByText('Không kiểm tra'));
         screen.getByText(/máy khác có thể giả làm máy chủ/);
 
         const body = await submitted();

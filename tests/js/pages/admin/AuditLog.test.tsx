@@ -63,12 +63,13 @@ it('audit log lists entries and filters by action', async () => {
 
     expect(await screen.findByRole('cell', { name: 'Đổi vai trò' })).toBeTruthy();
     expect(screen.getByRole('cell', { name: 'Admin (admin)' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Hành động'), { target: { value: 'user_locked' } });
+    fireEvent.mouseDown(screen.getByLabelText('Hành động'));
+    fireEvent.click(await screen.findByText('Tạo mới'));
     await waitFor(() =>
         expect(calls.filter((c) => c.path === '/api/v1/admin/audit-log').at(-1)?.body).toEqual({
             page: 1,
             per_page: 50,
-            action: 'user_locked',
+            action: 'created',
         }),
     );
 });

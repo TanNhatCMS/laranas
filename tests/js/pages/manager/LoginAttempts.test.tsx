@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import LoginAttempts from '@/pages/manager/LoginAttempts';
+import { stubAntdBrowserApis } from '../../antdEnv';
 
 const page = vi.hoisted(() => ({ role: 'manager' as string }));
 
@@ -14,6 +15,7 @@ vi.mock('@/components/AdminShell', () => ({
 }));
 
 beforeEach(() => {
+    stubAntdBrowserApis();
     vi.stubGlobal(
         'fetch',
         vi.fn(
@@ -35,12 +37,12 @@ it('shows the IP column to an admin only', async () => {
     page.role = 'manager';
     render(<LoginAttempts />);
     await screen.findByText('Chưa có lần đăng nhập nào.');
-    expect(screen.queryByText('Địa chỉ IP')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Địa chỉ IP' })).toBeNull();
     cleanup();
 
     page.role = 'admin';
     render(<LoginAttempts />);
-    expect(await screen.findByText('Địa chỉ IP')).toBeTruthy();
+    expect(await screen.findByRole('columnheader', { name: 'Địa chỉ IP' })).toBeTruthy();
 });
 
 it('explains the empty list to a manager without a drive', async () => {

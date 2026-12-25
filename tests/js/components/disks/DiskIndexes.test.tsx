@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import DiskIndexes, { INDEX_POLL_MS } from '@/components/disks/DiskIndexes';
 import type { StorageDisk } from '@/types/models';
+import { stubAntdBrowserApis } from '../../antdEnv';
+
+beforeEach(stubAntdBrowserApis);
 
 afterEach(() => {
     cleanup();
@@ -67,8 +70,10 @@ describe('DiskIndexes', () => {
         await screen.findByText('4 tệp nằm trực tiếp trong thư mục này');
         const start = screen.getByRole<HTMLButtonElement>('button', { name: 'Bắt đầu index' });
         expect(start.disabled).toBe(true);
-        fireEvent.change(screen.getByLabelText('Người dùng nhận dữ liệu'), { target: { value: '5' } });
-        fireEvent.change(screen.getByLabelText('Vai trò trên thư mục'), { target: { value: 'viewer' } });
+        fireEvent.mouseDown(screen.getByLabelText('Người dùng nhận dữ liệu'));
+        fireEvent.click(await screen.findByText('An (an)'));
+        fireEvent.mouseDown(screen.getByLabelText('Vai trò trên thư mục'));
+        fireEvent.click(await screen.findByText('Chỉ xem'));
         fireEvent.click(start);
         await screen.findByText('Hoàn tất');
         expect(calls.find((c) => c.url.endsWith('/indexes/create'))?.body).toEqual({
@@ -88,7 +93,6 @@ describe('DiskIndexes', () => {
         const listed = () => calls.filter((c) => c.url.endsWith('/disks/indexes')).length;
         render(<DiskIndexes disk={disk} />);
         await act(async () => vi.advanceTimersByTimeAsync(0));
-        fireEvent.change(screen.getByLabelText('Người dùng nhận dữ liệu'), { target: { value: '5' } });
         expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Bắt đầu index' }).disabled).toBe(true);
         await act(async () => vi.advanceTimersByTimeAsync(INDEX_POLL_MS));
         expect(listed()).toBe(2);
