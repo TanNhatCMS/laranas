@@ -3187,6 +3187,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tracing",
+ "url",
  "uuid",
  "zip",
  "zstd",

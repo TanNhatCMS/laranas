@@ -118,7 +118,7 @@ Mỗi crate Spatie có một thư mục riêng trong `src/modules/`; `src/app.rs
 - `response_cache` — middleware nhóm `web` đặt trước Inertia, chỉ cache `GET /login`, bỏ qua người đã đăng nhập và request có `X-Inertia`. Công khai.
 - `query_listing` — danh sách link chia sẻ (Member: của mình; Manager: tất cả, chỉ đọc) và người dùng (Admin), có filter/sort/include theo allowlist.
 - `suspicious_login` — đăng nhập đi qua monitor (cookie thiết bị, chấm điểm rủi ro, chặn khi `SUSPICIOUS_LOGIN_BLOCK_ON_HIGH`); job `suspicious-login:prune` chạy hằng ngày; lịch sử cho Member (của mình), Manager, Admin.
-- `missing_pages` — redirect URL cũ qua middleware toàn cục; `GET /api/v1/admin/redirect-rules` (Admin, chỉ đọc). `LEGACY_REDIRECTS` hiện **để trống**.
+- `missing_pages` — quản trị quy tắc chuyển hướng tại `/admin/redirect-rules`; quy tắc lưu trong bảng `redirect_rules` và được đọc khi xử lý trang thiếu. Admin có thể tạo, sửa, xóa qua `/api/v1/admin/redirect-rules/{create,update,delete}`; đích ngoài ứng dụng phải thuộc `MISSING_PAGE_REDIRECTOR_EXTERNAL_ORIGINS`, API không bị chuyển hướng. Chạy migration khi triển khai.
 - `health` — `GET /health` (công khai, chỉ trạng thái), `GET /health/json` (cần header `X-Secret-Token`), trang `/admin/health` (Admin). Luôn `only_on_failure=true`; check `crashed` được listener `health/crash.rs` gửi như check lỗi.
 - `image_optimizer` — tối ưu thumbnail PNG trong `ThumbnailService`; lỗi hoặc timeout thì giữ bản chưa tối ưu. Không có route.
 - `url_signing` — ký URL HMAC-SHA256; dùng cho link xem lại đăng nhập trong mail cảnh báo. **`APP_URL` và `URL_SIGNER_KEY` (≥32 ký tự) bắt buộc khi boot**; test tự dựng app phải đặt cả hai.
