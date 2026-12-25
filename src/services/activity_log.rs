@@ -20,6 +20,7 @@ use spatie_activitylog::{ActivityLog, ModelRef};
 use crate::models::{File, Folder, User};
 use crate::services::permissions;
 use crate::services::share_links::{ShareableKind, file_permissions};
+use crate::services::team_scope::TeamScope;
 
 pub const LOG_NAME: &str = "drive";
 
@@ -110,6 +111,9 @@ pub struct ActivityFilter {
     pub subject_kind: Option<ShareableKind>,
     pub from: Option<Timestamp>,
     pub to: Option<Timestamp>,
+    /// Chi muc nam trong cay cua cac drive nay. `None` = KHONG gioi han: duong doc cua manager
+    /// bat buoc phai dat truong nay.
+    pub team: Option<TeamScope>,
 }
 
 /// Mot trang ket qua (`has_more` khi con trang sau).
@@ -217,8 +221,15 @@ impl ActivityLogService {
             .to
             .unwrap_or_else(|| Timestamp::from_second(253_402_207_200).expect("max timestamp"));
 
+        let team = filter.team.clone().unwrap_or(TeamScope::All);
+        let all = team.is_all();
+        let drive_ids = team.drive_ids_for_sql();
+
         let rows = db::query!(
-            "SELECT a.id AS id, a.description AS description, a.subject_type AS subject_type, \
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT a.id AS id, a.description AS description, a.subject_type AS subject_type, \
              a.subject_id AS subject_id, a.causer_id AS causer_id, a.properties AS properties, \
              a.created_at AS created_at, u.name AS causer_name, u.username AS causer_username \
              FROM activity_log a LEFT JOIN users u ON CAST(u.id AS TEXT) = a.causer_id \
@@ -226,6 +237,10 @@ impl ActivityLogService {
              AND (CAST({action} AS TEXT) = '' OR a.description = {action}) \
              AND (CAST({subject_type_value} AS TEXT) = '' OR a.subject_type = {subject_type_value}) \
              AND (CAST({subject_id_value} AS TEXT) = '' OR a.subject_id = {subject_id_value}) \
+             AND ({all} \
+               OR (a.subject_type = {SUBJECT_TYPE_FOLDER} AND a.subject_id IN (SELECT CAST(id AS TEXT) FROM tree)) \
+               OR (a.subject_type = {SUBJECT_TYPE_FILE} AND a.subject_id IN \
+                 (SELECT CAST(f.id AS TEXT) FROM files f JOIN tree ON tree.id = f.folder_id))) \
              AND a.created_at >= {from} AND a.created_at <= {to} \
              ORDER BY a.created_at DESC, a.id DESC LIMIT {fetch} OFFSET {offset}"
         )

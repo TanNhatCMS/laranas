@@ -106,6 +106,11 @@ pub async fn user_ids_with_role(name: &str) -> laravel::Result<HashSet<u64>> {
     library::user_ids_with_role(name).await
 }
 
+/// ID cac user mang it nhat mot trong cac role, bang mot truy van.
+pub async fn user_ids_with_any_role(names: &[String]) -> laravel::Result<HashSet<u64>> {
+    library::user_ids_with_any_role(names).await
+}
+
 /// So user mang role.
 pub async fn count_users_with_role(name: &str) -> laravel::Result<u64> {
     library::count_users_with_role(name).await

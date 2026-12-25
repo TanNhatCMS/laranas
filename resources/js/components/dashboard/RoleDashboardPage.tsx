@@ -34,7 +34,15 @@ class WidgetBoundary extends Component<{ children: ReactNode }, { failed: boolea
  * Role dashboard: one `POST /api/v1/dashboard` returns the caller's widgets (chosen by the server
  * from the user's role), each as `{data}` or `{error}`. Widgets render in the server's order.
  */
-export default function RoleDashboardPage({ title, description }: { title: string; description: string }) {
+export default function RoleDashboardPage({
+    title,
+    description,
+    notice,
+}: {
+    title: string;
+    description: string;
+    notice?: string;
+}) {
     const [data, setData] = useState<DashboardData | null>(null);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
@@ -88,6 +96,11 @@ export default function RoleDashboardPage({ title, description }: { title: strin
                 </>
             }
         >
+            {notice && (
+                <p role="status" className="notice" data-tone="warning">
+                    {notice}
+                </p>
+            )}
             {error && (
                 <p role="alert" className="notice" data-tone="danger">
                     {error}

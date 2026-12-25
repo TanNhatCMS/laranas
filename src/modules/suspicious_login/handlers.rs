@@ -15,6 +15,7 @@ use crate::modules::url_signing::{UrlSigning, UrlSigningConfig};
 use crate::services::activity_log::{ActivityLogService, SUBJECT_TYPE_USER};
 use crate::services::messages;
 use crate::services::role_policy::{GlobalRole, RolePolicy};
+use crate::services::team_scope::TeamScope;
 
 pub const ACTION_LOGIN_ATTEMPTS_VIEWED: &str = "login_attempts_viewed";
 const ROUTE_MANAGER: &str = "/api/v1/manager/login-attempts";
@@ -30,6 +31,15 @@ pub fn login_attempt_json(row: &LoginAttemptRow) -> Value {
         "blocked": row.blocked,
         "created_at": Timestamp::from_second(row.observed_at).ok(),
     })
+}
+
+/// Without the IP address: a manager can add anyone to a drive, which must not reveal where they sign in from.
+fn team_attempt_json(row: &LoginAttemptRow) -> Value {
+    let mut value = login_attempt_json(row);
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("ip_address");
+    }
+    value
 }
 
 fn listing_config() -> Config {
@@ -79,8 +89,8 @@ fn without_user_filter(request: &Request) -> Result<QueryBuilderRequest, spatie_
     QueryBuilderRequest::new(Value::Object(data))
 }
 
-fn envelope(page: &Paginator<LoginAttemptRow>) -> Response {
-    let items: Vec<Value> = page.items().iter().map(login_attempt_json).collect();
+fn envelope(page: &Paginator<LoginAttemptRow>, item: fn(&LoginAttemptRow) -> Value) -> Response {
+    let items: Vec<Value> = page.items().iter().map(item).collect();
     let paginator = Paginator::new(items, page.total(), page.per_page(), page.current_page());
     respond::ok(json!({ "attempts": paginator }))
 }
@@ -111,14 +121,16 @@ pub async fn member_history(Authenticated(user): Authenticated<User>, request: R
         .filter(LoginAttemptRow::user_type.eq(std::any::type_name::<User>()))
         .filter(LoginAttemptRow::user_id.eq(user.id.to_string()));
     match run(base_listing(scoped, query, vec![]), params).await {
-        Ok(page) => Ok(envelope(&page)),
+        Ok(page) => Ok(envelope(&page, login_attempt_json)),
         Err(error) => into_response(error),
     }
 }
 
-/// GET /api/v1/manager/login-attempts — read-only view of every attempt.
+/// GET /api/v1/manager/login-attempts — attempts of the manager's drive members, without IP addresses;
+/// every attempt, with its IP address, for an admin.
 pub async fn manager_attempts(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if RolePolicy::role_of(user.id).await? == GlobalRole::Member {
+    let role = RolePolicy::role_of(user.id).await?;
+    if role == GlobalRole::Member {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let params = page_params(&request);
@@ -126,10 +138,22 @@ pub async fn manager_attempts(Authenticated(user): Authenticated<User>, request:
         Ok(query) => query,
         Err(error) => return into_response(error),
     };
-    match run(base_listing(LoginAttemptRow::query(), query, vec![]), params).await {
+    let scope = TeamScope::for_role(user.id, role).await?;
+    let base = match scope.member_ids().await? {
+        Some(ids) => LoginAttemptRow::query()
+            .filter(LoginAttemptRow::user_type.eq(std::any::type_name::<User>()))
+            .filter(LoginAttemptRow::user_id.is_in(ids.iter().map(u64::to_string).collect::<Vec<_>>())),
+        None => LoginAttemptRow::query(),
+    };
+    let item = if scope.is_all() {
+        login_attempt_json
+    } else {
+        team_attempt_json
+    };
+    match run(base_listing(base, query, vec![]), params).await {
         Ok(page) => {
             record_read(&user, ROUTE_MANAGER, &request).await;
-            Ok(envelope(&page))
+            Ok(envelope(&page, item))
         }
         Err(error) => into_response(error),
     }
@@ -148,7 +172,7 @@ pub async fn admin_attempts(Authenticated(user): Authenticated<User>, request: R
     match run(base_listing(LoginAttemptRow::query(), query, admin_filters()), params).await {
         Ok(page) => {
             record_read(&user, ROUTE_ADMIN, &request).await;
-            Ok(envelope(&page))
+            Ok(envelope(&page, login_attempt_json))
         }
         Err(error) => into_response(error),
     }
@@ -190,12 +214,12 @@ fn signed_attempt(request: &Request) -> Option<String> {
 
 /// GET /manager/login-attempts — manager or admin; others go to `/`.
 pub async fn manager_attempts_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
-    match RolePolicy::role_of(user.id).await? {
-        GlobalRole::Manager | GlobalRole::Admin => {
-            Ok(inertia::render("manager/LoginAttempts", props! {}).into_response())
-        }
-        GlobalRole::Member => Ok(laravel::http::Redirect::to("/").into_response()),
+    let role = RolePolicy::role_of(user.id).await?;
+    if role == GlobalRole::Member {
+        return Ok(laravel::http::Redirect::to("/").into_response());
     }
+    let no_team = TeamScope::for_role(user.id, role).await?.is_empty();
+    Ok(inertia::render("manager/LoginAttempts", props! { no_team }).into_response())
 }
 
 /// GET /admin/login-attempts — admin only; others go to `/`.

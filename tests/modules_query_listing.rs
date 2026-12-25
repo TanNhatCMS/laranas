@@ -117,14 +117,14 @@ async fn members_get_403_on_the_manager_share_links(app: Application) -> laravel
 }
 
 #[laravel::test(app = listing_app)]
-async fn manager_sees_links_of_every_owner(app: Application) -> laravel::Result<()> {
-    let manager = User::factory().manager().create().await?;
+async fn admin_sees_links_of_every_owner_on_the_manager_listing(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
     let owner = User::factory().member().create().await?;
     let link = link_made(&owner, 1).await?;
 
     let json: Value = app
         .get("/api/v1/manager/share-links?per_page=100")
-        .acting_as(&manager)
+        .acting_as(&admin)
         .await
         .assert_ok()
         .json();

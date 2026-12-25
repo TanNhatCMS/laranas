@@ -98,7 +98,7 @@ function LoginRows({
     items,
 }: {
     items: {
-        id: number;
+        id: string;
         successful?: boolean;
         blocked: boolean;
         ip_address?: string | null;
@@ -112,7 +112,7 @@ function LoginRows({
                 <li key={a.id}>
                     <span>
                         {a.username !== undefined && <strong>{a.username ?? '—'} </strong>}
-                        {a.ip_address ?? '—'}
+                        {a.ip_address !== undefined && (a.ip_address ?? '—')}
                     </span>
                     <span>
                         <span className="badge" data-tone={a.blocked ? 'danger' : a.successful ? 'success' : 'warning'}>
@@ -339,7 +339,7 @@ export const WIDGETS: Record<string, WidgetDef> = {
                 {d.items.map((a) => (
                     <li key={a.id}>
                         <span>
-                            {d.scope === 'all' && <strong>{a.causer?.name ?? 'Khách'} </strong>}
+                            {d.scope !== 'own' && <strong>{a.causer?.name ?? 'Khách'} </strong>}
                             {a.action}
                             {a.subject_type && (
                                 <span className="muted"> · {a.subject_type === 'folder' ? 'thư mục' : 'tệp'}</span>

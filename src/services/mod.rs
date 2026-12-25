@@ -36,6 +36,7 @@ pub mod share_links;
 pub mod shared_drives;
 pub mod storage;
 pub mod sync_commits;
+pub mod team_scope;
 pub mod thumbnails;
 pub mod trash_purge;
 pub mod upload_paths;

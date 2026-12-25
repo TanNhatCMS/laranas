@@ -14,6 +14,7 @@ vi.mock('@/components/AdminShell', () => ({
     default: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
+let links: (typeof link)[];
 let calls: { path: string; body: Record<string, unknown> }[];
 const link = {
     id: 4,
@@ -29,12 +30,13 @@ const link = {
 beforeEach(() => {
     stubAntdBrowserApis();
     calls = [];
+    links = [link];
     vi.stubGlobal(
         'fetch',
         vi.fn(async (path: string, init: RequestInit = {}) => {
             calls.push({ path, body: JSON.parse(typeof init.body === 'string' ? init.body : '{}') });
             const json = path.startsWith('/api/v1/manager/share-links')
-                ? { success: true, data: { share_links: { data: [link], total: 1, per_page: 25 } } }
+                ? { success: true, data: { share_links: { data: links, total: links.length, per_page: 25 } } }
                 : { success: true };
             return new Response(JSON.stringify(json), { headers: { 'Content-Type': 'application/json' } });
         }),
@@ -60,4 +62,11 @@ it('keeps the list read-only for a manager', async () => {
     render(<ManagerShareLinks />);
     await screen.findByText('An (an)');
     expect(screen.queryByRole('button', { name: 'Thu hồi' })).toBeNull();
+});
+
+it('explains the empty list to a manager without a drive', async () => {
+    page.role = 'manager';
+    links = [];
+    render(<ManagerShareLinks no_team />);
+    expect(await screen.findByText(/Bạn chưa được giao drive nào/)).toBeTruthy();
 });

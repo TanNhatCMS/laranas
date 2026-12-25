@@ -3,6 +3,7 @@ import { Button, Popconfirm } from 'antd';
 import { useState } from 'react';
 import AreaListing, { formatTime, type Column } from '../../components/AreaListing';
 import { apiPost } from '../../lib/api';
+import { NO_TEAM_MESSAGE } from '../../lib/team';
 import type { SharedProps } from '../../types/models';
 
 interface ShareLinkRow {
@@ -28,8 +29,8 @@ const columns: Column<ShareLinkRow>[] = [
     { header: 'Tạo lúc', cell: (r) => formatTime(r.created_at) },
 ];
 
-/** Toàn bộ liên kết chia sẻ: quản lý chỉ xem, admin thu hồi được liên kết của bất kỳ ai. */
-export default function ManagerShareLinks() {
+/** Quản lý xem liên kết trong các drive của nhóm; admin xem tất cả và thu hồi được liên kết của bất kỳ ai. */
+export default function ManagerShareLinks({ no_team = false }: { no_team?: boolean }) {
     const { props } = usePage<SharedProps>();
     const isAdmin = props.auth.role === 'admin';
     const [revoked, setRevoked] = useState('');
@@ -109,7 +110,7 @@ export default function ManagerShareLinks() {
                     )}
                 </>
             }
-            emptyText="Không có liên kết chia sẻ nào."
+            emptyText={no_team ? NO_TEAM_MESSAGE : 'Không có liên kết chia sẻ nào.'}
         />
     );
 }

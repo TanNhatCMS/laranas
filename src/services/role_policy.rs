@@ -53,15 +53,18 @@ impl RolePolicy {
         }
     }
 
-    /// Shared drive ma user giu `Folder.{root}.admin` tren folder goc.
+    /// Shared drive ma user giu `Folder.{root}.admin` tren folder goc (bo drive co goc trong thung rac).
     pub async fn managed_drive_ids(user_id: u64) -> laravel::Result<HashSet<u64>> {
         let admin_folders = admin_folder_ids(user_id).await?;
         if admin_folders.is_empty() {
             return Ok(HashSet::new());
         }
-        let rows = db::query!("SELECT id, root_folder_id FROM shared_drives")
-            .select()
-            .await?;
+        let rows = db::query!(
+            "SELECT d.id AS id, d.root_folder_id AS root_folder_id FROM shared_drives d \
+             JOIN folders f ON f.id = d.root_folder_id WHERE f.deleted_at IS NULL"
+        )
+        .select()
+        .await?;
         let mut ids = HashSet::new();
         for row in &rows {
             let root: u64 = row.try_get("root_folder_id")?;
