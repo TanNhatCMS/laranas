@@ -113,6 +113,9 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 - Xóa vĩnh viễn một thư mục (kể cả khi dọn thùng rác) xóa tệp trên đúng ổ của từng tệp; trước đây luôn
   xóa theo đường dẫn trên ổ mặc định, nên tệp ở ổ khác bị bỏ lại.
 - Ổ chỉ đọc: xóa vĩnh viễn hoặc chuyển tệp đi không còn xóa tệp gốc, và ghi đè nội dung bị từ chối (503).
+- Chuyển thư mục: kiểm tra quyền `update` ở thư mục đích (đích không còn thì trả 404), chặn chuyển vào chính
+  nó hoặc thư mục con, và báo trùng tên ở thư mục đích bằng 400 thay vì 500. Vai trò trùng với cha cũ được
+  gỡ, thành viên của cha mới được thêm; dung lượng được chuyển đúng khi vào hoặc ra drive dùng chung.
 - Tràn stack của job thumbnail trên Windows.
 - CI sau khi nâng `laravel-rust` 0.4 và `fast-check` 5.
 
