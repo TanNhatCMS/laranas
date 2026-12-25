@@ -102,6 +102,7 @@ pub fn mount_api_manager(route: &mut Router) {
             query_listing::routes::manager::api(route);
             suspicious_login::routes::manager::api(route);
             route.post("/drives", team_drives::index);
+            route.post("/drives/create", team_drives::store);
             route.post("/drives/members", team_members::index);
             route.post("/drives/members/update", team_members::update);
             route.post("/drives/members/delete", team_members::destroy);

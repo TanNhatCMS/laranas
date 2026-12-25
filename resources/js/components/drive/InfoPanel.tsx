@@ -59,6 +59,7 @@ const ACTION_VERB: Record<string, string> = {
     downloaded: 'đã tải xuống một mục',
     updated: 'đã chỉnh sửa một mục',
     role_changed: 'đã thay đổi quyền truy cập',
+    drive_created: 'đã tạo drive dùng chung này',
     drive_member_added: 'đã thêm một thành viên',
     drive_member_role_changed: 'đã đổi vai trò của một thành viên',
     drive_member_removed: 'đã gỡ một thành viên',

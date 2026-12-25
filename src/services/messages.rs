@@ -226,6 +226,22 @@ pub fn share_links_revoked(revoked: usize, skipped: usize) -> String {
     }
 }
 
+pub fn drive_limit_reached(max: i64) -> String {
+    format!("Bạn đã tạo đủ {max} drive. Hãy liên hệ admin nếu cần thêm.")
+}
+
+pub fn drive_creation_disabled() -> String {
+    "Quản lý hiện không được tự tạo drive. Hãy liên hệ admin.".to_string()
+}
+
+pub fn drive_name_taken() -> String {
+    "Tên này đã được dùng, có thể bởi một thư mục trong thùng rác. Hãy chọn tên khác.".to_string()
+}
+
+pub fn drive_purge_admin_only() -> String {
+    "Chỉ admin được xóa vĩnh viễn drive dùng chung hoặc thư mục đang chứa nó.".to_string()
+}
+
 pub fn drive_root_not_movable() -> String {
     "Không thể di chuyển thư mục gốc của drive dùng chung hoặc thư mục đang chứa nó.".to_string()
 }

@@ -3,6 +3,7 @@ mod support;
 
 use app::models::{File, Folder, User};
 use app::services::quota::QuotaService;
+use laravel::db;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
@@ -226,6 +227,118 @@ async fn moving_in_and_out_of_a_drive_moves_the_quota_usage(app: Application) ->
     move_folder(&app, &admin, &moved, home.id).await.assert_ok();
     assert_eq!(QuotaService::usage(early.id).await?.used_bytes, 123);
     assert_usage_matches(&[&early, &late], &[first.id, second.id]).await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_folder_that_does_not_fit_the_drive_stays_where_it_is(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let owner = User::factory().create().await?;
+    let home = support::root_folder().await?;
+    let moved = Folder::factory().child_of(&home).create().await?;
+    let empty = Folder::factory().child_of(&home).create().await?;
+    File::factory()
+        .for_(File::folder, &moved)
+        .for_(File::user, &owner)
+        .state(|file, _| file.size(100))
+        .create()
+        .await?;
+    let drive = support::shared_drive(&admin, "Small").await?;
+    QuotaService::set_drive_quota(drive.id, 99).await?;
+
+    move_folder(&app, &admin, &moved, drive.root_folder_id)
+        .await
+        .assert_status(413)
+        .assert_json(json!({ "success": false, "data": { "used_bytes": 0, "quota_bytes": 99 } }));
+    assert_eq!(parent_of(&moved).await?, Some(home.id));
+    assert_eq!(QuotaService::usage(owner.id).await?.used_bytes, 100);
+    assert_usage_matches(&[&owner], &[drive.id]).await?;
+
+    move_folder(&app, &admin, &empty, drive.root_folder_id)
+        .await
+        .assert_ok();
+    QuotaService::set_drive_quota(drive.id, 100).await?;
+    move_folder(&app, &admin, &moved, drive.root_folder_id)
+        .await
+        .assert_ok();
+    assert_eq!(QuotaService::drive_usage(drive.id).await?.used_bytes, 100);
+    assert_usage_matches(&[&owner], &[drive.id]).await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn moving_a_file_moves_its_usage_and_respects_the_drive_quota(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let owner = User::factory().create().await?;
+    let home = support::root_folder().await?;
+    let file = File::factory()
+        .for_(File::folder, &home)
+        .for_(File::user, &owner)
+        .state(|file, _| file.size(100))
+        .create()
+        .await?;
+    let drive = support::shared_drive(&admin, "Small").await?;
+    QuotaService::set_drive_quota(drive.id, 99).await?;
+    let move_file = async |folder_id: u64| {
+        app.post("/api/v1/file/update")
+            .acting_as(&admin)
+            .json(json!({ "id": file.id, "name": file.name, "folder_id": folder_id }))
+            .await
+    };
+
+    move_file(drive.root_folder_id).await.assert_status(413);
+    let kept = File::find_or_fail(file.id).await?;
+    assert_eq!((kept.folder_id, kept.version), (home.id, file.version));
+    assert_usage_matches(&[&owner], &[drive.id]).await?;
+
+    QuotaService::set_drive_quota(drive.id, 100).await?;
+    move_file(drive.root_folder_id).await.assert_ok();
+    assert_eq!(File::find_or_fail(file.id).await?.folder_id, drive.root_folder_id);
+    assert_eq!(QuotaService::usage(owner.id).await?.used_bytes, 0);
+    assert_eq!(QuotaService::drive_usage(drive.id).await?.used_bytes, 100);
+
+    move_file(home.id).await.assert_ok();
+    assert_eq!(QuotaService::usage(owner.id).await?.used_bytes, 100);
+    assert_usage_matches(&[&owner], &[drive.id]).await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_file_keeps_its_versions_usage_and_a_stale_move_is_refused(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let owner = User::factory().create().await?;
+    let home = support::root_folder().await?;
+    let file = File::factory()
+        .for_(File::folder, &home)
+        .for_(File::user, &owner)
+        .state(|file, _| file.size(10))
+        .create()
+        .await?;
+    db::query!(
+        "INSERT INTO file_versions (file_id, version_number, size, content_hash, storage_path, created_by) \
+         VALUES ({file.id}, 1, 5, 'x', 'versions/x', {owner.id})"
+    )
+    .insert()
+    .await?;
+    let first = support::shared_drive(&admin, "First").await?;
+    let second = support::shared_drive(&admin, "Second").await?;
+    let move_file = async |folder_id: u64, base: i64| {
+        app.post("/api/v1/file/update")
+            .acting_as(&admin)
+            .json(json!({ "id": file.id, "name": file.name, "folder_id": folder_id, "base_version": base }))
+            .await
+    };
+
+    move_file(first.root_folder_id, file.version + 1)
+        .await
+        .assert_status(409);
+    assert_eq!(File::find_or_fail(file.id).await?.folder_id, home.id);
+
+    move_file(first.root_folder_id, file.version).await.assert_ok();
+    assert_eq!(QuotaService::drive_usage(first.id).await?.used_bytes, 15);
+    move_file(second.root_folder_id, file.version + 1).await.assert_ok();
+    assert_eq!(QuotaService::drive_usage(second.id).await?.used_bytes, 15);
+    assert_usage_matches(&[&owner], &[first.id, second.id]).await?;
     Ok(())
 }
 

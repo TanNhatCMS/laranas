@@ -8,7 +8,7 @@
 //! sau khi da sua du lieu se dem trung thay doi.
 use std::collections::HashMap;
 
-use laravel::db;
+use laravel::db::{self, col};
 
 use crate::models::File;
 
@@ -381,8 +381,12 @@ impl QuotaService {
     }
 
     /// Doi cha va ten cua folder (cung mot cau UPDATE vi unique `(folder_id, name)`); vao/ra shared drive thi dung luong cua ca cay chuyen
-    /// sang tai khoan moi (Req 14.3). Khong kiem tra han muc cua tai khoan nhan.
-    pub async fn move_folder_tree(folder_id: u64, new_parent_id: u64, name: &str) -> laravel::Result<()> {
+    /// sang tai khoan moi (Req 14.3). `Some`: drive nhan khong du cho, chua ghi gi.
+    pub async fn move_folder_tree(
+        folder_id: u64,
+        new_parent_id: u64,
+        name: &str,
+    ) -> laravel::Result<Option<QuotaExceeded>> {
         db::transaction(async |_tx| {
             let old_drive = Self::drive_for_folder(folder_id).await?;
             let new_drive = Self::drive_for_folder(new_parent_id).await?;
@@ -396,7 +400,14 @@ impl QuotaService {
                 for user_id in Self::tree_owners(folder_id).await? {
                     Self::ensure_row(user_id).await?;
                 }
-                Some(Self::tree_usage(folder_id).await?)
+                let before = Self::tree_usage(folder_id).await?;
+                if let Some(drive_id) = new_drive {
+                    let incoming = before.values().fold(0_i64, |sum, bytes| sum.saturating_add(*bytes));
+                    if let Some(exceeded) = Self::drive_overflow(drive_id, incoming).await? {
+                        return Ok(Some(exceeded));
+                    }
+                }
+                Some(before)
             };
             db::query!("UPDATE folders SET folder_id = {new_parent_id}, name = {name} WHERE id = {folder_id}")
                 .update()
@@ -409,9 +420,55 @@ impl QuotaService {
                     Self::adjust_account(account, total).await?;
                 }
             }
-            Ok(())
+            Ok(None)
         })
         .await
+    }
+
+    /// Doi folder va ten cua file; doi tai khoan quota thi dung luong (noi dung + phien ban) di
+    /// theo. `Some`: drive nhan khong du cho, chua ghi gi. Goi trong transaction dang giu khoa
+    /// hang `files` cua file.
+    pub async fn move_file(file: &File, folder_id: u64, name: &str) -> laravel::Result<Option<QuotaExceeded>> {
+        let file_id = file.id;
+        db::transaction(async |_tx| {
+            let from = Self::account_for(file.user_id, file.folder_id).await?;
+            let to = Self::account_for(file.user_id, folder_id).await?;
+            if from != to {
+                let total = Self::file_total(file).await?;
+                if let QuotaAccount::Drive(drive_id) = to
+                    && let Some(exceeded) = Self::drive_overflow(drive_id, total).await?
+                {
+                    return Ok(Some(exceeded));
+                }
+                Self::adjust_account(from, -total).await?;
+                Self::adjust_account(to, total).await?;
+            }
+            db::query!("UPDATE files SET folder_id = {folder_id}, name = {name} WHERE id = {file_id}")
+                .update()
+                .await?;
+            Ok(None)
+        })
+        .await
+    }
+
+    /// `Some` khi drive khong con cho cho `incoming` byte. Khoa hang quota den het transaction
+    /// de hai lan chuyen dong thoi khong cung lot qua.
+    async fn drive_overflow(drive_id: u64, incoming: i64) -> laravel::Result<Option<QuotaExceeded>> {
+        Self::ensure_drive_row(drive_id).await?;
+        let (quota_bytes, used_bytes) = db::table("shared_drive_quotas")
+            .select([col("quota_bytes"), col("used_bytes")])
+            .filter(col("shared_drive_id").eq(drive_id))
+            .lock_for_update()
+            .first::<(i64, i64)>()
+            .await?
+            .ok_or_else(|| laravel::Error::msg("shared drive has no quota row"))?;
+        // Thu muc rong van vao duoc drive da day.
+        Ok(
+            (incoming > 0 && would_exceed(used_bytes, quota_bytes, incoming)).then_some(QuotaExceeded {
+                used_bytes,
+                quota_bytes,
+            }),
+        )
     }
 
     /// Chu cua cac file trong cay folder.

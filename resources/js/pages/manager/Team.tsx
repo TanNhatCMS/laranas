@@ -12,6 +12,12 @@ interface Drive {
     file_count: number;
 }
 
+/** Số drive đã tự tạo; `limit` là null khi không giới hạn (admin). */
+interface Creation {
+    created: number;
+    limit: number | null;
+}
+
 type GrantableRole = 'editor' | 'viewer';
 
 interface Member {
@@ -46,6 +52,8 @@ const required = (message: string) => [{ required: true, message }];
 /** Nhóm của tôi: drive đang phụ trách, thành viên và tài khoản của họ. */
 export default function Team({ no_team = false }: { no_team?: boolean }) {
     const [drives, setDrives] = useState<Drive[]>([]);
+    /** null: chưa tải xong hoặc không được tự tạo drive. */
+    const [creation, setCreation] = useState<Creation | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -57,21 +65,62 @@ export default function Team({ no_team = false }: { no_team?: boolean }) {
     /** Drive đang mở; câu trả lời đến muộn của drive khác bị bỏ qua. */
     const openDriveId = useRef<number | null>(null);
 
+    const [naming, setNaming] = useState(false);
+    const [driveError, setDriveError] = useState('');
+    const [driveNotice, setDriveNotice] = useState('');
+    const [driveForm] = Form.useForm<{ name: string }>();
+
     const [creating, setCreating] = useState(false);
     const [editing, setEditing] = useState<Member | null>(null);
     const [formError, setFormError] = useState('');
     const [createForm] = Form.useForm<NewAccount>();
     const [editForm] = Form.useForm<AccountEdit>();
 
-    useEffect(() => {
-        apiPost<{ drives: Drive[] }>('/api/v1/manager/drives')
-            .then((res) => {
-                if (res.success) setDrives(res.data?.drives ?? []);
-                else setError(res.message ?? 'Không tải được danh sách drive.');
-            })
-            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Không tải được danh sách drive.'))
-            .finally(() => setLoading(false));
+    const loadDrives = useCallback(async () => {
+        try {
+            const res = await apiPost<{ drives: Drive[]; creation: Creation | null }>('/api/v1/manager/drives');
+            if (res.success) {
+                setError('');
+                setDrives(res.data?.drives ?? []);
+                setCreation(res.data?.creation ?? null);
+            } else setError(res.message ?? 'Không tải được danh sách drive.');
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Không tải được danh sách drive.');
+        } finally {
+            setLoading(false);
+        }
     }, []);
+
+    useEffect(() => {
+        void loadDrives();
+    }, [loadDrives]);
+
+    function openNaming() {
+        setDriveError('');
+        setDriveNotice('');
+        driveForm.resetFields();
+        setNaming(true);
+    }
+
+    async function createDrive({ name }: { name: string }) {
+        if (saving) return;
+        setDriveError('');
+        setSaving(true);
+        try {
+            const res = await apiPost('/api/v1/manager/drives/create', { name });
+            if (!res.success) {
+                setDriveError(res.message ?? 'Không tạo được nhóm.');
+                return;
+            }
+            setNaming(false);
+            setDriveNotice(`Đã tạo nhóm "${name.trim()}".`);
+            await loadDrives();
+        } catch (err) {
+            setDriveError(err instanceof Error ? err.message : 'Không tạo được nhóm.');
+        } finally {
+            setSaving(false);
+        }
+    }
 
     const loadMembers = useCallback(async (driveId: number) => {
         try {
@@ -164,16 +213,36 @@ export default function Team({ no_team = false }: { no_team?: boolean }) {
         setEditing(member);
     }
 
+    const limit = creation?.limit ?? null;
+    const outOfDrives = creation !== null && limit !== null && creation.created >= limit;
+    let emptyText = 'Chưa có drive dùng chung nào.';
+    if (creation) emptyText = 'Chưa có nhóm nào. Bấm "Tạo nhóm" để bắt đầu.';
+    else if (no_team) emptyText = NO_TEAM_MESSAGE;
+
     return (
         <AdminShell title="Nhóm của tôi" description="Drive bạn phụ trách, thành viên và tài khoản của họ.">
             {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
+            {driveNotice && <Alert type="success" showIcon title={driveNotice} style={{ marginBottom: 16 }} />}
+            {creation && (
+                <Space style={{ marginBottom: 16 }} wrap>
+                    <Button type="primary" disabled={outOfDrives} onClick={openNaming}>
+                        Tạo nhóm
+                    </Button>
+                    {limit !== null && (
+                        <span>
+                            Đã tạo {creation.created}/{limit} nhóm.
+                            {outOfDrives && ' Hãy liên hệ admin nếu cần thêm.'}
+                        </span>
+                    )}
+                </Space>
+            )}
             <Table<Drive>
                 rowKey="id"
                 loading={loading}
                 dataSource={drives}
                 pagination={false}
                 scroll={{ x: 'max-content' }}
-                locale={{ emptyText: no_team ? NO_TEAM_MESSAGE : 'Chưa có drive dùng chung nào.' }}
+                locale={{ emptyText }}
                 columns={[
                     { title: 'Tên', dataIndex: 'name', key: 'name' },
                     {
@@ -200,6 +269,39 @@ export default function Team({ no_team = false }: { no_team?: boolean }) {
                     },
                 ]}
             />
+
+            <Modal
+                open={naming}
+                title="Tạo nhóm"
+                okText="Tạo"
+                cancelText="Hủy"
+                confirmLoading={saving}
+                onOk={() => driveForm.submit()}
+                cancelButtonProps={{ disabled: saving }}
+                onCancel={() => !saving && setNaming(false)}
+                forceRender
+            >
+                {driveError && <Alert type="error" showIcon title={driveError} style={{ marginBottom: 12 }} />}
+                <Form<{ name: string }>
+                    form={driveForm}
+                    name="team-drive"
+                    layout="vertical"
+                    requiredMark={false}
+                    onFinish={(values) => void createDrive(values)}
+                >
+                    <Form.Item
+                        name="name"
+                        label="Tên nhóm"
+                        extra="Mỗi nhóm là một drive dùng chung. Bạn là quản trị drive và tự thêm thành viên."
+                        rules={[
+                            { required: true, whitespace: true, message: 'Vui lòng nhập tên nhóm' },
+                            { max: 255, message: 'Tên nhóm dài tối đa 255 ký tự' },
+                        ]}
+                    >
+                        <Input autoComplete="off" />
+                    </Form.Item>
+                </Form>
+            </Modal>
 
             <Modal
                 open={drive !== null}

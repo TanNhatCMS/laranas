@@ -374,6 +374,46 @@ pub(crate) fn guess_mime(upload: &UploadedFile) -> String {
     }
 }
 
+/// Doi ten / folder / URL cua link va tang version trong mot transaction. `Err(response)`: file da
+/// doi o noi khac (409) hoac drive nhan het cho (413), chua ghi gi.
+async fn apply_update(
+    checked: &File,
+    folder_id: u64,
+    name: &str,
+    link: Option<&str>,
+    base: Option<i64>,
+) -> laravel::Result<Result<(), Response>> {
+    let id = checked.id;
+    // Chay lai khi deadlock: chuyen cheo giua hai drive, hoac ghi noi dung cung file, khoa cac hang
+    // quota va `files` theo thu tu khac nhau.
+    db::transaction_with_attempts(3, async |_tx| {
+        // Giu khoa hang: hai lan chuyen cung file khong cung tru dung luong cua folder cu.
+        let Some(file) = File::query()
+            .filter(File::id.eq(id) & File::deleted_at.is_null())
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            return Ok(Err(respond::bad_request(messages::exists("File"))));
+        };
+        // Quyen da kiem tra tren folder cu: file vua bi chuyen di thi khong ap dung nua.
+        if file.folder_id != checked.folder_id || base.is_some_and(|base| base != file.version) {
+            return Ok(Err(respond::version_conflict(file.version)));
+        }
+        if let Some(full) = QuotaService::move_file(&file, folder_id, name).await? {
+            return Ok(Err(respond::quota_exceeded(full.used_bytes, full.quota_bytes)));
+        }
+        if let Some(link) = link {
+            db::table("files")
+                .filter(col("id").eq(id))
+                .update(values! { path: link.to_string() })
+                .await?;
+        }
+        Ok(claim_file(id, None).await?.map(drop))
+    })
+    .await
+}
+
 /// POST /api/v1/file/update — doi ten / doi folder / doi path (link).
 pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -418,8 +458,9 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     {
         return Ok(respond::bad_request(messages::unique("Name")));
     }
-    if file.file_type == "link"
-        && let Some(path) = validate::as_str(&body, "path")
+    // `path` cua file thuong la khoa object: client doi duoc thi doc duoc file cua nguoi khac.
+    let link = validate::as_str(&body, "path").filter(|_| file.file_type == "link");
+    if let Some(path) = link
         && !validate::is_valid_url(path)
     {
         return Ok(respond::bad_request(messages::invalid_type(
@@ -427,22 +468,8 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
             "URL (https://domain.com)",
         )));
     }
-    if let Err(conflict) = claim_file(id, base_version(&body)).await? {
-        return Ok(conflict);
-    }
-
-    db::table("files")
-        .filter(col("id").eq(id))
-        .update(values! {
-            name: name.to_string(),
-            folder_id: target_folder,
-        })
-        .await?;
-    if let Some(path) = validate::as_str(&body, "path") {
-        db::table("files")
-            .filter(col("id").eq(id))
-            .update(values! { path: path.to_string() })
-            .await?;
+    if let Err(refused) = Box::pin(apply_update(&file, target_folder, name, link, base_version(&body))).await? {
+        return Ok(refused);
     }
 
     let file = File::find_alive(id).await?.unwrap();

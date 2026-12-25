@@ -1,6 +1,6 @@
-# Đề xuất: Quản lý tự tạo nhóm
+# Quản lý tự tạo nhóm
 
-Trạng thái: **chờ duyệt, chưa viết mã**. Soạn ngày 2026-12-26. Bổ sung cho
+Trạng thái: **đã duyệt cả bốn điểm, đã viết mã** (2026-12-26). Bổ sung cho
 [ke-hoach-nhom-quan-ly.md](ke-hoach-nhom-quan-ly.md); "nhóm" vẫn là một drive dùng chung.
 
 ## 1. Hiện trạng
@@ -9,7 +9,7 @@ Trạng thái: **chờ duyệt, chưa viết mã**. Soạn ngày 2026-12-26. B�
 - Drive mới có 15 GiB. Không có giới hạn số drive. Chỉ admin đổi được dung lượng.
 - Tệp trong drive tính vào dung lượng của drive, kể cả thùng rác và các phiên bản cũ.
 
-## 2. Quy định đề xuất
+## 2. Quy định
 
 | Quy định | Đề xuất | Lý do |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ làm giới hạn riêng cho từng người.
 - Trang "Nhóm của tôi" có nút "Tạo nhóm" và dòng "Đã tạo 1/3 nhóm". Hết suất thì nút bị khóa kèm lý do.
 - Quản lý chưa có drive nào thấy nút này thay cho câu "Bạn chưa được giao drive nào".
 
-## 5. Điều cần biết trước khi duyệt
+## 5. Hai lỗi có sẵn được sửa cùng
 
 - **Giới hạn dung lượng có thể bị lách (có sẵn):** chuyển thư mục giữa hai drive hiện không kiểm tra chỗ trống
   ở drive nhận. Một người có nhiều drive có thể tải đầy drive A, chuyển sang B, rồi tải đầy A lần nữa. Cần sửa
@@ -53,6 +53,12 @@ làm giới hạn riêng cho từng người.
   của nhóm mất theo. Đề xuất chỉ cho admin xóa vĩnh viễn thư mục gốc của drive; Quản lý chỉ đưa được vào thùng rác
   và nhờ admin xóa hẳn để lấy lại suất.
 
+Giới hạn đã biết sau khi viết mã:
+
+- Trình dọn thùng rác (`TRASH_RETENTION_DAYS`, mặc định 30 ngày) vẫn xóa hẳn drive trong thùng rác và trả lại suất.
+- Chỉ kiểm tra chỗ trống khi **vào** drive. Chuyển mục ra thư mục ngoài drive tính vào dung lượng cá nhân của người
+  tải lên mà không kiểm tra hạn mức cá nhân.
+
 ## 6. Kiểm thử
 
 - Tạo được đến giới hạn, lần sau bị từ chối; hai yêu cầu đồng thời không vượt giới hạn.
@@ -60,9 +66,9 @@ làm giới hạn riêng cho từng người.
 - Thành viên thường bị 403; `MANAGER_MAX_DRIVES=0` ẩn nút và chặn API.
 - Chuyển thư mục sang drive không đủ chỗ bị từ chối và không có gì thay đổi.
 
-## 7. Cần duyệt
+## 7. Đã duyệt
 
-| Câu hỏi | Đề xuất |
+| Câu hỏi | Quyết định |
 | --- | --- |
 | Số drive tối đa | 3 |
 | Dung lượng mỗi drive | 15 GiB |

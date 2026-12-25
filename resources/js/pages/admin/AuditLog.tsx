@@ -42,6 +42,7 @@ export const ACTION_LABELS: Record<string, string> = {
     role_changed: 'Đổi vai trò',
     account_created: 'Tạo tài khoản',
     account_updated: 'Sửa tài khoản',
+    drive_created: 'Tạo drive',
     drive_member_added: 'Thêm thành viên drive',
     drive_member_role_changed: 'Đổi vai trò trong drive',
     drive_member_removed: 'Gỡ thành viên drive',

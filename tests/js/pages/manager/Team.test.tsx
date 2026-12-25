@@ -114,6 +114,55 @@ it('explains an empty page to a manager without a drive', async () => {
     expect(await screen.findByText(NO_TEAM_MESSAGE)).toBeTruthy();
 });
 
+const createButton = () => screen.findByRole('button', { name: 'Tạo nhóm' }) as Promise<HTMLButtonElement>;
+
+it('creates a drive and reloads the list with the new count', async () => {
+    responses['/api/v1/manager/drives'] = { drives: [], creation: { created: 0, limit: 3 } };
+    render(<Team no_team />);
+    fireEvent.click(await createButton());
+    expect(screen.queryByText(NO_TEAM_MESSAGE)).toBeNull();
+    expect(screen.getByText(/Đã tạo 0\/3 nhóm/)).toBeTruthy();
+    responses['/api/v1/manager/drives'] = {
+        drives: [{ id: 12, name: 'Dự án', used_bytes: 0, quota_bytes: 1024, file_count: 0 }],
+        creation: { created: 1, limit: 3 },
+    };
+    fireEvent.change(await screen.findByLabelText('Tên nhóm'), { target: { value: 'Dự án' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
+    expect(await screen.findByText('Đã tạo nhóm "Dự án".')).toBeTruthy();
+    expect(await screen.findByText(/Đã tạo 1\/3 nhóm/)).toBeTruthy();
+    expect(sent('/api/v1/manager/drives/create')).toEqual([{ name: 'Dự án' }]);
+});
+
+it('keeps the form open with the server error when a drive is refused', async () => {
+    responses['/api/v1/manager/drives'] = { drives: [], creation: { created: 0, limit: 3 } };
+    failures['/api/v1/manager/drives/create'] = 'Tên đã tồn tại.';
+    render(<Team />);
+    fireEvent.click(await createButton());
+    fireEvent.change(await screen.findByLabelText('Tên nhóm'), { target: { value: 'Trùng' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
+    expect(await screen.findByText('Tên đã tồn tại.')).toBeTruthy();
+    expect(screen.getByLabelText('Tên nhóm')).toBeTruthy();
+});
+
+it('disables the button with a reason once every drive is used', async () => {
+    responses['/api/v1/manager/drives'] = { drives: [], creation: { created: 3, limit: 3 } };
+    render(<Team />);
+    expect((await createButton()).disabled).toBe(true);
+    expect(screen.getByText(/Đã tạo 3\/3 nhóm.*liên hệ admin/)).toBeTruthy();
+});
+
+it('hides the button when managers may not create drives, and the count for admins', async () => {
+    responses['/api/v1/manager/drives'] = { drives: [], creation: null };
+    const { unmount } = render(<Team no_team />);
+    expect(await screen.findByText(NO_TEAM_MESSAGE)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Tạo nhóm' })).toBeNull();
+    unmount();
+    responses['/api/v1/manager/drives'] = { drives: [], creation: { created: 7, limit: null } };
+    render(<Team />);
+    expect((await createButton()).disabled).toBe(false);
+    expect(screen.queryByText(/Đã tạo 7/)).toBeNull();
+});
+
 it('ignores the member list of a drive that is no longer open', async () => {
     const drive = (id: number, name: string) => ({ id, name, used_bytes: 0, quota_bytes: 1024, file_count: 0 });
     const reply = (data: unknown) => new Response(JSON.stringify({ success: true, data }));

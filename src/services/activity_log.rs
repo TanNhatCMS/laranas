@@ -36,6 +36,7 @@ pub const ACTION_USER_LOCKED: &str = "user_locked";
 pub const ACTION_USER_UNLOCKED: &str = "user_unlocked";
 pub const ACTION_ACCOUNT_CREATED: &str = "account_created";
 pub const ACTION_ACCOUNT_UPDATED: &str = "account_updated";
+pub const ACTION_DRIVE_CREATED: &str = "drive_created";
 pub const ACTION_DRIVE_MEMBER_ADDED: &str = "drive_member_added";
 pub const ACTION_DRIVE_MEMBER_ROLE_CHANGED: &str = "drive_member_role_changed";
 pub const ACTION_DRIVE_MEMBER_REMOVED: &str = "drive_member_removed";

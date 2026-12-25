@@ -164,6 +164,44 @@ async fn file_update_renames_and_moves_to_another_folder(app: Application) -> la
 }
 
 #[laravel::test]
+async fn file_update_changes_the_path_of_links_only(app: Application) -> laravel::Result<()> {
+    let owner = User::factory().create().await?;
+    let root = make_root().await?;
+    let folder = Folder::factory().child_of(&root).authored(&owner).create().await?;
+    let picture = File::factory()
+        .for_(File::folder, &folder)
+        .for_(File::user, &owner)
+        .image()
+        .with_path("files/mine.png")
+        .create()
+        .await?;
+    let link = File::factory()
+        .for_(File::folder, &folder)
+        .for_(File::user, &owner)
+        .state(|file, _| file.file_type("link"))
+        .with_path("https://example.com/old")
+        .create()
+        .await?;
+
+    for (file, path) in [
+        (&picture, "files/of-someone-else.png"),
+        (&link, "https://example.com/new"),
+    ] {
+        app.post("/api/v1/file/update")
+            .acting_as(&owner)
+            .json(json!({ "id": file.id, "name": file.name, "path": path }))
+            .await
+            .assert_ok();
+    }
+    assert_eq!(File::find_or_fail(picture.id).await?.path, picture.path);
+    assert_eq!(
+        File::find_or_fail(link.id).await?.path.as_deref(),
+        Some("https://example.com/new")
+    );
+    Ok(())
+}
+
+#[laravel::test]
 async fn file_update_duplicate_name_in_target_folder_returns_400(app: Application) -> laravel::Result<()> {
     let admin = make_admin().await?;
     let root = make_root().await?;

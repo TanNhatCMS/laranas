@@ -20,6 +20,7 @@ pub(crate) fn error_response(err: DriveError) -> respond::ApiResult {
         DriveError::InvalidName => respond::bad_request(messages::required("tên")),
         DriveError::InvalidRole => respond::bad_request(messages::in_list("role")),
         DriveError::NameTaken => respond::bad_request(messages::unique("Tên")),
+        DriveError::LimitReached(max) => respond::forbidden(messages::drive_limit_reached(max)),
         DriveError::AlreadyMember => respond::fail(409, "Người dùng đã là thành viên của drive."),
         DriveError::NoCustodian => respond::bad_request(messages::cannot_delete("Người dùng")),
         DriveError::Db(err) => return Err(err),
