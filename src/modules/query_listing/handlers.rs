@@ -11,6 +11,7 @@ use crate::http::serialize::{share_link_json, user_json};
 use crate::models::{ShareLink, User};
 use crate::services::messages;
 use crate::services::role_policy::{GlobalRole, RolePolicy};
+use crate::services::team_scope::TeamScope;
 
 fn listing_config() -> Config {
     crate::modules::query_listing::runtime_config()
@@ -122,9 +123,14 @@ pub async fn admin_users(Authenticated(user): Authenticated<User>, request: Requ
     }
 }
 
-/// GET /api/v1/manager/share-links — read-only view of every share link.
-pub async fn manager_share_links(Authenticated(_user): Authenticated<User>, request: Request) -> respond::ApiResult {
-    list_share_links(ShareLink::query(), &request, true).await
+/// GET /api/v1/manager/share-links — links to items in the manager's drives, whoever made them;
+/// every link for an admin.
+pub async fn manager_share_links(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
+    let scoped = match TeamScope::for_user(user.id).await?.share_link_ids().await? {
+        Some(ids) => ShareLink::query().filter(ShareLink::id.is_in(ids)),
+        None => ShareLink::query(),
+    };
+    list_share_links(scoped, &request, true).await
 }
 
 /// GET /api/v1/share-links — only the caller's own links.
@@ -156,10 +162,12 @@ pub async fn member_share_links_page(Authenticated(_user): Authenticated<User>) 
 
 /// GET /manager/share-links — manager or admin; others go to `/`.
 pub async fn manager_share_links_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
-    match RolePolicy::role_of(user.id).await? {
-        GlobalRole::Manager | GlobalRole::Admin => Ok(inertia::render("manager/ShareLinks", props! {}).into_response()),
-        GlobalRole::Member => Ok(laravel::http::Redirect::to("/").into_response()),
+    let role = RolePolicy::role_of(user.id).await?;
+    if role == GlobalRole::Member {
+        return Ok(laravel::http::Redirect::to("/").into_response());
     }
+    let no_team = TeamScope::for_role(user.id, role).await?.is_empty();
+    Ok(inertia::render("manager/ShareLinks", props! { no_team }).into_response())
 }
 
 /// GET /admin/users — admin only; others go to `/`.

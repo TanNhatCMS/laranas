@@ -8,6 +8,7 @@ use crate::http::respond;
 use crate::models::User;
 use crate::services::dashboard::{DashboardService, RoleDashboard};
 use crate::services::role_policy::{GlobalRole, RolePolicy};
+use crate::services::team_scope::TeamScope;
 use crate::services::{messages, permissions};
 
 /// POST /api/v1/admin/dashboard — chi admin (403 voi nguoi khac).
@@ -54,10 +55,12 @@ pub async fn member_page(Authenticated(_user): Authenticated<User>) -> laravel::
 
 /// GET /manager/dashboard — manager hoac admin, nguoi khac ve `/`.
 pub async fn manager_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
-    match RolePolicy::role_of(user.id).await? {
-        GlobalRole::Manager | GlobalRole::Admin => Ok(page("manager/Dashboard")),
-        GlobalRole::Member => Ok(Redirect::to("/").into_response()),
+    let role = RolePolicy::role_of(user.id).await?;
+    if role == GlobalRole::Member {
+        return Ok(Redirect::to("/").into_response());
     }
+    let no_team = TeamScope::for_role(user.id, role).await?.is_empty();
+    Ok(inertia::render("manager/Dashboard", props! { no_team }).into_response())
 }
 
 /// GET /admin/dashboard — chi admin, nguoi khac ve `/`.

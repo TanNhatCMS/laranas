@@ -232,6 +232,27 @@ impl Folder {
         Ok(())
     }
 
+    /// Khi chuyen folder khoi `old_parent`: go role ma user cung co tren cha cu (coi la ke
+    /// thua) khoi ca cay. DB khong ghi nguon cua role, nen role cap rieng trung voi cha cu
+    /// cung bi go; role khac cha cu va moi role cua `mover` duoc giu. Cha la folder goc thi
+    /// khong go gi, vi `assign_role_after_create` cung khong ke thua tu folder goc.
+    pub async fn drop_inherited_roles(&self, old_parent: &Folder, mover: &User) -> laravel::Result<()> {
+        if old_parent.folder_id.is_none() {
+            return Ok(());
+        }
+        let members = old_parent.members().await?;
+        for (role, users) in [
+            ("admin", &members.admin),
+            ("editor", &members.editors),
+            ("viewer", &members.viewers),
+        ] {
+            for user in users.iter().filter(|user| user.id != mover.id) {
+                self.remove_roles_from_user(user, role).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Doi cot `permission` (CSV) cua folder nay + de quy xuong con.
     pub async fn update_children_permission(&self, permission: &str) -> laravel::Result<()> {
         let mut stack = vec![self.id];

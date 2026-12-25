@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import AdminDashboard from '@/pages/admin/Dashboard';
+import ManagerDashboard from '@/pages/manager/Dashboard';
 import MemberDashboard from '@/pages/member/Dashboard';
 import { stubAntdBrowserApis } from '../antdEnv';
 
@@ -56,6 +57,24 @@ describe('role dashboards', () => {
         serve({ storage: { data: { ...storage, used_bytes: 4000 } } });
         render(<MemberDashboard />);
         expect(await screen.findByText('Dung lượng sắp đầy')).toBeTruthy();
+    });
+
+    it('tells a manager without a drive what to do, and names people in team activity without an IP', async () => {
+        serve({
+            activity: {
+                data: {
+                    scope: 'team',
+                    items: [{ id: 1, action: 'created', causer: { name: 'Bình' }, created_at: '2026-12-24T00:00:00Z' }],
+                },
+            },
+            failed_logins: { data: { items: [{ id: 'a', username: 'binh', blocked: false, observed_at: 1 }] } },
+        });
+        render(<ManagerDashboard no_team />);
+        expect((await screen.findByRole('status')).textContent).toContain('Bạn chưa được giao drive nào');
+        expect((await screen.findByRole('region', { name: 'Hoạt động gần đây' })).textContent).toContain('Bình');
+        const logins = screen.getByRole('region', { name: 'Đăng nhập thất bại (7 ngày)' });
+        expect(logins.textContent).toContain('binh');
+        expect(logins.textContent).not.toContain('—');
     });
 
     it('shows a failed widget as its own error and keeps the others', async () => {

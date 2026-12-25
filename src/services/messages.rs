@@ -55,6 +55,10 @@ pub fn token_expired() -> String {
     "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.".to_string()
 }
 
+pub fn folder_move_cycle() -> String {
+    "Không thể chuyển thư mục vào chính nó hoặc vào thư mục con của nó.".to_string()
+}
+
 pub fn last_admin() -> String {
     "Không thể gỡ quản trị viên cuối cùng của hệ thống.".to_string()
 }

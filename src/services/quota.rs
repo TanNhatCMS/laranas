@@ -345,10 +345,10 @@ impl QuotaService {
         .await
     }
 
-    /// Giai phong quota cho moi file (ke ca trong thung rac) trong cay folder,
-    /// theo tung chu file. Goi TRUOC khi xoa vinh vien folder.
-    pub async fn release_folder_tree(folder_id: u64) -> laravel::Result<()> {
-        let mut per_user: HashMap<QuotaAccount, i64> = HashMap::new();
+    /// Dung luong cua moi file (ke ca trong thung rac, gom File_Version) trong
+    /// cay folder, theo tai khoan dang chiu quota.
+    async fn tree_usage(folder_id: u64) -> laravel::Result<HashMap<QuotaAccount, i64>> {
+        let mut per_account: HashMap<QuotaAccount, i64> = HashMap::new();
         let rows = db::query!(
             "WITH RECURSIVE tree(id) AS ( \
                SELECT CAST({folder_id} AS BIGINT) \
@@ -361,16 +361,72 @@ impl QuotaService {
         .await?;
         for row in &rows {
             let account = Self::account_for(row.try_get("user_id")?, row.try_get("folder_id")?).await?;
-            let entry = per_user.entry(account).or_insert(0);
+            let entry = per_account.entry(account).or_insert(0);
             *entry = entry.saturating_add(row.try_get::<i64>("bytes")?);
         }
+        Ok(per_account)
+    }
+
+    /// Giai phong quota cho moi file (ke ca trong thung rac) trong cay folder,
+    /// theo tung tai khoan. Goi TRUOC khi xoa vinh vien folder.
+    pub async fn release_folder_tree(folder_id: u64) -> laravel::Result<()> {
+        let per_account = Self::tree_usage(folder_id).await?;
         db::transaction(async |_tx| {
-            for (account, total) in &per_user {
+            for (account, total) in &per_account {
                 Self::adjust_account(*account, -*total).await?;
             }
             Ok(())
         })
         .await
+    }
+
+    /// Doi cha va ten cua folder (cung mot cau UPDATE vi unique `(folder_id, name)`); vao/ra shared drive thi dung luong cua ca cay chuyen
+    /// sang tai khoan moi (Req 14.3). Khong kiem tra han muc cua tai khoan nhan.
+    pub async fn move_folder_tree(folder_id: u64, new_parent_id: u64, name: &str) -> laravel::Result<()> {
+        db::transaction(async |_tx| {
+            let old_drive = Self::drive_for_folder(folder_id).await?;
+            let new_drive = Self::drive_for_folder(new_parent_id).await?;
+            let before = if old_drive == new_drive {
+                None
+            } else {
+                // Hang quota phai co TRUOC khi doi cha (xem quy uoc o dau file).
+                if let Some(drive_id) = new_drive {
+                    Self::ensure_drive_row(drive_id).await?;
+                }
+                for user_id in Self::tree_owners(folder_id).await? {
+                    Self::ensure_row(user_id).await?;
+                }
+                Some(Self::tree_usage(folder_id).await?)
+            };
+            db::query!("UPDATE folders SET folder_id = {new_parent_id}, name = {name} WHERE id = {folder_id}")
+                .update()
+                .await?;
+            if let Some(before) = before {
+                for (account, total) in before {
+                    Self::adjust_account(account, -total).await?;
+                }
+                for (account, total) in Self::tree_usage(folder_id).await? {
+                    Self::adjust_account(account, total).await?;
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Chu cua cac file trong cay folder.
+    async fn tree_owners(folder_id: u64) -> laravel::Result<Vec<u64>> {
+        db::query!(
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT CAST({folder_id} AS BIGINT) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT DISTINCT f.user_id FROM files f JOIN tree ON tree.id = f.folder_id"
+        )
+        .select()
+        .await?
+        .iter()
+        .map(|row| row.try_get::<u64>("user_id"))
+        .collect()
     }
 
     /// Admin doi quota (Req 8.1).

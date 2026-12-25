@@ -232,6 +232,22 @@ pub async fn user_ids_with_role(name: &str) -> laravel::Result<HashSet<u64>> {
     Ok(ids.into_iter().collect())
 }
 
+pub async fn user_ids_with_any_role(names: &[String]) -> laravel::Result<HashSet<u64>> {
+    if names.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let (guard, model_type) = (GUARD, MODEL_TYPE);
+    db::query!(
+        "SELECT DISTINCT m.model_id AS id FROM model_has_roles m JOIN roles r ON r.id = m.role_id \
+         WHERE r.guard_name = {guard} AND m.model_type = {model_type} AND r.name IN ({...names})"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|row| row.try_get::<u64>("id"))
+    .collect()
+}
+
 pub async fn count_users_with_role(name: &str) -> laravel::Result<u64> {
     match role_members(name).await? {
         Some(query) => query.count().await,

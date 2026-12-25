@@ -18,6 +18,7 @@ use crate::services::drive_views::{DriveViews, days_remaining};
 use crate::services::maintenance_runs::MaintenanceRuns;
 use crate::services::quota::QuotaService;
 use crate::services::role_policy::GlobalRole;
+use crate::services::team_scope::TeamScope;
 use crate::services::trash_purge::TRASH_RETENTION_DAYS;
 use crate::services::{disk_usage, messages, permissions};
 
@@ -207,17 +208,36 @@ fn listing(total: u64, mut items: Vec<Value>) -> Value {
     json!({ "total": total, "items": items })
 }
 
+/// `user_id` trong `suspicious_login_attempts` la chuoi. Khong bao gio rong, xem `drive_ids_for_sql`.
+async fn member_ids_for_sql(scope: &TeamScope) -> laravel::Result<Vec<String>> {
+    let ids = scope.member_ids().await?.unwrap_or_default();
+    Ok(if ids.is_empty() {
+        vec![String::new()]
+    } else {
+        ids.iter().map(u64::to_string).collect()
+    })
+}
+
 /// Trang dashboard theo vai tro (`POST /api/v1/dashboard`). Du lieu loc o server: chi tinh widget
 /// cua vai tro, va moi widget tu gioi han pham vi (member chi thay du lieu cua minh).
-/// ponytail: manager dang thay so lieu toan he thong; thu hep theo team khi co model team.
+/// Widget nhom tinh theo `TeamScope`: manager chi thay cac drive minh quan ly, admin thay toan he thong.
 pub struct RoleDashboard;
 
 impl RoleDashboard {
     /// `{role, widgets: {key: {data} | {error}}}`. Mot widget loi chi tra `error` cho widget do.
     pub async fn widgets(user: &User, role: GlobalRole) -> Value {
         let mut out = serde_json::Map::new();
+        let nothing = TeamScope::Drives(Vec::new());
+        let scope = TeamScope::for_role(user.id, role).await;
         for key in widgets_for(role) {
-            let value = match Box::pin(Self::widget(key, user, role)).await {
+            // Khong doc duoc pham vi: chi widget nhom bao loi, khong bao gio lui ve toan he thong.
+            let result = match &scope {
+                Err(err) if key == "activity" || MANAGER_WIDGETS.contains(&key) => {
+                    Err(laravel::Error::msg(format!("team scope: {err}")))
+                }
+                scope => Box::pin(Self::widget(key, user, role, scope.as_ref().unwrap_or(&nothing))).await,
+            };
+            let value = match result {
                 Ok(data) => json!({ "data": data }),
                 Err(err) => {
                     tracing::warn!(%err, widget = key, user_id = user.id, "dashboard widget failed");
@@ -229,7 +249,8 @@ impl RoleDashboard {
         json!({ "role": role.as_str(), "widgets": out })
     }
 
-    async fn widget(key: &str, user: &User, role: GlobalRole) -> laravel::Result<Value> {
+    async fn widget(key: &str, user: &User, role: GlobalRole, scope: &TeamScope) -> laravel::Result<Value> {
+        let team_key = |name: &str| format!("dashboard:{name}:{}", scope.cache_key());
         let light = LIGHT_TTL_SECONDS.seconds();
         let heavy = HEAVY_TTL_SECONDS.seconds();
         match key {
@@ -250,12 +271,15 @@ impl RoleDashboard {
             "share_links" => Self::own_share_links(user.id).await,
             "trash_expiring" => Self::trash_expiring(user.id).await,
             "logins" => Self::own_logins(user.id).await,
+            "activity" if role == GlobalRole::Manager => {
+                cache::remember(&team_key("activity"), light, async || Self::team_activity(scope).await).await
+            }
             "activity" => Self::activity(user.id, role).await,
-            "team_kpis" => cache::remember("dashboard:team_kpis", heavy, Self::team_kpis).await,
-            "top_items" => cache::remember("dashboard:top_items", heavy, Self::top_items).await,
-            "team" => cache::remember("dashboard:team", light, Self::team).await,
-            "failed_logins" => Self::failed_logins().await,
-            "file_requests" => Self::file_requests().await,
+            "team_kpis" => cache::remember(&team_key("team_kpis"), heavy, async || Self::team_kpis(scope).await).await,
+            "top_items" => cache::remember(&team_key("top_items"), heavy, async || Self::top_items(scope).await).await,
+            "team" => cache::remember(&team_key("team"), light, async || Self::team(scope).await).await,
+            "failed_logins" => Self::failed_logins(scope).await,
+            "file_requests" => Self::file_requests(scope).await,
             "health" => Self::health().await,
             "disks" => Self::disks().await,
             "users" => Self::users().await,
@@ -378,7 +402,7 @@ impl RoleDashboard {
         .await?
         {
             items.push(json!({
-                "id": row.try_get::<i64>("id")?,
+                "id": row.try_get::<String>("id")?,
                 "successful": row.try_get::<bool>("successful")?,
                 "blocked": row.try_get::<bool>("blocked")?,
                 "ip_address": row.try_get::<Option<String>>("ip_address")?,
@@ -388,9 +412,9 @@ impl RoleDashboard {
         Ok(json!({ "successful_30d": successful, "failed_30d": failed, "items": items }))
     }
 
-    /// Member chi thay hanh dong cua minh; manager va admin thay toan bo.
+    /// Member chi thay hanh dong cua minh, admin thay toan bo.
     async fn activity(user_id: u64, role: GlobalRole) -> laravel::Result<Value> {
-        let own = role == GlobalRole::Member;
+        let own = role != GlobalRole::Admin;
         let filter = ActivityFilter {
             actor_id: own.then_some(user_id),
             ..ActivityFilter::default()
@@ -400,19 +424,49 @@ impl RoleDashboard {
         Ok(json!({ "scope": if own { "own" } else { "all" }, "items": items }))
     }
 
-    async fn team_kpis() -> laravel::Result<Value> {
+    /// Hoat dong tren cac muc cua nhom. Khong tra `properties`: co the chua duong dan luu tru va
+    /// id thu muc ngoai nhom.
+    async fn team_activity(scope: &TeamScope) -> laravel::Result<Value> {
+        let mut items = Vec::new();
+        if !scope.is_empty() {
+            let filter = ActivityFilter {
+                team: Some(scope.clone()),
+                ..ActivityFilter::default()
+            };
+            for entry in ActivityLogService::query(&filter, 1, LIST_LIMIT).await?.entries {
+                let mut item = entry.to_json();
+                if let Some(fields) = item.as_object_mut() {
+                    fields.remove("properties");
+                }
+                items.push(item);
+            }
+        }
+        Ok(json!({ "scope": "team", "items": items }))
+    }
+
+    async fn team_kpis(scope: &TeamScope) -> laravel::Result<Value> {
+        let members = match scope.member_ids().await? {
+            Some(ids) => ids.len() as i64,
+            None => DashboardService::count("users").await?,
+        };
+        let all = scope.is_all();
+        let drive_ids = scope.drive_ids_for_sql();
         let row = db::query!(
-            "SELECT (SELECT COUNT(*) FROM users) AS members, \
-             (SELECT COUNT(*) FROM folders WHERE deleted_at IS NULL) AS folders, \
-             (SELECT COUNT(*) FROM files WHERE deleted_at IS NULL) AS files, \
-             (SELECT COALESCE(SUM(size), 0)::bigint \
-              FROM files WHERE deleted_at IS NULL) AS used_bytes"
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT (SELECT COUNT(*) FROM folders \
+              WHERE deleted_at IS NULL AND ({all} OR id IN (SELECT id FROM tree))) AS folders, \
+             (SELECT COUNT(*) FROM files \
+              WHERE deleted_at IS NULL AND ({all} OR folder_id IN (SELECT id FROM tree))) AS files, \
+             (SELECT COALESCE(SUM(size), 0)::bigint FROM files \
+              WHERE deleted_at IS NULL AND ({all} OR folder_id IN (SELECT id FROM tree))) AS used_bytes"
         )
         .select_one()
         .await?
         .ok_or_else(|| laravel::Error::msg("team kpi query returned no row"))?;
         Ok(json!({
-            "members": row.try_get::<i64>("members")?,
+            "members": members,
             "folders": row.try_get::<i64>("folders")?,
             "files": row.try_get::<i64>("files")?,
             "used_bytes": row.try_get::<i64>("used_bytes")?,
@@ -420,12 +474,17 @@ impl RoleDashboard {
     }
 
     /// File va thu muc lon nhat. ponytail: thu muc chi tinh file truc tiep, khong cong cay con.
-    async fn top_items() -> laravel::Result<Value> {
+    async fn top_items(scope: &TeamScope) -> laravel::Result<Value> {
+        let all = scope.is_all();
+        let drive_ids = scope.drive_ids_for_sql();
         let limit = LIST_LIMIT;
         let mut files = Vec::new();
         for row in db::query!(
-            "SELECT id, name, type, size AS bytes \
-             FROM files WHERE deleted_at IS NULL ORDER BY bytes DESC, id LIMIT {limit}"
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT id, name, type, size AS bytes \
+             FROM files WHERE deleted_at IS NULL AND ({all} OR folder_id IN (SELECT id FROM tree)) ORDER BY bytes DESC, id LIMIT {limit}"
         )
         .select()
         .await?
@@ -439,10 +498,13 @@ impl RoleDashboard {
         }
         let mut folders = Vec::new();
         for row in db::query!(
-            "SELECT fo.id, fo.name, \
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT fo.id, fo.name, \
              SUM(f.size)::bigint AS bytes \
              FROM folders fo JOIN files f ON f.folder_id = fo.id AND f.deleted_at IS NULL \
-             WHERE fo.deleted_at IS NULL GROUP BY fo.id, fo.name ORDER BY bytes DESC, fo.id LIMIT {limit}"
+             WHERE fo.deleted_at IS NULL AND ({all} OR fo.id IN (SELECT id FROM tree)) GROUP BY fo.id, fo.name ORDER BY bytes DESC, fo.id LIMIT {limit}"
         )
         .select()
         .await?
@@ -456,40 +518,59 @@ impl RoleDashboard {
         Ok(json!({ "files": files, "folders": folders }))
     }
 
-    async fn failed_logins() -> laravel::Result<Value> {
+    /// IP chi admin thay: manager tu them duoc bat ky ai vao drive.
+    async fn failed_logins(scope: &TeamScope) -> laravel::Result<Value> {
+        let all = scope.is_all();
+        let members = member_ids_for_sql(scope).await?;
         let since = Timestamp::from(laravel::now()).as_second() - 7 * 86_400;
         let limit = LIST_LIMIT;
         let mut items = Vec::new();
         for row in db::query!(
             "SELECT a.id, a.blocked, a.ip_address, a.observed_at, u.username FROM suspicious_login_attempts a \
              LEFT JOIN users u ON CAST(u.id AS TEXT) = a.user_id \
-             WHERE NOT a.successful AND a.observed_at >= {since} ORDER BY a.observed_at DESC, a.id DESC LIMIT {limit}"
+             WHERE NOT a.successful AND a.observed_at >= {since} \
+             AND ({all} OR a.user_id IN ({...members})) ORDER BY a.observed_at DESC, a.id DESC LIMIT {limit}"
         )
         .select()
         .await?
         {
-            items.push(json!({
-                "id": row.try_get::<i64>("id")?,
+            let mut item = json!({
+                "id": row.try_get::<String>("id")?,
                 "username": row.try_get::<Option<String>>("username")?,
                 "blocked": row.try_get::<bool>("blocked")?,
-                "ip_address": row.try_get::<Option<String>>("ip_address")?,
                 "observed_at": row.try_get::<i64>("observed_at")?,
-            }));
+            });
+            if all {
+                item["ip_address"] = json!(row.try_get::<Option<String>>("ip_address")?);
+            }
+            items.push(item);
         }
         Ok(json!({ "items": items }))
     }
 
     /// File request con mo (chua het han).
-    async fn file_requests() -> laravel::Result<Value> {
-        let open = db::query!("SELECT COUNT(*) FROM file_requests WHERE expires_at IS NULL OR expires_at > NOW()")
-            .scalar::<i64>()
-            .await?
-            .unwrap_or(0);
+    async fn file_requests(scope: &TeamScope) -> laravel::Result<Value> {
+        let all = scope.is_all();
+        let drive_ids = scope.drive_ids_for_sql();
+        let open = db::query!(
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT COUNT(*) FROM file_requests WHERE (expires_at IS NULL OR expires_at > NOW()) \
+             AND ({all} OR folder_id IN (SELECT id FROM tree))"
+        )
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
         let limit = LIST_LIMIT;
         let mut items = Vec::new();
         for row in db::query!(
-            "SELECT r.id, r.expires_at, r.created_at, f.name AS folder_name FROM file_requests r \
-             JOIN folders f ON f.id = r.folder_id WHERE r.expires_at IS NULL OR r.expires_at > NOW() \
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT r.id, r.expires_at, r.created_at, f.name AS folder_name FROM file_requests r \
+             JOIN folders f ON f.id = r.folder_id WHERE (r.expires_at IS NULL OR r.expires_at > NOW()) \
+             AND ({all} OR r.folder_id IN (SELECT id FROM tree)) \
              ORDER BY r.id DESC LIMIT {limit}"
         )
         .select()
@@ -505,13 +586,22 @@ impl RoleDashboard {
         Ok(json!({ "open": open, "items": items }))
     }
 
-    /// So lieu toan nhom cho manager va admin.
-    pub async fn team() -> laravel::Result<Value> {
+    /// So lieu nhom cho manager (cac drive minh quan ly) va admin (toan he thong).
+    async fn team(scope: &TeamScope) -> laravel::Result<Value> {
+        let all = scope.is_all();
+        let drive_ids = scope.drive_ids_for_sql();
+        let members = member_ids_for_sql(scope).await?;
         let links = db::query!(
-            "SELECT COUNT(*) FILTER (WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())) AS active, \
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT COUNT(*) FILTER (WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())) AS active, \
              COUNT(*) FILTER (WHERE revoked_at IS NOT NULL) AS revoked, \
              COUNT(*) FILTER (WHERE revoked_at IS NULL AND expires_at <= NOW()) AS expired \
-             FROM share_links"
+             FROM share_links s WHERE {all} \
+             OR (s.shareable_type = 'folder' AND s.shareable_id IN (SELECT id FROM tree)) \
+             OR (s.shareable_type = 'file' AND s.shareable_id IN \
+               (SELECT f.id FROM files f JOIN tree ON tree.id = f.folder_id))"
         )
         .select_one()
         .await?;
@@ -532,7 +622,7 @@ impl RoleDashboard {
              COUNT(a.id) FILTER (WHERE a.blocked) AS blocked \
              FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, interval '1 day') AS g(d) \
              LEFT JOIN suspicious_login_attempts a \
-               ON to_timestamp(a.observed_at)::date = d::date \
+               ON to_timestamp(a.observed_at)::date = d::date AND ({all} OR a.user_id IN ({...members})) \
              GROUP BY d ORDER BY d"
         )
         .select()
@@ -548,9 +638,13 @@ impl RoleDashboard {
 
         let mut uploads_7d = Vec::new();
         for row in db::query!(
-            "SELECT d::date::text AS day, COUNT(f.id) AS n \
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT d::date::text AS day, COUNT(f.id) AS n \
              FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, interval '1 day') AS g(d) \
              LEFT JOIN files f ON f.created_at::date = d::date \
+               AND ({all} OR f.folder_id IN (SELECT id FROM tree)) \
              GROUP BY d ORDER BY d"
         )
         .select()
@@ -561,8 +655,12 @@ impl RoleDashboard {
 
         let mut top_uploaders = Vec::new();
         for row in db::query!(
-            "SELECT u.id, u.name, u.username, COUNT(f.id) AS n FROM files f JOIN users u ON u.id = f.user_id \
+            "WITH RECURSIVE tree(id) AS ( \
+               SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids}) \
+               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
+             SELECT u.id, u.name, u.username, COUNT(f.id) AS n FROM files f JOIN users u ON u.id = f.user_id \
              WHERE f.created_at >= NOW() - interval '30 days' \
+             AND ({all} OR f.folder_id IN (SELECT id FROM tree)) \
              GROUP BY u.id, u.name, u.username ORDER BY n DESC, u.id LIMIT 5"
         )
         .select()
