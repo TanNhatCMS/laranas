@@ -361,23 +361,25 @@ export default function Users() {
                 refreshKey={refreshKey}
                 toolbar={
                     <>
-                        <input
+                        <Input
                             value={name}
                             onChange={(e) => setName(e.target.value)}
                             placeholder="Tìm theo tên…"
-                            className="rounded-md border border-gray-300 px-3 py-1 text-sm"
+                            aria-label="Tìm theo tên"
+                            style={{ width: 220 }}
                         />
-                        <select
+                        <Select
                             aria-label="Sắp xếp"
                             value={sort}
-                            onChange={(e) => setSort(e.target.value)}
-                            className="rounded-md border border-gray-300 px-2 py-1 text-sm"
-                        >
-                            <option value="-created_at">Mới nhất</option>
-                            <option value="created_at">Cũ nhất</option>
-                            <option value="name">Tên A-Z</option>
-                            <option value="-name">Tên Z-A</option>
-                        </select>
+                            onChange={setSort}
+                            style={{ width: 150 }}
+                            options={[
+                                { value: '-created_at', label: 'Mới nhất' },
+                                { value: 'created_at', label: 'Cũ nhất' },
+                                { value: 'name', label: 'Tên A-Z' },
+                                { value: '-name', label: 'Tên Z-A' },
+                            ]}
+                        />
                         <Button
                             type="primary"
                             onClick={() => {

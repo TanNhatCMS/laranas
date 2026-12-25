@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import { Alert, Button, Empty, List, Progress, Statistic, Tag } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { apiPost, convertBytes } from '../../lib/api';
 import { formatTime } from '../AreaListing';
@@ -42,25 +43,30 @@ const fromEpoch = (seconds?: number | null) => (seconds ? new Date(seconds * 100
 const shortDay = (day: string) => day.split('-').reverse().slice(0, 2).join('/');
 
 function Meter({ value, label }: { value: number; label: string }) {
-    const level = value >= 90 ? 'danger' : value >= 70 ? 'warning' : undefined;
-    return <progress className="meter" value={value} max={100} aria-label={label} data-level={level} />;
+    const color = value >= 90 ? '#ff4d4f' : value >= 70 ? '#faad14' : undefined;
+    return <Progress percent={value} showInfo={false} strokeColor={color} aria-label={label} />;
 }
 
 function Stats({ items }: { items: [string, ReactNode, string?][] }) {
     return (
-        <dl className="stat-grid">
+        <div className="stat-grid">
             {items.map(([label, value, tone]) => (
-                <div key={label} className="stat">
-                    <dt>{label}</dt>
-                    <dd data-tone={tone}>{value}</dd>
+                <div key={label} className="stat" data-tone={tone}>
+                    <Statistic title={label} value={0} valueRender={() => value} />
                 </div>
             ))}
-        </dl>
+        </div>
     );
 }
 
 function Rows({ children, empty }: { children: ReactNode[]; empty: string }) {
-    return children.length > 0 ? <ul className="list-rows">{children}</ul> : <p className="muted">{empty}</p>;
+    return children.length > 0 ? (
+        <List size="small">
+            <ul className="list-rows">{children}</ul>
+        </List>
+    ) : (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} />
+    );
 }
 
 function More({ href, label = 'Xem tất cả' }: { href: string; label?: string }) {
@@ -115,9 +121,9 @@ function LoginRows({
                         {a.ip_address !== undefined && (a.ip_address ?? '—')}
                     </span>
                     <span>
-                        <span className="badge" data-tone={a.blocked ? 'danger' : a.successful ? 'success' : 'warning'}>
+                        <Tag color={a.blocked ? 'error' : a.successful ? 'success' : 'warning'}>
                             {a.blocked ? 'Bị chặn' : a.successful ? 'Thành công' : 'Thất bại'}
-                        </span>{' '}
+                        </Tag>{' '}
                         <span className="muted">{fromEpoch(a.observed_at)}</span>
                     </span>
                 </li>
@@ -177,11 +183,7 @@ function Notifications({ data }: { data: { unread: number; items: NotificationIt
     return (
         <>
             <Stats items={[['Chưa đọc', unread, unread > 0 ? 'warning' : undefined]]} />
-            {error && (
-                <p role="alert" className="notice" data-tone="danger">
-                    {error}
-                </p>
-            )}
+            {error && <Alert type="error" showIcon title={error} />}
             <Rows empty="Không có thông báo nào.">
                 {items.map((n) => (
                     <li key={n.id} data-unread={!n.read_at || undefined}>
@@ -192,23 +194,22 @@ function Notifications({ data }: { data: { unread: number; items: NotificationIt
                         <span>
                             <span className="muted">{formatTime(n.created_at)}</span>
                             {!n.read_at && (
-                                <button
-                                    type="button"
+                                <Button
+                                    size="small"
                                     onClick={() => void markRead([n.id])}
-                                    className="btn btn-sm"
                                     aria-label={`Đánh dấu đã đọc: ${n.title}`}
                                 >
                                     Đã đọc
-                                </button>
+                                </Button>
                             )}
                         </span>
                     </li>
                 ))}
             </Rows>
             {unread > 0 && (
-                <button type="button" onClick={() => void markRead()} className="btn btn-sm widget-more">
+                <Button size="small" onClick={() => void markRead()} className="widget-more">
                     Đánh dấu tất cả đã đọc
-                </button>
+                </Button>
             )}
         </>
     );
@@ -236,11 +237,7 @@ export const WIDGETS: Record<string, WidgetDef> = {
                     </span>
                 </p>
                 {d.quota_bytes > 0 && <Meter value={used} label={`Đã dùng ${used}%`} />}
-                {used >= 90 && (
-                    <p className="notice" data-tone="warning">
-                        Dung lượng sắp đầy
-                    </p>
-                )}
+                {used >= 90 && <Alert type="warning" showIcon title="Dung lượng sắp đầy" />}
                 <Rows empty="Chưa có tệp nào.">
                     {d.by_type.map((t) => (
                         <li key={t.type}>
@@ -298,9 +295,7 @@ export const WIDGETS: Record<string, WidgetDef> = {
                     {d.items.map((f) => (
                         <li key={f.id}>
                             <span>{f.name ?? '(không tên)'}</span>
-                            <span className="badge" data-tone={f.days_remaining <= 2 ? 'danger' : 'warning'}>
-                                còn {f.days_remaining} ngày
-                            </span>
+                            <Tag color={f.days_remaining <= 2 ? 'error' : 'warning'}>còn {f.days_remaining} ngày</Tag>
                         </li>
                     ))}
                 </Rows>
@@ -464,9 +459,7 @@ export const WIDGETS: Record<string, WidgetDef> = {
                 {d.checks.map((c) => (
                     <li key={c.name}>
                         <span>{c.label}</span>
-                        <span className="badge" data-tone={HEALTH_TONE[c.status] ?? 'danger'}>
-                            {c.short_summary || c.status}
-                        </span>
+                        <Tag color={HEALTH_TONE[c.status] ?? 'error'}>{c.short_summary || c.status}</Tag>
                     </li>
                 ))}
             </Rows>
@@ -492,14 +485,10 @@ export const WIDGETS: Record<string, WidgetDef> = {
                         <li key={disk.id} className="disk-row">
                             <span>
                                 {disk.name}{' '}
-                                <span className="badge" data-tone={disk.tier === 'cold' ? 'violet' : 'info'}>
+                                <Tag color={disk.tier === 'cold' ? 'purple' : 'blue'}>
                                     {disk.tier === 'cold' ? 'Lạnh' : 'Nóng'}
-                                </span>{' '}
-                                {disk.health_status !== 'online' && (
-                                    <span className="badge" data-tone="danger">
-                                        {disk.health_status}
-                                    </span>
-                                )}
+                                </Tag>{' '}
+                                {disk.health_status !== 'online' && <Tag color="error">{disk.health_status}</Tag>}
                             </span>
                             <span className="num">
                                 {disk.usage
@@ -569,9 +558,9 @@ export const WIDGETS: Record<string, WidgetDef> = {
                         <span>{TASK_LABEL[task] ?? task}</span>
                         {run ? (
                             <span title={run.error ?? undefined}>
-                                <span className="badge" data-tone={run.succeeded ? 'success' : 'danger'}>
+                                <Tag color={run.succeeded ? 'success' : 'error'}>
                                     {run.succeeded ? 'Thành công' : 'Lỗi'}
-                                </span>{' '}
+                                </Tag>{' '}
                                 <span className="muted">{formatTime(run.finished_at)}</span>
                             </span>
                         ) : (

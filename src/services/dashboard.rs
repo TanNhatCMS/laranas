@@ -218,24 +218,45 @@ async fn member_ids_for_sql(scope: &TeamScope) -> laravel::Result<Vec<String>> {
     })
 }
 
-/// Trang dashboard theo vai tro (`POST /api/v1/dashboard`). Du lieu loc o server: chi tinh widget
-/// cua vai tro, va moi widget tu gioi han pham vi (member chi thay du lieu cua minh).
+/// Trang dashboard (`POST /api/v1/dashboard`). View quyet dinh widget va pham vi hoat dong;
+/// vai tro thuc su quyet dinh pham vi du lieu nhom.
 /// Widget nhom tinh theo `TeamScope`: manager chi thay cac drive minh quan ly, admin thay toan he thong.
 pub struct RoleDashboard;
 
 impl RoleDashboard {
     /// `{role, widgets: {key: {data} | {error}}}`. Mot widget loi chi tra `error` cho widget do.
     pub async fn widgets(user: &User, role: GlobalRole) -> Value {
+        Self::widgets_for_view(user, role, None).await
+    }
+
+    pub async fn widgets_for_view(user: &User, role: GlobalRole, view: Option<GlobalRole>) -> Value {
         let mut out = serde_json::Map::new();
         let nothing = TeamScope::Drives(Vec::new());
         let scope = TeamScope::for_role(user.id, role).await;
-        for key in widgets_for(role) {
+        let keys = match view {
+            None => widgets_for(role),
+            Some(GlobalRole::Member) => MEMBER_WIDGETS.to_vec(),
+            Some(GlobalRole::Manager) => [vec!["activity"], MANAGER_WIDGETS.to_vec()].concat(),
+            Some(GlobalRole::Admin) => [vec!["activity"], MANAGER_WIDGETS.to_vec(), ADMIN_WIDGETS.to_vec()].concat(),
+        };
+        let activity_role = view.unwrap_or(role);
+        for key in keys {
             // Khong doc duoc pham vi: chi widget nhom bao loi, khong bao gio lui ve toan he thong.
             let result = match &scope {
-                Err(err) if key == "activity" || MANAGER_WIDGETS.contains(&key) => {
+                Err(err)
+                    if (key == "activity" && activity_role != GlobalRole::Member) || MANAGER_WIDGETS.contains(&key) =>
+                {
                     Err(laravel::Error::msg(format!("team scope: {err}")))
                 }
-                scope => Box::pin(Self::widget(key, user, role, scope.as_ref().unwrap_or(&nothing))).await,
+                scope => {
+                    Box::pin(Self::widget(
+                        key,
+                        user,
+                        activity_role,
+                        scope.as_ref().unwrap_or(&nothing),
+                    ))
+                    .await
+                }
             };
             let value = match result {
                 Ok(data) => json!({ "data": data }),

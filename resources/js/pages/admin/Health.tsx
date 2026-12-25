@@ -1,3 +1,4 @@
+import { Alert, Card, List, Table, Tag } from 'antd';
 import { formatTime } from '../../components/AreaListing';
 import AdminShell from '../../components/AdminShell';
 
@@ -30,7 +31,7 @@ const STATUS_LABEL: Record<string, string> = {
 function statusTone(status: string): string {
     if (status === 'ok') return 'success';
     if (status === 'warning' || status === 'skipped') return 'warning';
-    return 'danger';
+    return 'error';
 }
 
 /** Kết quả kiểm tra sức khỏe hệ thống mới nhất (chỉ admin). */
@@ -49,50 +50,49 @@ export default function Health({
         >
             <div className="stack">
                 {snapshot ? (
-                    <div className="table-shell">
-                        <table className="data-table">
-                            <thead>
-                                <tr>
-                                    <th>Kiểm tra</th>
-                                    <th>Trạng thái</th>
-                                    <th>Tóm tắt</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {snapshot.check_results.map((check) => (
-                                    <tr key={check.name}>
-                                        <td>{check.label}</td>
-                                        <td>
-                                            <span className="badge" data-tone={statusTone(check.status)}>
-                                                {STATUS_LABEL[check.status] ?? check.status}
-                                            </span>
-                                        </td>
-                                        <td>{check.short_summary || check.notification_message || '—'}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                    <Table<CheckResult>
+                        rowKey="name"
+                        dataSource={snapshot.check_results}
+                        pagination={false}
+                        scroll={{ x: 'max-content' }}
+                        columns={[
+                            { title: 'Kiểm tra', dataIndex: 'label', key: 'label' },
+                            {
+                                title: 'Trạng thái',
+                                key: 'status',
+                                render: (_, check) => (
+                                    <Tag color={statusTone(check.status)}>
+                                        {STATUS_LABEL[check.status] ?? check.status}
+                                    </Tag>
+                                ),
+                            },
+                            {
+                                title: 'Tóm tắt',
+                                key: 'summary',
+                                render: (_, check) => check.short_summary || check.notification_message || '—',
+                            },
+                        ]}
+                    />
                 ) : (
-                    <p className="notice" data-tone="warning">
-                        Chưa có kết quả kiểm tra nào.
-                    </p>
+                    <Alert type="warning" showIcon title="Chưa có kết quả kiểm tra nào." />
                 )}
-                <section className="card" aria-labelledby="optimizer-tools">
-                    <h2 id="optimizer-tools" className="section-title">
-                        Công cụ tối ưu ảnh
-                    </h2>
-                    <ul className="list-rows">
-                        {optimizer_tools.map((tool) => (
-                            <li key={tool.name}>
-                                <span>{tool.name}</span>
-                                <span className="badge" data-tone={tool.available ? 'success' : 'danger'}>
-                                    {tool.available ? 'Có sẵn' : 'Không tìm thấy'}
-                                </span>
-                            </li>
-                        ))}
-                    </ul>
-                </section>
+                <Card title="Công cụ tối ưu ảnh">
+                    <List
+                        dataSource={optimizer_tools}
+                        locale={{ emptyText: 'Không có công cụ nào.' }}
+                        renderItem={(tool) => (
+                            <List.Item
+                                extra={
+                                    <Tag color={tool.available ? 'success' : 'error'}>
+                                        {tool.available ? 'Có sẵn' : 'Không tìm thấy'}
+                                    </Tag>
+                                }
+                            >
+                                {tool.name}
+                            </List.Item>
+                        )}
+                    />
+                </Card>
             </div>
         </AdminShell>
     );

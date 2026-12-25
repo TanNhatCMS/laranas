@@ -1,8 +1,7 @@
-import { Button, Popconfirm } from 'antd';
+import { Alert, Button, Popconfirm, Table, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
 import { formatTime } from '../../components/AreaListing';
-import Spinner from '../../components/Spinner';
 import { apiPost } from '../../lib/api';
 
 interface Run {
@@ -101,87 +100,88 @@ export default function Maintenance() {
             description="Tác vụ chạy qua hàng đợi, cần queue worker đang chạy."
             actions={<Button onClick={() => void load()}>Tải lại</Button>}
         >
-            {notice && (
-                <p role="status" className="notice" data-tone="success">
-                    {notice}
-                </p>
-            )}
-            {error && (
-                <p role="alert" className="notice" data-tone="danger">
-                    {error}
-                </p>
-            )}
-            <div className="table-shell">
-                <table className="data-table">
-                    <thead>
-                        <tr>
-                            <th>Tác vụ</th>
-                            <th>Lần chạy gần nhất</th>
-                            <th>Thao tác</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {tasks.map((task) => {
+            {notice && <Alert type="success" showIcon title={notice} style={{ marginBottom: 16 }} />}
+            {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
+            <Table<string>
+                rowKey={(task) => task}
+                dataSource={tasks}
+                pagination={false}
+                loading={loading}
+                scroll={{ x: 'max-content' }}
+                columns={[
+                    {
+                        title: 'Tác vụ',
+                        key: 'task',
+                        render: (_, task) => (
+                            <>
+                                <strong>{TASK_INFO[task]?.label ?? task}</strong>
+                                <div>
+                                    <Typography.Text type="secondary">{TASK_INFO[task]?.help}</Typography.Text>
+                                </div>
+                            </>
+                        ),
+                    },
+                    {
+                        title: 'Lần chạy gần nhất',
+                        key: 'latest',
+                        render: (_, task) => {
                             const latest = data?.latest[task];
-                            return (
-                                <tr key={task}>
-                                    <td>
-                                        <strong>{TASK_INFO[task]?.label ?? task}</strong>
-                                        <div className="text-xs text-gray-500">{TASK_INFO[task]?.help}</div>
-                                    </td>
-                                    <td>
-                                        {latest
-                                            ? `${formatTime(latest.finished_at)} · ${latest.succeeded ? 'Thành công' : 'Lỗi'}`
-                                            : 'Chưa chạy lần nào'}
-                                    </td>
-                                    <td>
-                                        <Popconfirm
-                                            title={`Chạy "${TASK_INFO[task]?.label ?? task}" ngay bây giờ?`}
-                                            okText="Chạy"
-                                            cancelText="Hủy"
-                                            onConfirm={() => void run(task)}
-                                        >
-                                            <Button size="small">Chạy ngay</Button>
-                                        </Popconfirm>
-                                    </td>
-                                </tr>
+                            return latest ? (
+                                <>
+                                    {formatTime(latest.finished_at)}{' '}
+                                    <Tag color={latest.succeeded ? 'success' : 'error'}>
+                                        {latest.succeeded ? 'Thành công' : 'Lỗi'}
+                                    </Tag>
+                                </>
+                            ) : (
+                                'Chưa chạy lần nào'
                             );
-                        })}
-                    </tbody>
-                </table>
-            </div>
-            <h2 className="mt-4 text-base font-semibold">Lịch sử chạy</h2>
-            {loading ? (
-                <Spinner />
-            ) : (
-                <div className="table-shell">
-                    <table className="data-table">
-                        <thead>
-                            <tr>
-                                <th>Xong lúc</th>
-                                <th>Tác vụ</th>
-                                <th>Kết quả</th>
-                                <th>Chi tiết</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {(data?.runs ?? []).map((r) => (
-                                <tr key={r.id}>
-                                    <td>{formatTime(r.finished_at)}</td>
-                                    <td>{TASK_INFO[r.task]?.label ?? r.task}</td>
-                                    <td>{r.succeeded ? 'Thành công' : 'Lỗi'}</td>
-                                    <td className="text-xs">{reportText(r)}</td>
-                                </tr>
-                            ))}
-                            {(data?.runs ?? []).length === 0 && (
-                                <tr>
-                                    <td colSpan={4}>Chưa có lần chạy nào.</td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            )}
+                        },
+                    },
+                    {
+                        title: 'Thao tác',
+                        key: 'actions',
+                        render: (_, task) => (
+                            <Popconfirm
+                                title={`Chạy "${TASK_INFO[task]?.label ?? task}" ngay bây giờ?`}
+                                okText="Chạy"
+                                cancelText="Hủy"
+                                onConfirm={() => void run(task)}
+                            >
+                                <Button size="small">Chạy ngay</Button>
+                            </Popconfirm>
+                        ),
+                    },
+                ]}
+            />
+            <Typography.Title level={4} style={{ marginTop: 24 }}>
+                Lịch sử chạy
+            </Typography.Title>
+            <Table<Run>
+                rowKey="id"
+                dataSource={data?.runs ?? []}
+                loading={loading}
+                pagination={false}
+                scroll={{ x: 'max-content' }}
+                locale={{ emptyText: 'Chưa có lần chạy nào.' }}
+                columns={[
+                    {
+                        title: 'Xong lúc',
+                        dataIndex: 'finished_at',
+                        key: 'finished',
+                        render: (value: string) => formatTime(value),
+                    },
+                    { title: 'Tác vụ', key: 'task', render: (_, r) => TASK_INFO[r.task]?.label ?? r.task },
+                    {
+                        title: 'Kết quả',
+                        key: 'result',
+                        render: (_, r) => (
+                            <Tag color={r.succeeded ? 'success' : 'error'}>{r.succeeded ? 'Thành công' : 'Lỗi'}</Tag>
+                        ),
+                    },
+                    { title: 'Chi tiết', key: 'details', render: (_, r) => reportText(r) },
+                ]}
+            />
         </AdminShell>
     );
 }

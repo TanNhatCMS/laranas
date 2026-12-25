@@ -4,7 +4,7 @@ use laravel::http::Redirect;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::http::respond;
+use crate::http::{respond, validate};
 use crate::models::User;
 use crate::services::dashboard::{DashboardService, RoleDashboard};
 use crate::services::role_policy::{GlobalRole, RolePolicy};
@@ -36,11 +36,26 @@ pub async fn redirect(Authenticated(user): Authenticated<User>) -> laravel::Resu
     Ok(Redirect::to(target).into_response())
 }
 
-/// POST /api/v1/dashboard — widget cua vai tro nguoi goi: `{role, widgets: {key: {data}|{error}}}`.
-/// Vai tro lay tu DB, khong tu body: client khong xin duoc widget cua vai tro cao hon.
-pub async fn widgets(Authenticated(user): Authenticated<User>) -> respond::ApiResult {
+/// POST /api/v1/dashboard — `view` chon dashboard member, manager hoac admin; bo trong giu API cu.
+/// Vai tro lay tu DB; client khong the xin dashboard cao hon vai tro cua minh.
+pub async fn widgets(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     let role = RolePolicy::role_of(user.id).await?;
-    Ok(respond::ok(RoleDashboard::widgets(&user, role).await))
+    let body = validate::body(&request).await;
+    let view = match body.get("view") {
+        None => None,
+        Some(value) => match value.as_str().and_then(GlobalRole::parse) {
+            Some(view) => Some(view),
+            None => return Ok(respond::bad_request("Dashboard không hợp lệ.")),
+        },
+    };
+    if matches!(
+        (role, view),
+        (GlobalRole::Member, Some(GlobalRole::Manager | GlobalRole::Admin))
+            | (GlobalRole::Manager, Some(GlobalRole::Admin))
+    ) {
+        return Ok(respond::forbidden(messages::permission_denied()));
+    }
+    Ok(respond::ok(RoleDashboard::widgets_for_view(&user, role, view).await))
 }
 
 /// Trang dashboard chi render khung; du lieu tai qua `POST /api/v1/dashboard`.

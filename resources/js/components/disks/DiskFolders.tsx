@@ -1,3 +1,4 @@
+import { Alert, Button, Card, Empty, Input, List, Select, Space, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { apiPost } from '../../lib/api';
 import type { StorageDisk, User } from '../../types/models';
@@ -17,8 +18,6 @@ export const ROLE_LABEL: Record<FolderRole, string> = {
     editor: 'Chỉnh sửa',
     viewer: 'Chỉ xem',
 };
-
-const inputCls = 'rounded-md border border-gray-300 px-2 py-1 text-sm';
 
 export function pageItems(value: unknown): User[] {
     if (Array.isArray(value)) return value as User[];
@@ -104,112 +103,116 @@ export default function DiskFolders({ disk }: { disk: StorageDisk }) {
     }
 
     return (
-        <section aria-label={`Thư mục trên ổ ${disk.name}`} className="mt-3 rounded bg-gray-50 p-3 text-sm">
-            <h3 className="mb-2 font-medium">Thư mục trên ổ đĩa</h3>
-            {message && <p className="mb-2 text-xs text-green-700">{message}</p>}
-            {error && (
-                <p role="alert" className="mb-2 text-xs text-red-700">
-                    {error}
-                </p>
-            )}
-            <form onSubmit={createFolder} className="mb-3 flex gap-2">
-                <input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Tên thư mục mới"
-                    aria-label="Tên thư mục mới"
-                    className={`${inputCls} flex-1`}
-                />
-                <button type="submit" className="rounded-md bg-blue-600 px-3 py-1 text-white">
-                    Tạo thư mục
-                </button>
-            </form>
-            {folders.length === 0 && <p className="text-xs text-gray-500">Chưa có thư mục nào trên ổ này.</p>}
-            <ul className="space-y-3">
-                {folders.map((folder) => {
-                    const pick = picks[folder.id] ?? { userId: '', role: 'editor' as FolderRole };
-                    return (
-                        <li key={folder.id} className="rounded border border-gray-200 bg-white p-2">
-                            <p className="font-medium">{folder.name}</p>
-                            <ul className="my-1 space-y-1">
-                                {membersOf(folder).map(({ user, role }) => (
-                                    <li key={`${user.id}-${role}`} className="flex items-center gap-2 text-xs">
-                                        <span className="flex-1">
-                                            {user.name} ({user.username})
-                                        </span>
-                                        <select
-                                            aria-label={`Vai trò của ${user.username}`}
-                                            value={role}
-                                            onChange={(e) =>
-                                                setMember(folder.id, user.id, e.target.value as FolderRole)
-                                            }
-                                            className={inputCls}
-                                        >
-                                            {(Object.keys(ROLE_LABEL) as FolderRole[]).map((r) => (
-                                                <option key={r} value={r}>
-                                                    {ROLE_LABEL[r]}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <button
-                                            type="button"
-                                            onClick={() => setMember(folder.id, user.id, null)}
-                                            className="text-red-600 hover:underline"
-                                        >
-                                            Gỡ
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                            <div className="flex flex-wrap gap-2">
-                                <select
-                                    aria-label={`Người dùng cho ${folder.name}`}
-                                    value={pick.userId}
-                                    onChange={(e) =>
-                                        setPicks((prev) => ({
-                                            ...prev,
-                                            [folder.id]: { ...pick, userId: e.target.value },
-                                        }))
-                                    }
-                                    className={inputCls}
-                                >
-                                    <option value="">Chọn người dùng</option>
-                                    {users.map((u) => (
-                                        <option key={u.id} value={u.id}>
-                                            {u.name} ({u.username})
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
-                                    aria-label={`Vai trò mới cho ${folder.name}`}
-                                    value={pick.role}
-                                    onChange={(e) =>
-                                        setPicks((prev) => ({
-                                            ...prev,
-                                            [folder.id]: { ...pick, role: e.target.value as FolderRole },
-                                        }))
-                                    }
-                                    className={inputCls}
-                                >
-                                    {(Object.keys(ROLE_LABEL) as FolderRole[]).map((r) => (
-                                        <option key={r} value={r}>
-                                            {ROLE_LABEL[r]}
-                                        </option>
-                                    ))}
-                                </select>
-                                <button
-                                    type="button"
-                                    disabled={!pick.userId}
-                                    onClick={() => setMember(folder.id, Number(pick.userId), pick.role)}
-                                    className="rounded-md bg-gray-200 px-2 py-1 disabled:opacity-50"
-                                >
-                                    Gán
-                                </button>
-                            </div>
-                        </li>
-                    );
-                })}
-            </ul>
+        <section aria-label={`Thư mục trên ổ ${disk.name}`} className="disk-subpanel">
+            <Card size="small" title="Thư mục trên ổ đĩa">
+                <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                    {message && <Alert type="success" showIcon title={message} />}
+                    {error && <Alert type="error" showIcon title={error} />}
+                    <form onSubmit={createFolder} className="disk-folder-create">
+                        <Input
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            placeholder="Tên thư mục mới"
+                            aria-label="Tên thư mục mới"
+                        />
+                        <Button type="primary" htmlType="submit" disabled={!name.trim()}>
+                            Tạo thư mục
+                        </Button>
+                    </form>
+                    {folders.length === 0 ? (
+                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có thư mục nào trên ổ này." />
+                    ) : (
+                        <List
+                            dataSource={folders}
+                            split={false}
+                            renderItem={(folder) => {
+                                const pick = picks[folder.id] ?? { userId: '', role: 'editor' as FolderRole };
+                                return (
+                                    <List.Item className="disk-folder-item">
+                                        <Card size="small" title={folder.name} style={{ width: '100%' }}>
+                                            <List
+                                                size="small"
+                                                dataSource={membersOf(folder)}
+                                                locale={{ emptyText: 'Chưa có thành viên.' }}
+                                                renderItem={({ user, role }) => (
+                                                    <List.Item
+                                                        className="disk-folder-member"
+                                                        key={`${user.id}-${role}`}
+                                                    >
+                                                        <Typography.Text>
+                                                            {user.name} ({user.username})
+                                                        </Typography.Text>
+                                                        <Space wrap>
+                                                            <Select
+                                                                aria-label={`Vai trò của ${user.username}`}
+                                                                value={role}
+                                                                onChange={(value: FolderRole) =>
+                                                                    setMember(folder.id, user.id, value)
+                                                                }
+                                                                style={{ width: 160 }}
+                                                                options={(Object.keys(ROLE_LABEL) as FolderRole[]).map(
+                                                                    (value) => ({ value, label: ROLE_LABEL[value] }),
+                                                                )}
+                                                            />
+                                                            <Button
+                                                                danger
+                                                                onClick={() => setMember(folder.id, user.id, null)}
+                                                            >
+                                                                Gỡ
+                                                            </Button>
+                                                        </Space>
+                                                    </List.Item>
+                                                )}
+                                            />
+                                            <Space wrap className="disk-folder-assign">
+                                                <Select
+                                                    aria-label={`Người dùng cho ${folder.name}`}
+                                                    value={pick.userId}
+                                                    onChange={(value: string) =>
+                                                        setPicks((prev) => ({
+                                                            ...prev,
+                                                            [folder.id]: { ...pick, userId: value },
+                                                        }))
+                                                    }
+                                                    style={{ width: 200 }}
+                                                    options={[
+                                                        { value: '', label: 'Chọn người dùng' },
+                                                        ...users.map((u) => ({
+                                                            value: String(u.id),
+                                                            label: `${u.name} (${u.username})`,
+                                                        })),
+                                                    ]}
+                                                />
+                                                <Select
+                                                    aria-label={`Vai trò mới cho ${folder.name}`}
+                                                    value={pick.role}
+                                                    onChange={(value: FolderRole) =>
+                                                        setPicks((prev) => ({
+                                                            ...prev,
+                                                            [folder.id]: { ...pick, role: value },
+                                                        }))
+                                                    }
+                                                    style={{ width: 160 }}
+                                                    options={(Object.keys(ROLE_LABEL) as FolderRole[]).map((value) => ({
+                                                        value,
+                                                        label: ROLE_LABEL[value],
+                                                    }))}
+                                                />
+                                                <Button
+                                                    disabled={!pick.userId}
+                                                    onClick={() => setMember(folder.id, Number(pick.userId), pick.role)}
+                                                >
+                                                    Gán
+                                                </Button>
+                                            </Space>
+                                        </Card>
+                                    </List.Item>
+                                );
+                            }}
+                        />
+                    )}
+                </Space>
+            </Card>
         </section>
     );
 }

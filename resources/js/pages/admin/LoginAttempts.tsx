@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Input, Select } from 'antd';
 import AreaListing from '../../components/AreaListing';
 import { attemptColumns, type AttemptRow } from '../../components/loginAttempts';
 
@@ -16,23 +17,24 @@ export default function LoginAttempts() {
             params={{ 'filter[user_id]': userId.trim() || undefined, 'filter[blocked]': blocked || undefined }}
             toolbar={
                 <>
-                    <input
+                    <Input
                         value={userId}
                         onChange={(e) => setUserId(e.target.value)}
                         placeholder="ID người dùng"
                         inputMode="numeric"
-                        className="rounded-md border border-gray-300 px-3 py-1 text-sm"
+                        style={{ width: 200 }}
                     />
-                    <select
+                    <Select
                         aria-label="Lọc theo trạng thái chặn"
                         value={blocked}
-                        onChange={(e) => setBlocked(e.target.value)}
-                        className="rounded-md border border-gray-300 px-2 py-1 text-sm"
-                    >
-                        <option value="">Tất cả</option>
-                        <option value="true">Bị chặn</option>
-                        <option value="false">Không bị chặn</option>
-                    </select>
+                        onChange={setBlocked}
+                        style={{ width: 170 }}
+                        options={[
+                            { value: '', label: 'Tất cả' },
+                            { value: 'true', label: 'Bị chặn' },
+                            { value: 'false', label: 'Không bị chặn' },
+                        ]}
+                    />
                 </>
             }
             emptyText="Chưa có lần đăng nhập nào."

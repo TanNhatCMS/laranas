@@ -50,7 +50,10 @@ describe('role dashboards', () => {
         render(<MemberDashboard />);
         expect(await screen.findByRole('region', { name: 'Dung lượng' })).toBeTruthy();
         expect(screen.getByText('photo.png')).toBeTruthy();
-        expect(fetch).toHaveBeenCalledWith('/api/v1/dashboard', expect.objectContaining({ method: 'POST' }));
+        expect(fetch).toHaveBeenCalledWith(
+            '/api/v1/dashboard',
+            expect.objectContaining({ method: 'POST', body: JSON.stringify({ view: 'member' }) }),
+        );
     });
 
     it('warns when the quota is nearly full', async () => {
@@ -60,7 +63,7 @@ describe('role dashboards', () => {
     });
 
     it('tells a manager without a drive what to do, and names people in team activity without an IP', async () => {
-        serve({
+        const fetch = serve({
             activity: {
                 data: {
                     scope: 'team',
@@ -71,6 +74,10 @@ describe('role dashboards', () => {
         });
         render(<ManagerDashboard no_team />);
         expect((await screen.findByRole('status')).textContent).toContain('Bạn chưa được giao drive nào');
+        expect(fetch).toHaveBeenCalledWith(
+            '/api/v1/dashboard',
+            expect.objectContaining({ body: JSON.stringify({ view: 'manager' }) }),
+        );
         expect((await screen.findByRole('region', { name: 'Hoạt động gần đây' })).textContent).toContain('Bình');
         const logins = screen.getByRole('region', { name: 'Đăng nhập thất bại (7 ngày)' });
         expect(logins.textContent).toContain('binh');
@@ -78,13 +85,17 @@ describe('role dashboards', () => {
     });
 
     it('shows a failed widget as its own error and keeps the others', async () => {
-        serve({
+        const fetch = serve({
             security: { error: 'Không tải được mục này.' },
             users: { data: { total: 10, active_30d: 4, by_role: { admin: 1, manager: 2, member: 7 } } },
             unknown_widget: { data: {} },
         });
         render(<AdminDashboard />);
         const security = await screen.findByRole('region', { name: 'Bảo mật' });
+        expect(fetch).toHaveBeenCalledWith(
+            '/api/v1/dashboard',
+            expect.objectContaining({ body: JSON.stringify({ view: 'admin' }) }),
+        );
         expect(security.textContent).toContain('Không tải được mục này.');
         expect(screen.getByRole('region', { name: 'Người dùng' }).textContent).toContain('10');
         expect(screen.queryAllByRole('region')).toHaveLength(2);

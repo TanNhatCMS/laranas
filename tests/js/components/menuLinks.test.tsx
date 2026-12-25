@@ -5,14 +5,14 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { stubAntdBrowserApis } from '../antdEnv';
 
 const visit = vi.hoisted(() => vi.fn());
-const page = vi.hoisted(() => ({ role: 'member' as string }));
+const page = vi.hoisted(() => ({ role: 'member' as string, url: '/admin/users' }));
 
 vi.mock('@inertiajs/react', () => ({
     router: { visit },
     Head: () => null,
     usePage: () => ({
         props: { auth: { user: { name: 'Test', username: 'test' }, role: page.role } },
-        url: '/admin/users',
+        url: page.url,
     }),
     Link: ({ href, children, ...rest }: { href: string; children: ReactNode; className?: string }) => (
         <a href={href} {...rest}>
@@ -48,6 +48,38 @@ beforeAll(stubAntdBrowserApis);
 afterEach(() => {
     cleanup();
     visit.mockClear();
+    page.url = '/admin/users';
+});
+
+it('shows manager navigation and keeps admin access for admins', () => {
+    page.role = 'manager';
+    page.url = '/manager/share-links';
+    const view = render(<AdminShell title="Liên kết chia sẻ">nội dung</AdminShell>);
+    const nav = screen.getByRole('navigation', { name: 'Quản lý' });
+    expect(within(nav).getByRole('link', { name: 'Liên kết chia sẻ' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('link', { name: 'Quản trị' })).toBeNull();
+    page.role = 'admin';
+    view.rerender(<AdminShell title="Liên kết chia sẻ">nội dung</AdminShell>);
+    expect(screen.getByRole('link', { name: 'Quản trị' }).getAttribute('href')).toBe('/admin/dashboard');
+});
+
+it('shows personal navigation on member pages for every role', () => {
+    page.role = 'member';
+    page.url = '/member/dashboard';
+    const view = render(<AdminShell title="Không gian của tôi">nội dung</AdminShell>);
+    const nav = screen.getByRole('navigation', { name: 'Cá nhân' });
+    expect(within(nav).getByRole('link', { name: 'Không gian của tôi' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Liên kết chia sẻ' }).getAttribute('href')).toBe('/share-links');
+    expect(screen.queryByRole('link', { name: 'Quản trị' })).toBeNull();
+    page.role = 'admin';
+    page.url = '/security/logins';
+    view.rerender(<AdminShell title="Lịch sử đăng nhập">nội dung</AdminShell>);
+    expect(
+        within(screen.getByRole('navigation', { name: 'Cá nhân' }))
+            .getByRole('link', { name: 'Đăng nhập của tôi' })
+            .getAttribute('aria-current'),
+    ).toBe('page');
+    expect(screen.getByRole('link', { name: 'Quản trị' }).getAttribute('href')).toBe('/admin/dashboard');
 });
 
 describe.each(['member', 'manager', 'admin'] as const)('menu links for %s (Requirement 12.14)', (role) => {
@@ -77,15 +109,14 @@ describe.each(['member', 'manager', 'admin'] as const)('menu links for %s (Requi
         if (role !== 'admin') expect(nav.textContent).not.toContain('Quản trị');
     });
 
-    it('AdminShell marks the current section in the dock and the current page in the rail', () => {
+    it('AdminShell marks the current page in navigation', () => {
         page.role = role;
         render(<AdminShell title="Người dùng">nội dung</AdminShell>);
-        const dock = screen.getByRole('navigation', { name: 'Điều hướng' });
         if (role === 'admin') {
-            expect(within(dock).getByRole('link', { name: 'Quản trị' }).getAttribute('aria-current')).toBe('page');
             const rail = screen.getByRole('navigation', { name: 'Quản trị' });
             expect(within(rail).getByRole('link', { name: 'Người dùng' }).getAttribute('aria-current')).toBe('page');
         } else {
+            const dock = screen.getByRole('navigation', { name: 'Điều hướng' });
             expect(within(dock).queryByRole('link', { name: 'Quản trị' })).toBeNull();
         }
     });

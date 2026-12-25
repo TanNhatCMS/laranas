@@ -1,3 +1,4 @@
+import { Button, Select } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiPost, convertBytes } from '../../lib/api';
@@ -25,8 +26,6 @@ export function migrationPercent(m: DiskMigration): number {
     if (m.total_files <= 0) return m.status === 'completed' ? 100 : 0;
     return Math.min(100, Math.round(((m.moved_files + m.failed_files) / m.total_files) * 100));
 }
-
-const selectCls = 'w-full rounded-md border border-gray-300 px-3 py-2 text-sm';
 
 export default function MigrationProgress({ disks }: MigrationProgressProps) {
     const [migrations, setMigrations] = useState<DiskMigration[]>([]);
@@ -102,33 +101,29 @@ export default function MigrationProgress({ disks }: MigrationProgressProps) {
             >
                 <label className="min-w-40 flex-1 text-sm">
                     Ổ nguồn
-                    <select value={source} onChange={(e) => setSource(e.target.value)} required className={selectCls}>
-                        <option value="">Chọn ổ nguồn</option>
+                    <Select value={source} onChange={(value: string) => setSource(value)} style={{ minWidth: 160 }}>
+                        <Select.Option value="">Chọn ổ nguồn</Select.Option>
                         {disks.map((d) => (
-                            <option key={d.id} value={d.id}>
+                            <Select.Option key={d.id} value={String(d.id)}>
                                 {d.name}
-                            </option>
+                            </Select.Option>
                         ))}
-                    </select>
+                    </Select>
                 </label>
                 <label className="min-w-40 flex-1 text-sm">
                     Ổ đích
-                    <select value={target} onChange={(e) => setTarget(e.target.value)} required className={selectCls}>
-                        <option value="">Chọn ổ đích</option>
+                    <Select value={target} onChange={(value: string) => setTarget(value)} style={{ minWidth: 160 }}>
+                        <Select.Option value="">Chọn ổ đích</Select.Option>
                         {disks.map((d) => (
-                            <option key={d.id} value={d.id}>
+                            <Select.Option key={d.id} value={String(d.id)}>
                                 {d.name}
-                            </option>
+                            </Select.Option>
                         ))}
-                    </select>
+                    </Select>
                 </label>
-                <button
-                    type="submit"
-                    disabled={busy || !source || !target}
-                    className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-                >
+                <Button type="primary" htmlType="submit" disabled={busy || !source || !target}>
                     Bắt đầu di chuyển
-                </button>
+                </Button>
             </form>
 
             {migrations.length === 0 ? (
@@ -161,13 +156,9 @@ export default function MigrationProgress({ disks }: MigrationProgressProps) {
                                         {convertBytes(m.bytes_moved)}
                                     </span>
                                     {isActiveMigration(m) && (
-                                        <button
-                                            type="button"
-                                            onClick={() => void cancel(m)}
-                                            className="rounded border border-red-300 px-2 py-1 text-red-700"
-                                        >
+                                        <Button danger onClick={() => void cancel(m)}>
                                             Hủy
-                                        </button>
+                                        </Button>
                                     )}
                                 </div>
                             </li>

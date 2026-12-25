@@ -1,4 +1,4 @@
-import { Alert, Button, Input, InputNumber, Modal, Popconfirm, Select, Space } from 'antd';
+import { Alert, Button, Input, InputNumber, Modal, Popconfirm, Select, Space, Table } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
 import Spinner from '../../components/Spinner';
@@ -206,53 +206,45 @@ export default function SharedDrives() {
                     </span>
                 )}
             </div>
-            {error && (
-                <p role="alert" className="notice" data-tone="danger">
-                    {error}
-                </p>
-            )}
-            {loading ? (
-                <Spinner />
-            ) : (
-                <div className="table-shell">
-                    <table className="data-table">
-                        <thead>
-                            <tr>
-                                <th>Tên</th>
-                                <th>Đã dùng</th>
-                                <th>Hạn mức</th>
-                                <th>Số tệp</th>
-                                <th>Thao tác</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {drives.map((drive) => (
-                                <tr key={drive.id}>
-                                    <td>{drive.name}</td>
-                                    <td>{convertBytes(drive.used_bytes)}</td>
-                                    <td>{convertBytes(drive.quota_bytes)}</td>
-                                    <td>{drive.file_count}</td>
-                                    <td>
-                                        <Space size="small">
-                                            <Button size="small" onClick={() => void openMembers(drive)}>
-                                                Thành viên
-                                            </Button>
-                                            <Button size="small" onClick={() => openQuota(drive)}>
-                                                Hạn mức
-                                            </Button>
-                                        </Space>
-                                    </td>
-                                </tr>
-                            ))}
-                            {drives.length === 0 && (
-                                <tr>
-                                    <td colSpan={5}>Chưa có drive dùng chung nào.</td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            )}
+            {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
+            <Table<Drive>
+                rowKey="id"
+                loading={loading}
+                dataSource={drives}
+                pagination={false}
+                scroll={{ x: 'max-content' }}
+                locale={{ emptyText: 'Chưa có drive dùng chung nào.' }}
+                columns={[
+                    { title: 'Tên', dataIndex: 'name', key: 'name' },
+                    {
+                        title: 'Đã dùng',
+                        dataIndex: 'used_bytes',
+                        key: 'used',
+                        render: (value: number) => convertBytes(value),
+                    },
+                    {
+                        title: 'Hạn mức',
+                        dataIndex: 'quota_bytes',
+                        key: 'quota',
+                        render: (value: number) => convertBytes(value),
+                    },
+                    { title: 'Số tệp', dataIndex: 'file_count', key: 'files' },
+                    {
+                        title: 'Thao tác',
+                        key: 'actions',
+                        render: (_, drive) => (
+                            <Space size="small">
+                                <Button size="small" onClick={() => void openMembers(drive)}>
+                                    Thành viên
+                                </Button>
+                                <Button size="small" onClick={() => openQuota(drive)}>
+                                    Hạn mức
+                                </Button>
+                            </Space>
+                        ),
+                    },
+                ]}
+            />
 
             <Modal
                 open={quotaDrive !== null}

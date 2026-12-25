@@ -131,6 +131,17 @@ async fn dashboard_counts_only_the_managed_drives(app: Application) -> laravel::
     // The admin goes first: cached system-wide numbers must not reach the manager.
     let all = widgets(&app, &admin).await;
     let team = widgets(&app, &manager).await;
+    let manager_view = app
+        .post("/api/v1/dashboard")
+        .acting_as(&manager)
+        .json(json!({ "view": "manager" }))
+        .await
+        .assert_ok()
+        .json()["data"]["widgets"]
+        .clone();
+    assert_eq!(manager_view["team_kpis"]["data"], team["team_kpis"]["data"]);
+    assert_eq!(manager_view["failed_logins"]["data"], team["failed_logins"]["data"]);
+    assert!(manager_view.get("storage").is_none());
 
     assert_eq!(
         team["team_kpis"]["data"],

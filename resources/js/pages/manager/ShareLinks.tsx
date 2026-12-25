@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react';
-import { Button, Popconfirm } from 'antd';
+import { Alert, Button, Popconfirm, Select, Tag } from 'antd';
 import { useState } from 'react';
 import AreaListing, { formatTime, type Column } from '../../components/AreaListing';
 import { apiPost } from '../../lib/api';
@@ -25,7 +25,12 @@ const columns: Column<ShareLinkRow>[] = [
     { header: 'Loại', cell: (r) => (r.shareable_type === 'folder' ? 'Thư mục' : 'Tệp') },
     { header: 'Quyền', cell: (r) => r.role },
     { header: 'Hết hạn', cell: (r) => formatTime(r.expires_at) },
-    { header: 'Trạng thái', cell: (r) => (r.revoked_at ? 'Đã thu hồi' : 'Đang hoạt động') },
+    {
+        header: 'Trạng thái',
+        cell: (r) => (
+            <Tag color={r.revoked_at ? 'default' : 'success'}>{r.revoked_at ? 'Đã thu hồi' : 'Đang hoạt động'}</Tag>
+        ),
+    },
     { header: 'Tạo lúc', cell: (r) => formatTime(r.created_at) },
 ];
 
@@ -88,26 +93,19 @@ export default function ManagerShareLinks({ no_team = false }: { no_team?: boole
             refreshKey={refreshKey}
             toolbar={
                 <>
-                    <select
+                    <Select
                         aria-label="Lọc theo trạng thái"
                         value={revoked}
-                        onChange={(e) => setRevoked(e.target.value)}
-                        className="soft-input"
-                    >
-                        <option value="">Tất cả</option>
-                        <option value="false">Đang hoạt động</option>
-                        <option value="true">Đã thu hồi</option>
-                    </select>
-                    {notice && (
-                        <span role="status" className="notice" data-tone="success">
-                            {notice}
-                        </span>
-                    )}
-                    {error && (
-                        <span role="alert" className="notice" data-tone="danger">
-                            {error}
-                        </span>
-                    )}
+                        onChange={setRevoked}
+                        style={{ width: 180 }}
+                        options={[
+                            { value: '', label: 'Tất cả' },
+                            { value: 'false', label: 'Đang hoạt động' },
+                            { value: 'true', label: 'Đã thu hồi' },
+                        ]}
+                    />
+                    {notice && <Alert type="success" showIcon title={notice} />}
+                    {error && <Alert type="error" showIcon title={error} />}
                 </>
             }
             emptyText={no_team ? NO_TEAM_MESSAGE : 'Không có liên kết chia sẻ nào.'}

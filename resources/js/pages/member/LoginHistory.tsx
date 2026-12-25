@@ -5,6 +5,7 @@ import { attemptColumns, type AttemptRow } from '../../components/loginAttempts'
 export default function LoginHistory({ highlight_attempt }: { highlight_attempt?: number | string | null }) {
     return (
         <AreaListing<AttemptRow>
+            soft
             title="Lịch sử đăng nhập"
             endpoint="/api/v1/security/logins"
             dataKey="attempts"

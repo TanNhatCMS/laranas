@@ -1,3 +1,4 @@
+import { Button, Radio, Select } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { apiPost } from '../../lib/api';
 import type { Folder, PlacementRule, StorageDisk } from '../../types/models';
@@ -34,8 +35,6 @@ function errorText(err: unknown, fallback: string): string {
     if (err instanceof Error) return HTTP_MESSAGES[err.message] ?? err.message;
     return fallback;
 }
-
-const inputCls = 'w-full rounded-md border border-gray-300 px-3 py-2 text-sm';
 
 export default function PlacementRules({ disks }: PlacementRulesProps) {
     const [rules, setRules] = useState<PlacementRule[]>([]);
@@ -97,6 +96,10 @@ export default function PlacementRules({ disks }: PlacementRulesProps) {
     async function submit(event: React.FormEvent) {
         event.preventDefault();
         if (!form) return;
+        if (!form.diskId || !(form.kind === 'folder' ? form.folderId : form.driveId)) {
+            setError('Hãy chọn đối tượng áp dụng và ổ đĩa đích.');
+            return;
+        }
         setError('');
         setMessage('');
         setBusy(true);
@@ -170,13 +173,9 @@ export default function PlacementRules({ disks }: PlacementRulesProps) {
         <section className="mt-8">
             <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-lg font-semibold">Quy tắc đặt tệp</h2>
-                <button
-                    type="button"
-                    onClick={() => setForm({ ...EMPTY_FORM })}
-                    className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
-                >
+                <Button type="primary" onClick={() => setForm({ ...EMPTY_FORM })}>
                     Thêm quy tắc
-                </button>
+                </Button>
             </div>
             {message && <p className="mb-3 rounded bg-green-50 px-3 py-2 text-sm text-green-700">{message}</p>}
             {error && (
@@ -192,85 +191,72 @@ export default function PlacementRules({ disks }: PlacementRulesProps) {
                     </h3>
                     <fieldset className="flex gap-4 text-sm">
                         <legend className="mb-1 text-xs text-gray-500">Áp dụng cho</legend>
-                        <label className="flex items-center gap-2">
-                            <input
-                                type="radio"
-                                name="placement-target"
-                                checked={form.kind === 'folder'}
-                                onChange={() => set('kind', 'folder')}
-                            />
+                        <Radio
+                            name="placement-target"
+                            checked={form.kind === 'folder'}
+                            onChange={() => set('kind', 'folder')}
+                        >
                             Thư mục gốc
-                        </label>
-                        <label className="flex items-center gap-2">
-                            <input
-                                type="radio"
-                                name="placement-target"
-                                checked={form.kind === 'shared_drive'}
-                                onChange={() => set('kind', 'shared_drive')}
-                            />
+                        </Radio>
+                        <Radio
+                            name="placement-target"
+                            checked={form.kind === 'shared_drive'}
+                            onChange={() => set('kind', 'shared_drive')}
+                        >
                             Shared Drive
-                        </label>
+                        </Radio>
                     </fieldset>
                     {form.kind === 'folder' ? (
-                        <select
+                        <Select
                             aria-label="Thư mục gốc"
                             value={form.folderId}
-                            onChange={(e) => set('folderId', e.target.value)}
-                            required
-                            className={inputCls}
+                            onChange={(value: string) => set('folderId', value)}
+                            style={{ minWidth: 160 }}
                         >
-                            <option value="">Chọn thư mục gốc</option>
+                            <Select.Option value="">Chọn thư mục gốc</Select.Option>
                             {rootFolders.map((f) => (
-                                <option key={f.id} value={f.id}>
+                                <Select.Option key={f.id} value={String(f.id)}>
                                     {f.name}
-                                </option>
+                                </Select.Option>
                             ))}
-                        </select>
+                        </Select>
                     ) : (
-                        <select
+                        <Select
                             aria-label="Shared Drive"
                             value={form.driveId}
-                            onChange={(e) => set('driveId', e.target.value)}
-                            required
-                            className={inputCls}
+                            onChange={(value: string) => set('driveId', value)}
+                            style={{ minWidth: 160 }}
                         >
-                            <option value="">Chọn Shared Drive</option>
+                            <Select.Option value="">Chọn Shared Drive</Select.Option>
                             {drives.map((d) => (
-                                <option key={d.id} value={d.id}>
+                                <Select.Option key={d.id} value={String(d.id)}>
                                     {d.name}
-                                </option>
+                                </Select.Option>
                             ))}
-                        </select>
+                        </Select>
                     )}
-                    <select
+                    <Select
                         aria-label="Ổ đĩa đích"
                         value={form.diskId}
-                        onChange={(e) => set('diskId', e.target.value)}
-                        required
-                        className={inputCls}
+                        onChange={(value: string) => set('diskId', value)}
+                        style={{ minWidth: 160 }}
                     >
-                        <option value="">Chọn ổ đĩa đích</option>
+                        <Select.Option value="">Chọn ổ đĩa đích</Select.Option>
                         {disks.map((d) => (
-                            <option key={d.id} value={d.id}>
+                            <Select.Option key={d.id} value={String(d.id)}>
                                 {d.name}
-                            </option>
+                            </Select.Option>
                         ))}
-                    </select>
+                    </Select>
                     <div className="flex gap-2">
-                        <button
-                            type="submit"
-                            disabled={busy}
-                            className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                        <Button
+                            type="primary"
+                            htmlType="submit"
+                            disabled={busy || !form.diskId || !(form.kind === 'folder' ? form.folderId : form.driveId)}
                         >
                             Lưu
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setForm(null)}
-                            className="rounded-md bg-gray-200 px-3 py-1.5 text-sm"
-                        >
-                            Hủy
-                        </button>
+                        </Button>
+                        <Button onClick={() => setForm(null)}>Hủy</Button>
                     </div>
                 </form>
             )}
@@ -288,20 +274,12 @@ export default function PlacementRules({ disks }: PlacementRulesProps) {
                                 {targetLabel(rule)} → <strong>{diskName(rule.disk_id)}</strong>
                             </span>
                             <span className="flex gap-3">
-                                <button
-                                    type="button"
-                                    onClick={() => startEdit(rule)}
-                                    className="text-gray-600 hover:underline"
-                                >
+                                <Button type="link" onClick={() => startEdit(rule)}>
                                     Sửa
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => void remove(rule)}
-                                    className="text-red-600 hover:underline"
-                                >
+                                </Button>
+                                <Button type="link" danger onClick={() => void remove(rule)}>
                                     Xóa
-                                </button>
+                                </Button>
                             </span>
                         </li>
                     ))}

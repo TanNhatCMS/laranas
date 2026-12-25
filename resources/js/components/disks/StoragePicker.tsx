@@ -1,3 +1,4 @@
+import { Button, Radio } from 'antd';
 import { CloudOutlined, FileOutlined, GlobalOutlined, HddOutlined, SafetyOutlined } from '@ant-design/icons';
 
 /** Noi luu tru chia theo nhom; `kind` la loai ket noi gui len API. */
@@ -30,30 +31,29 @@ export default function StoragePicker({ value, onChange }: { value: string; onCh
         <div className="storage-picker">
             <div className="storage-groups" role="group" aria-label="Nhóm lưu trữ">
                 {GROUPS.map((group) => (
-                    <button
+                    <Button
                         key={group.label}
-                        type="button"
+
                         aria-pressed={group === active}
                         onClick={() => group !== active && onChange(group.storages[0].kind)}
                         className="storage-group"
                     >
                         {group.label}
-                    </button>
+                    </Button>
                 ))}
             </div>
             <div className="storage-grid" role="radiogroup" aria-label="Lưu trữ">
                 {active.storages.map(({ kind, label, Icon }) => (
-                    <label key={kind} className="storage-tile">
-                        <input
-                            type="radio"
-                            name="storage"
-                            className="sr-only"
-                            checked={kind === value}
-                            onChange={() => onChange(kind)}
-                        />
+                    <Radio
+                        key={kind}
+                        value={kind}
+                        checked={kind === value}
+                        onChange={() => onChange(kind)}
+                        className="storage-tile"
+                    >
                         <Icon aria-hidden />
                         {label}
-                    </label>
+                    </Radio>
                 ))}
             </div>
         </div>

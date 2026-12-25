@@ -1,13 +1,14 @@
 # Kế hoạch: Phạm vi nhóm, trang "Nhóm của tôi" và thu hồi liên kết cho Quản lý
 
-Trạng thái: **đã duyệt cả ba đề xuất ở mục 10; đang làm mục 1**. Mục 5.4 (tài khoản thành viên) được
-bổ sung theo yêu cầu ngày 2026-12-24 và cần duyệt trước khi làm mục 2. Soạn ngày 2026-12-24 trên nhánh `dev` (`7f6fee4`).
+Trạng thái: **mục 1 đã xong (`ae04f4d`); mục 2 và 3 chưa làm**. Mục 5.4 (tài khoản thành viên) bổ sung
+ngày 2026-12-24; ngày 2026-12-25 đã chốt Quản lý quản lý mọi thành viên trong drive. Còn một câu hỏi chờ
+duyệt ở mục 10. Soạn ngày 2026-12-24 trên nhánh `dev` (`7f6fee4`).
 
 ## 1. Mục tiêu
 
 1. Quản lý chỉ thấy dữ liệu của nhóm mình, không còn thấy toàn hệ thống.
 2. Quản lý tự thêm, xóa, đổi vai trò thành viên trong drive mình phụ trách, **tạo tài khoản thành viên
-   mới và quản lý các tài khoản đó**.
+   mới và quản lý tài khoản của mọi thành viên trong drive**.
 3. Quản lý thu hồi được liên kết chia sẻ trong drive của mình, từng cái hoặc nhiều cái.
 
 **Ngoài phạm vi đợt này:** quota, bàn giao tệp, thùng rác nhóm, trang nhật ký nhóm, đóng yêu cầu
@@ -176,25 +177,31 @@ viên, nên ghi luôn cho cả hai. Thêm nhãn tiếng Việt ở trang nhật 
 
 ### 5.4. Tài khoản thành viên
 
-Quản lý tạo được tài khoản mới (luôn là vai trò toàn cục `member`) và quản lý tài khoản của nhóm.
+Quản lý tạo được tài khoản mới (luôn là vai trò toàn cục `member`) và quản lý tài khoản của **mọi thành
+viên trong drive mình phụ trách**, kể cả tài khoản có sẵn được thêm vào sau.
 
-**Ranh giới bắt buộc:** "ở trong drive" không đủ để được quản lý tài khoản. Quản lý thêm được bất kỳ ai
-bằng username, nên nếu chỉ dựa vào đó, họ có thể thêm một người rồi đặt lại mật khẩu để chiếm tài khoản.
-Vì vậy tách hai loại:
-
-| Loại thành viên | Vai trò trong drive | Đổi tên, đặt lại mật khẩu, khóa và mở khóa |
+| Người trong drive | Vai trò trong drive | Đổi tên, đặt lại mật khẩu, khóa và mở khóa |
 | --- | --- | --- |
-| Tài khoản **do nhóm tạo** | Được | Được |
-| Tài khoản có sẵn, được thêm bằng username | Được | Không, chỉ admin |
+| Thành viên giữ `editor` hoặc `viewer` | Được | Được |
+| Người đang là `admin` của drive, kể cả chính mình | Không (3.3) | Không, chỉ admin |
+| Người có vai trò toàn cục `manager` hoặc `admin` | Theo 3.3 | Không, chỉ admin |
 
-- Cần **một migration**: cột `users.team_drive_id` (nullable, có index, khóa ngoại tới `shared_drives`,
-  xóa drive thì về `NULL`). `NULL` là tài khoản do admin quản lý. Người quản lý tài khoản là các Quản lý
-  đang phụ trách drive đó, nên đổi Quản lý không làm tài khoản bị bỏ rơi.
-- Đích phải có vai trò toàn cục `member`. Nếu admin nâng tài khoản lên `manager` hoặc `admin`, Quản lý
-  mất quyền với tài khoản đó ngay.
-- Gỡ khỏi drive không xóa tài khoản. Xóa tài khoản vẫn chỉ dành cho admin vì có thể kéo theo tệp riêng.
+- **Không cần migration.** Quyền tính lại ở mỗi yêu cầu: người đó phải đang giữ `editor` hoặc `viewer` ở
+  thư mục gốc của một drive trong phạm vi. Gỡ khỏi drive hoặc đổi Quản lý là đổi quyền ngay.
+- Người chỉ được cấp quyền ở một thư mục con không phải thành viên drive, nên không thuộc quyền quản lý.
+- Đổi tên, mật khẩu và khóa có tác dụng trên toàn hệ thống, không riêng trong drive. Người thuộc nhiều
+  drive thì Quản lý của drive nào cũng làm được, và ai cũng mở khóa được. Hộp xác nhận phải nói rõ điều này.
+- Tài khoản bị khóa vẫn là thành viên, nên vẫn hiện trong danh sách để mở khóa.
+- Gỡ khỏi drive không xóa tài khoản; từ đó chỉ admin quản lý được, kể cả tài khoản do nhóm tạo. Tài
+  khoản đang bị khóa thì phải mở khóa trước khi gỡ, nếu không Quản lý không tự mở lại được. Xóa tài
+  khoản vẫn chỉ dành cho admin vì có thể kéo theo tệp riêng.
 - Đặt lại mật khẩu và khóa đều thu hồi refresh token và phiên đăng nhập, dùng lại logic của `user_locks`.
-- Admin thấy và đổi được nhóm quản lý của tài khoản ở `/admin/users`.
+
+**Hệ quả của phạm vi này:** Quản lý đặt lại mật khẩu của một người là đăng nhập được bằng tài khoản đó và
+xem được tệp riêng của họ, cả ngoài drive. Kết hợp với 3.4, chỉ cần biết username là Quản lý thêm được
+một thành viên bất kỳ rồi đặt lại mật khẩu của họ. Nhật ký giúp phát hiện sau, không ngăn được. Cách chặn
+đề xuất ở mục 10: chỉ admin thêm tài khoản có sẵn vào drive. Quản lý vẫn tạo tài khoản mới và quản lý mọi
+người đã ở trong drive.
 
 | Route | Body |
 | --- | --- |
@@ -202,8 +209,10 @@ Vì vậy tách hai loại:
 | `POST /manager/accounts/update` | `{user_id, name?, password?}` |
 | `POST /manager/accounts/lock` | `{user_id, locked}` |
 
-Đích ngoài quyền trả 404. Kiểm tra tên, username, mật khẩu dùng chung quy tắc với `auth/register`. Ghi
-nhật ký `account_created`, `account_updated`, `user_locked`, `user_unlocked`; không bao giờ ghi mật khẩu.
+Đích không thuộc drive nào trong phạm vi trả 404; đích trong drive nhưng thuộc hai dòng "Không" của bảng
+trên trả 403. Kiểm tra tên, username, mật khẩu dùng chung quy tắc với `auth/register`. Ghi
+nhật ký `account_created`, `account_updated`, `user_locked`, `user_unlocked`; không bao giờ ghi mật
+khẩu. Đặt lại mật khẩu ghi `password_reset: true` trong thuộc tính để admin lọc được.
 
 ## 6. Mục 3: thu hồi liên kết của nhóm
 
@@ -247,6 +256,9 @@ nhật ký `account_created`, `account_updated`, `user_locked`, `user_unlocked`;
   không mất tệp.
 - `tests/manager_share_link_revocations.rs`: trong và ngoài phạm vi lẫn nhau, id trùng, gọi lại lần
   hai, giới hạn 100.
+- `tests/manager_accounts.rs`: sửa và khóa được cả thành viên có sẵn lẫn tài khoản do nhóm tạo; mọi dòng
+  "Không" của bảng 5.4 trả 403; người ngoài drive, người chỉ có quyền ở thư mục con và người vừa bị gỡ
+  trả 404; đặt lại mật khẩu làm phiên và token cũ hết hiệu lực; nhật ký không chứa mật khẩu.
 - Đăng nhập: Quản lý không nhận IP, không thấy admin và người ngoài nhóm.
 - Vitest cho `Team.tsx` và chọn nhiều liên kết.
 
@@ -259,16 +271,18 @@ nhật ký `account_created`, `account_updated`, `user_locked`, `user_unlocked`;
 | --- | --- | --- |
 | 1 | `TeamScope`, dashboard, hai danh sách, ẩn IP, trạng thái rỗng | không |
 | 2a | API và trang "Nhóm của tôi", nhật ký thành viên | 1 |
-| 2b | Tạo và quản lý tài khoản thành viên (5.4), có migration | 2a |
+| 2b | Tạo và quản lý tài khoản thành viên (5.4) | 2a |
 | 3 | Thu hồi liên kết, bộ lọc, tên mục | 1 |
 
 Mỗi bước là một PR riêng, tự chạy được.
 
 **Khi triển khai bước 1:** Quản lý nào chưa có vai trò "Quản trị drive" sẽ thấy trang trống. Admin cần
-gán drive cho họ trước. Bước 1, 2a và 3 không có migration nên quay lui chỉ cần trả lại code cũ.
+gán drive cho họ trước. Không bước nào có migration nên quay lui chỉ cần trả lại code cũ.
 
 ## 9. Rủi ro
 
+- **Chiếm tài khoản thành viên:** Quản lý đặt lại được mật khẩu của mọi thành viên, và hiện tự chọn được ai
+  vào drive (5.4). Cần chốt câu hỏi cuối ở mục 10 trước khi làm bước 2a.
 - **Di chuyển thư mục (lỗi có sẵn, ngoài đợt này):** `folders::update` không kiểm tra quyền ở thư mục
   đích và không gán lại role; `files::update` thì có kiểm tra. Hệ quả: người dùng đẩy được thư mục của
   họ vào drive bất kỳ, và người có quyền sửa đưa được thư mục ra khỏi drive, thoát khỏi phạm vi của
@@ -287,4 +301,5 @@ Ba đề xuất đầu đã được duyệt ngày 2026-12-24.
 | Quản lý có được xem IP đăng nhập không? | Không (3.5) |
 | Quản lý có được cấp vai trò `admin` của drive không? | Không, chỉ admin (3.3) |
 | Thêm người bằng username chính xác hay chọn từ danh bạ? | Username chính xác (3.4) |
-| **Chờ duyệt:** Quản lý được sửa tài khoản nào? | Chỉ tài khoản do nhóm tạo (5.4) |
+| Quản lý được sửa tài khoản nào? | Mọi thành viên trong drive, trừ `admin` của drive và người có vai trò toàn cục `manager` hoặc `admin` (5.4). Chốt ngày 2026-12-25 |
+| **Chờ duyệt:** Ai được thêm tài khoản có sẵn vào drive? | Chỉ admin; nếu duyệt thì thay 3.4 và bỏ API `members/create` của Quản lý. Chưa duyệt thì 3.4 giữ nguyên |

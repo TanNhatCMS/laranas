@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Alert, Table } from 'antd';
 import { apiGet } from '../lib/api';
 import Spinner from './Spinner';
 import AdminShell from './AdminShell';
@@ -49,6 +50,8 @@ export default function AreaListing<Row extends { id: number | string }>({
     const [rows, setRows] = useState<Row[]>([]);
     const [page, setPage] = useState(1);
     const [lastPage, setLastPage] = useState(1);
+    const [total, setTotal] = useState(0);
+    const [pageSize, setPageSize] = useState(25);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
     const paramsKey = JSON.stringify(params ?? {});
@@ -76,6 +79,8 @@ export default function AreaListing<Row extends { id: number | string }>({
                 const paged = res.data?.[dataKey];
                 setRows(paged?.data ?? []);
                 const perPage = paged?.per_page ?? 25;
+                setPageSize(perPage);
+                setTotal(paged?.total ?? 0);
                 setLastPage(Math.max(1, Math.ceil((paged?.total ?? 0) / perPage)));
             } catch (err) {
                 if (!cancelled) setError(err instanceof Error ? err.message : 'Không tải được dữ liệu.');
@@ -93,65 +98,29 @@ export default function AreaListing<Row extends { id: number | string }>({
         const isHighlighted = (row: Row) => highlightId !== undefined && String(row.id) === String(highlightId);
         return (
             <AdminShell title={title}>
-                {error && (
-                    <p role="alert" className="notice" data-tone="danger">
-                        {error}
-                    </p>
-                )}
+                {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
                 {toolbar && <div className="toolbar">{toolbar}</div>}
-                {isLoading ? (
-                    <Spinner />
-                ) : (
-                    <div className="table-shell">
-                        <table className="data-table">
-                            <thead>
-                                <tr>
-                                    {columns.map((column) => (
-                                        <th key={column.header}>{column.header}</th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rows.map((row) => (
-                                    <tr key={row.id} data-highlighted={isHighlighted(row)}>
-                                        {columns.map((column) => (
-                                            <td key={column.header}>{column.cell(row)}</td>
-                                        ))}
-                                    </tr>
-                                ))}
-                                {rows.length === 0 && (
-                                    <tr>
-                                        <td colSpan={columns.length} className="empty">
-                                            {emptyText}
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-                {lastPage > 1 && (
-                    <div className="pager">
-                        <button
-                            type="button"
-                            disabled={page <= 1}
-                            onClick={() => setPage((p) => p - 1)}
-                            className="btn btn-sm"
-                        >
-                            Trước
-                        </button>
-                        <span>
-                            Trang {page} / {lastPage}
-                        </span>
-                        <button
-                            type="button"
-                            disabled={page >= lastPage}
-                            onClick={() => setPage((p) => p + 1)}
-                            className="btn btn-sm"
-                        >
-                            Sau
-                        </button>
-                    </div>
+                {!error && (
+                    <Table<Row>
+                        rowKey="id"
+                        loading={isLoading}
+                        dataSource={rows}
+                        columns={columns.map((column) => ({
+                            title: column.header,
+                            key: column.header,
+                            render: (_: unknown, row: Row) => column.cell(row),
+                        }))}
+                        onRow={(row) =>
+                            ({ 'data-highlighted': isHighlighted(row) }) as React.HTMLAttributes<HTMLElement>
+                        }
+                        locale={{ emptyText }}
+                        scroll={{ x: 'max-content' }}
+                        pagination={
+                            lastPage > 1
+                                ? { current: page, pageSize, total, showSizeChanger: false, onChange: setPage }
+                                : false
+                        }
+                    />
                 )}
             </AdminShell>
         );
