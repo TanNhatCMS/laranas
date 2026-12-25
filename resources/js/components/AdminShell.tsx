@@ -62,7 +62,9 @@ export default function AdminShell({
                   <SwapOutlined />,
                   <HeartOutlined />,
               ]
-            : [<DashboardOutlined />, <AppstoreOutlined />, <SafetyOutlined />];
+            : isManagerArea
+              ? [<DashboardOutlined />, <TeamOutlined />, <AppstoreOutlined />, <SafetyOutlined />]
+              : [<DashboardOutlined />, <AppstoreOutlined />, <SafetyOutlined />];
         const area = groups.find((group) => group.key === (isAdminArea ? 'admin' : 'manager'));
         const links = isMemberArea
             ? [

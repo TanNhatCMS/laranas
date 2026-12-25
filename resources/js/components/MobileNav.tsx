@@ -25,6 +25,7 @@ export const ROUTE_LINKS = [
     { key: 'shared', label: 'Được chia sẻ', href: '/shared-with-me', minRole: 'member' },
     { key: 'share-links', label: 'Liên kết chia sẻ', href: '/share-links', minRole: 'member' },
     { key: 'security-logins', label: 'Đăng nhập của tôi', href: '/security/logins', minRole: 'member' },
+    { key: 'manager-team', label: 'Nhóm của tôi', href: '/manager/team', minRole: 'manager' },
     { key: 'manager-share-links', label: 'Quản lý liên kết chia sẻ', href: '/manager/share-links', minRole: 'manager' },
     {
         key: 'manager-login-attempts',

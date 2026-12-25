@@ -66,6 +66,7 @@ export const NAV_GROUPS: NavGroup[] = [
         minRole: 'manager',
         children: [
             { href: '/manager/dashboard', label: 'Bảng điều khiển nhóm' },
+            { href: '/manager/team', label: 'Nhóm của tôi' },
             { href: '/manager/share-links', label: 'Liên kết chia sẻ' },
             { href: '/manager/login-attempts', label: 'Lượt đăng nhập (nhóm)' },
         ],
