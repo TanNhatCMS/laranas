@@ -14,6 +14,7 @@ use crate::services::changes::{ChangeAction, Changes};
 use crate::services::file_versions::FileVersionService;
 use crate::services::messages;
 use crate::services::quota::QuotaService;
+use crate::services::shared_drives::SharedDriveService;
 use crate::services::thumbnails::ThumbnailService;
 
 /// POST /api/v1/folders — chi tiet mot folder: parent, files, children,
@@ -277,8 +278,15 @@ async fn apply_update(
                     .select()
                     .await?;
             }
-            if QuotaService::tree_folder_ids(id).await?.contains(&parent.id) {
+            let tree = QuotaService::tree_folder_ids(id).await?;
+            if tree.contains(&parent.id) {
                 return Ok(Err(messages::folder_move_cycle()));
+            }
+            // Folder chuyen di ke thua thanh vien cua cha moi: chuyen folder goc cua drive la them
+            // nguoi vao drive ma khong qua admin.
+            let drives = SharedDriveService::list().await?;
+            if drives.iter().any(|drive| tree.contains(&drive.root_folder_id)) {
+                return Ok(Err(messages::drive_root_not_movable()));
             }
         }
         // Trung ten trong thu muc cha dich (tru chinh no), ke ca folder trong thung rac: unique
