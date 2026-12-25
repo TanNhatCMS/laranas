@@ -38,6 +38,62 @@ fn has(widgets: &Value, key: &str) -> bool {
 }
 
 #[laravel::test]
+async fn dashboard_view_matches_page_and_enforces_role(app: Application) -> laravel::Result<()> {
+    let member = User::factory().member().create().await?;
+    let manager = User::factory().manager().create().await?;
+    let admin = User::factory().admin().create().await?;
+
+    for user in [&member, &manager, &admin] {
+        let response = app
+            .post("/api/v1/dashboard")
+            .acting_as(user)
+            .json(json!({ "view": "member" }))
+            .await;
+        response.assert_ok();
+        let widgets = &response.json()["data"]["widgets"];
+        assert!(has(widgets, "storage") && has(widgets, "activity"));
+        assert!(!has(widgets, "team_kpis") && !has(widgets, "health"));
+        assert_eq!(widgets["activity"]["data"]["scope"], "own");
+    }
+    for user in [&manager, &admin] {
+        let response = app
+            .post("/api/v1/dashboard")
+            .acting_as(user)
+            .json(json!({ "view": "manager" }))
+            .await;
+        response.assert_ok();
+        let widgets = &response.json()["data"]["widgets"];
+        assert!(has(widgets, "team_kpis") && has(widgets, "activity"));
+        assert!(!has(widgets, "storage") && !has(widgets, "health"));
+        assert_eq!(widgets["activity"]["data"]["scope"], "team");
+    }
+    let response = app
+        .post("/api/v1/dashboard")
+        .acting_as(&admin)
+        .json(json!({ "view": "admin" }))
+        .await;
+    response.assert_ok();
+    let widgets = &response.json()["data"]["widgets"];
+    assert!(has(widgets, "health") && has(widgets, "team_kpis"));
+    assert!(!has(widgets, "storage"));
+    assert_eq!(widgets["activity"]["data"]["scope"], "all");
+
+    for (user, view) in [(&member, "manager"), (&member, "admin"), (&manager, "admin")] {
+        app.post("/api/v1/dashboard")
+            .acting_as(user)
+            .json(json!({ "view": view }))
+            .await
+            .assert_forbidden();
+    }
+    app.post("/api/v1/dashboard")
+        .acting_as(&admin)
+        .json(json!({ "view": "unknown" }))
+        .await
+        .assert_bad_request();
+    Ok(())
+}
+
+#[laravel::test]
 async fn each_role_gets_only_its_widgets(app: Application) -> laravel::Result<()> {
     let member = User::factory().member().create().await?;
     let manager = User::factory().manager().create().await?;
