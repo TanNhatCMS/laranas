@@ -3,7 +3,9 @@
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
-use crate::http::handlers::dashboard;
+use crate::http::handlers::{
+    dashboard, team_account_locks, team_accounts, team_drives, team_members, team_share_links,
+};
 use crate::http::middleware::require_manager_or_admin;
 use crate::modules::{csp, health, missing_pages, query_listing, suspicious_login};
 
@@ -42,7 +44,7 @@ const fn row(path: &'static str, kind: Kind, area: Area, module: &'static str) -
     }
 }
 
-/// The rows of the Area_Route_Map (the design's 18 plus the three role dashboards). `/login` is the existing page, mounted in `web.rs`.
+/// The rows of the Area_Route_Map (the design's 18 plus the three role dashboards and the team page). `/login` is the existing page, mounted in `web.rs`.
 /// Every row is a GET except the CSP report receiver.
 pub const AREA_ROUTES: &[AreaRoute] = &[
     row("/login", Kind::Page, Area::Public, "response_cache"),
@@ -53,6 +55,7 @@ pub const AREA_ROUTES: &[AreaRoute] = &[
     row("/admin/dashboard", Kind::Page, Area::Admin, "dashboard"),
     row("/share-links", Kind::Page, Area::Member, "query_listing"),
     row("/security/logins", Kind::Page, Area::Member, "suspicious_login"),
+    row("/manager/team", Kind::Page, Area::Manager, "team"),
     row("/manager/share-links", Kind::Page, Area::Manager, "query_listing"),
     row("/manager/login-attempts", Kind::Page, Area::Manager, "suspicious_login"),
     row("/admin/users", Kind::Page, Area::Admin, "query_listing"),
@@ -98,6 +101,15 @@ pub fn mount_api_manager(route: &mut Router) {
         .group(|route| {
             query_listing::routes::manager::api(route);
             suspicious_login::routes::manager::api(route);
+            route.post("/drives", team_drives::index);
+            route.post("/drives/create", team_drives::store);
+            route.post("/drives/members", team_members::index);
+            route.post("/drives/members/update", team_members::update);
+            route.post("/drives/members/delete", team_members::destroy);
+            route.post("/accounts/create", team_accounts::store);
+            route.post("/accounts/update", team_accounts::update);
+            route.post("/accounts/lock", team_account_locks::update);
+            route.post("/share-links/revoke", team_share_links::revoke);
         });
 }
 
@@ -120,6 +132,7 @@ pub fn mount_pages(route: &mut Router) {
         route.get("/member/dashboard", dashboard::member_page);
         route.get("/manager/dashboard", dashboard::manager_page);
         route.get("/admin/dashboard", dashboard::admin_page);
+        route.get("/manager/team", team_drives::page);
         query_listing::routes::member::pages(route);
         suspicious_login::routes::member::pages(route);
         query_listing::routes::manager::pages(route);

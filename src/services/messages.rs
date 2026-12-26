@@ -179,6 +179,9 @@ pub fn disk_offline() -> String {
 pub fn disk_insufficient_space(free: u64) -> String {
     format!("Ổ đĩa không đủ dung lượng trống (còn {free} byte).")
 }
+pub fn uploader_quota_full() -> String {
+    "Không thể chuyển ra ngoài drive: người tải lên không còn đủ dung lượng cá nhân.".to_string()
+}
 pub fn migration_same_disk() -> String {
     "Ổ đĩa đích phải khác ổ đĩa nguồn.".to_string()
 }
@@ -204,6 +207,50 @@ pub fn invalid_query(kind: &str) -> String {
 
 pub fn account_disabled() -> String {
     "Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.".to_string()
+}
+
+pub fn account_lock_changed(locked: bool) -> &'static str {
+    if locked {
+        "Đã khóa tài khoản."
+    } else {
+        "Đã mở khóa tài khoản."
+    }
+}
+
+pub fn share_link_ids(max: usize) -> String {
+    format!("Trường ids phải là danh sách từ 1 đến {max} ID liên kết.")
+}
+
+pub fn share_links_revoked(revoked: usize, skipped: usize) -> String {
+    if skipped == 0 {
+        format!("Đã thu hồi {revoked} liên kết.")
+    } else {
+        format!("Đã thu hồi {revoked} liên kết, bỏ qua {skipped}.")
+    }
+}
+
+pub fn drive_limit_reached(max: i64) -> String {
+    format!("Bạn đã tạo đủ {max} drive. Hãy liên hệ admin nếu cần thêm.")
+}
+
+pub fn drive_creation_disabled() -> String {
+    "Quản lý hiện không được tự tạo drive. Hãy liên hệ admin.".to_string()
+}
+
+pub fn drive_name_taken() -> String {
+    "Tên này đã được dùng, có thể bởi một thư mục trong thùng rác. Hãy chọn tên khác.".to_string()
+}
+
+pub fn drive_purge_admin_only() -> String {
+    "Chỉ admin được xóa vĩnh viễn drive dùng chung hoặc thư mục đang chứa nó.".to_string()
+}
+
+pub fn drive_root_not_movable() -> String {
+    "Không thể di chuyển thư mục gốc của drive dùng chung hoặc thư mục đang chứa nó.".to_string()
+}
+
+pub fn unlock_before_removal() -> String {
+    "Tài khoản đang bị khóa. Hãy mở khóa trước khi gỡ khỏi drive.".to_string()
 }
 
 pub fn cannot_lock_self() -> String {

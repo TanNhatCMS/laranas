@@ -14,6 +14,7 @@ use crate::services::changes::{ChangeAction, Changes};
 use crate::services::file_versions::FileVersionService;
 use crate::services::messages;
 use crate::services::quota::QuotaService;
+use crate::services::shared_drives::SharedDriveService;
 use crate::services::thumbnails::ThumbnailService;
 
 /// POST /api/v1/folders — chi tiet mot folder: parent, files, children,
@@ -222,7 +223,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     {
         return Ok(respond::bad_request(message));
     }
-    if let Err(message) = Box::pin(apply_update(
+    if let Err(refused) = Box::pin(apply_update(
         &user,
         &folder,
         name,
@@ -231,7 +232,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     ))
     .await?
     {
-        return Ok(respond::bad_request(message));
+        return Ok(refused);
     }
 
     let old_name = folder.name.clone();
@@ -260,16 +261,17 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     ))
 }
 
-/// Ghi ten / cha moi / permission trong mot transaction. `Err(message)`: bi tu choi, chua ghi gi.
+/// Ghi ten / cha moi / permission trong mot transaction. `Err(response)`: bi tu choi, chua ghi gi.
 async fn apply_update(
     user: &User,
     folder: &Folder,
     name: &str,
     new_parent: Option<&Folder>,
     permissions: Option<&str>,
-) -> laravel::Result<Result<(), String>> {
+) -> laravel::Result<Result<(), Response>> {
     let id = folder.id;
-    db::transaction(async |tx| {
+    // Chay lai khi deadlock voi mot lan chuyen file, tai len hay xoa dang giu cac hang quota nay.
+    db::transaction_with_attempts(3, async |tx| {
         if let Some(parent) = new_parent {
             // Tuan tu hoa viec chuyen thu muc: hai lan chuyen cheo nhau co the tao vong.
             if tx.driver() == Driver::Postgres {
@@ -277,8 +279,14 @@ async fn apply_update(
                     .select()
                     .await?;
             }
-            if QuotaService::tree_folder_ids(id).await?.contains(&parent.id) {
-                return Ok(Err(messages::folder_move_cycle()));
+            let tree = QuotaService::tree_folder_ids(id).await?;
+            if tree.contains(&parent.id) {
+                return Ok(Err(respond::bad_request(messages::folder_move_cycle())));
+            }
+            // Folder chuyen di ke thua thanh vien cua cha moi: chuyen folder goc cua drive la them
+            // nguoi vao drive ma khong qua admin.
+            if SharedDriveService::tree_holds_drive_root(id).await? {
+                return Ok(Err(respond::bad_request(messages::drive_root_not_movable())));
             }
         }
         // Trung ten trong thu muc cha dich (tru chinh no), ke ca folder trong thung rac: unique
@@ -290,11 +298,13 @@ async fn apply_update(
             .get()
             .await?;
         if same_name.iter().any(|f| f.folder_id == parent_id) {
-            return Ok(Err(messages::unique("Tên thư mục")));
+            return Ok(Err(respond::bad_request(messages::unique("Tên thư mục"))));
         }
 
         if let Some(parent) = new_parent {
-            QuotaService::move_folder_tree(id, parent.id, name).await?;
+            if let Some(refused) = QuotaService::move_folder_tree(id, parent.id, name).await? {
+                return Ok(Err(respond::move_refused(refused)));
+            }
             if let Some(old_id) = folder.folder_id
                 && let Some(old_parent) = Folder::find_with_trashed(old_id).await?
             {
@@ -330,6 +340,9 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     };
 
     let message = if folder.is_trashed() {
+        if let Some(err) = refuse_drive_purge(&user, id).await? {
+            return Ok(err);
+        }
         purge(&folder).await?;
         ActivityLogService::record_folder(&user, ACTION_DELETED, folder.id, Some(json!({ "permanent": true }))).await;
         Changes::record_folder(Some(user.id), ChangeAction::Deleted, &folder, None).await?;
@@ -346,6 +359,14 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
         message,
         json!({ "folder": { "id": folder.id, "name": folder.name } }),
     ))
+}
+
+/// 403 khi nguoi khong phai admin toan cuc xoa vinh vien folder goc cua drive (hoac folder chua no).
+async fn refuse_drive_purge(user: &User, folder_id: u64) -> laravel::Result<Option<Response>> {
+    if user.has_role("admin").await? || !SharedDriveService::tree_holds_drive_root(folder_id).await? {
+        return Ok(None);
+    }
+    Ok(Some(respond::forbidden(messages::drive_purge_admin_only())))
 }
 
 /// Xoa object cua moi file trong cay roi xoa hang DB. Chay tren task rieng: mo o dia cua tung
@@ -424,6 +445,9 @@ pub async fn delete_permanently(Authenticated(user): Authenticated<User>, reques
     let Some(folder) = Folder::find_with_trashed(id).await? else {
         return Ok(respond::not_found(messages::not_found("Thư mục")));
     };
+    if let Some(err) = refuse_drive_purge(&user, id).await? {
+        return Ok(err);
+    }
     purge(&folder).await?;
     ActivityLogService::record_folder(&user, ACTION_DELETED, folder.id, Some(json!({ "permanent": true }))).await;
     Changes::record_folder(Some(user.id), ChangeAction::Deleted, &folder, None).await?;

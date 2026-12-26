@@ -29,7 +29,7 @@ import TopMenu, { navHrefs } from '@/components/TopMenu';
 import type { GlobalRole } from '@/types/models';
 
 const MEMBER = ['/starred', '/recent', '/shared-with-me', '/share-links', '/security/logins'];
-const MANAGER = [...MEMBER, '/manager/share-links', '/manager/login-attempts'];
+const MANAGER = [...MEMBER, '/manager/team', '/manager/share-links', '/manager/login-attempts'];
 const ADMIN = [
     ...MANAGER,
     '/admin/disks',

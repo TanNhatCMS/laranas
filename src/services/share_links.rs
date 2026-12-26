@@ -4,6 +4,8 @@
 //!
 //! `/view/{base64}` signed URL khong thuoc module nay va khong bi thay doi
 //! (Req 6.10).
+use std::collections::HashMap;
+
 use laravel::db::{self, col, values};
 use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
@@ -16,6 +18,21 @@ pub const TOKEN_BYTES: usize = 32;
 
 pub const ROLE_VIEWER: &str = "viewer";
 pub const ROLE_EDITOR: &str = "editor";
+
+/// Link vua bi thu hoi boi `ShareLinkService::revoke_many`.
+pub struct RevokedLink {
+    pub id: u64,
+    pub shareable_type: String,
+    pub shareable_id: u64,
+}
+
+/// `None` khi muc da bi xoa han, hoac khong nam trong drive nao.
+#[derive(Default)]
+pub struct LinkPlace {
+    pub item_name: Option<String>,
+    pub drive_name: Option<String>,
+    pub item_trashed: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShareableKind {
@@ -232,6 +249,72 @@ impl ShareLinkService {
                 .await?;
         }
         Ok(true)
+    }
+
+    /// Thu hoi nhieu link trong mot cau lenh; chi tra cac link vua chuyen sang da thu hoi, nen hai
+    /// yeu cau dong thoi khong cung bao thu hoi mot link. Trong transaction de mat ket noi thi bao
+    /// loi, khong chay lai lan hai roi tra rong.
+    pub async fn revoke_many(ids: &[u64]) -> laravel::Result<Vec<RevokedLink>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = ids.to_vec();
+        let now: Timestamp = laravel::now().into();
+        let rows = db::transaction(async |_tx| {
+            db::query!(
+                "UPDATE share_links SET revoked_at = {now}, updated_at = {now} \
+                 WHERE id IN ({...ids}) AND revoked_at IS NULL \
+                 RETURNING id, shareable_type, shareable_id"
+            )
+            .update_returning_all()
+            .await
+        })
+        .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(RevokedLink {
+                    id: row.try_get("id")?,
+                    shareable_type: row.try_get("shareable_type")?,
+                    shareable_id: row.try_get("shareable_id")?,
+                })
+            })
+            .collect()
+    }
+
+    /// Ten muc duoc chia se va drive chua no, theo id link. Mot truy van cho ca trang danh sach.
+    pub async fn places(ids: &[u64]) -> laravel::Result<HashMap<u64, LinkPlace>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = ids.to_vec();
+        db::query!(
+            "WITH RECURSIVE item AS ( \
+               SELECT s.id AS link_id, COALESCE(d.name, f.name) AS name, COALESCE(d.id, f.folder_id) AS folder_id, \
+                 COALESCE(d.deleted_at, f.deleted_at) IS NOT NULL AS trashed \
+               FROM share_links s \
+               LEFT JOIN folders d ON s.shareable_type = 'folder' AND d.id = s.shareable_id \
+               LEFT JOIN files f ON s.shareable_type = 'file' AND f.id = s.shareable_id \
+               WHERE s.id IN ({...ids})), \
+             up(link_id, folder_id) AS ( \
+               SELECT link_id, folder_id FROM item \
+               UNION SELECT up.link_id, p.folder_id FROM up JOIN folders p ON p.id = up.folder_id) \
+             SELECT item.link_id, item.name AS item_name, item.trashed, \
+               (SELECT MIN(sd.name) FROM up JOIN shared_drives sd ON sd.root_folder_id = up.folder_id \
+                WHERE up.link_id = item.link_id) AS drive_name \
+             FROM item"
+        )
+        .select()
+        .await?
+        .iter()
+        .map(|row| {
+            let place = LinkPlace {
+                item_name: row.try_get("item_name")?,
+                drive_name: row.try_get("drive_name")?,
+                item_trashed: row.try_get("trashed")?,
+            };
+            Ok((row.try_get("link_id")?, place))
+        })
+        .collect()
     }
 
     async fn target_alive(kind: ShareableKind, id: u64) -> laravel::Result<bool> {

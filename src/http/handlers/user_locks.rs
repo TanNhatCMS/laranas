@@ -1,13 +1,11 @@
 use laravel::auth::Authenticated;
-use laravel::db::{self, col, values};
 use laravel::prelude::*;
-use laravel::time::Timestamp;
 use serde_json::json;
 
 use crate::http::{respond, serialize, validate};
 use crate::models::User;
-use crate::services::activity_log::{ACTION_USER_LOCKED, ACTION_USER_UNLOCKED, ActivityLogService, SUBJECT_TYPE_USER};
-use crate::services::{jwt, messages};
+use crate::services::accounts::AccountService;
+use crate::services::messages;
 
 /// POST /api/v1/admin/users/lock — chi admin; body `{user_id, locked}`.
 ///
@@ -32,47 +30,15 @@ pub async fn update(Authenticated(admin): Authenticated<User>, request: Request)
         return Ok(respond::not_found(messages::not_found("Người dùng")));
     };
 
-    if target.is_disabled() != locked {
-        let now: Timestamp = laravel::now().into();
-        let disabled_at: Option<Timestamp> = locked.then_some(now);
-        db::transaction(async |_tx| {
-            db::table("users")
-                .filter(col("id").eq(user_id))
-                .update(values! { disabled_at: disabled_at, updated_at: now })
-                .await?;
-            if locked {
-                jwt::revoke_all_user_refresh_tokens(user_id).await?;
-                db::table("sessions")
-                    .filter(col("user_id").eq(user_id))
-                    .delete()
-                    .await?;
-            }
-            Ok(())
-        })
-        .await?;
-        ActivityLogService::record_subject(
-            Some(admin.id),
-            if locked {
-                ACTION_USER_LOCKED
-            } else {
-                ACTION_USER_UNLOCKED
-            },
-            SUBJECT_TYPE_USER,
-            user_id,
-            None,
-        )
-        .await;
-    }
+    AccountService::set_locked(admin.id, &target, locked).await?;
 
     let Some(user) = User::find(user_id).await? else {
         return Ok(respond::not_found(messages::not_found("Người dùng")));
     };
-    let message = if locked {
-        "Đã khóa tài khoản."
-    } else {
-        "Đã mở khóa tài khoản."
-    };
     let mut value = serialize::user_json(&user);
     value["disabled_at"] = json!(user.disabled_at);
-    Ok(respond::ok_msg(message, json!({ "user": value })))
+    Ok(respond::ok_msg(
+        messages::account_lock_changed(locked),
+        json!({ "user": value }),
+    ))
 }

@@ -1,8 +1,8 @@
 # Kế hoạch: Phạm vi nhóm, trang "Nhóm của tôi" và thu hồi liên kết cho Quản lý
 
-Trạng thái: **mục 1 đã xong (`ae04f4d`); mục 2 và 3 chưa làm**. Mục 5.4 (tài khoản thành viên) bổ sung
+Trạng thái: **mục 1 (`ae04f4d`), mục 2 (`3f0d417`) và mục 3 đã xong**. Mục 5.4 (tài khoản thành viên) bổ sung
 ngày 2026-12-24; ngày 2026-12-25 đã chốt Quản lý quản lý mọi thành viên trong drive. Còn một câu hỏi chờ
-duyệt ở mục 10. Soạn ngày 2026-12-24 trên nhánh `dev` (`7f6fee4`).
+xác nhận ở mục 10. Soạn ngày 2026-12-24 trên nhánh `dev` (`7f6fee4`).
 
 ## 1. Mục tiêu
 
@@ -49,7 +49,8 @@ vẫn giữ role cũ.
 
 | Hành động | Quản lý |
 | --- | --- |
-| Thêm người với vai trò `editor` hoặc `viewer` | Được |
+| Tạo tài khoản mới với vai trò `editor` hoặc `viewer` | Được |
+| Thêm tài khoản đã có vào drive | Không (3.4) |
 | Đổi qua lại `editor` và `viewer`, gỡ `editor` hoặc `viewer` | Được |
 | Cấp vai trò `admin` của drive | Không |
 | Đổi hoặc gỡ người đang là `admin` của drive, kể cả chính mình | Không |
@@ -57,15 +58,18 @@ vẫn giữ role cũ.
 Nhờ vậy Quản lý không tự khóa mình, không loại được Quản lý khác và không tự nhân rộng quyền. Admin
 vẫn làm được mọi việc qua `/admin/shared-drives`.
 
-### 3.4. Thêm thành viên bằng username chính xác
+### 3.4. Thêm người đã có tài khoản: chỉ admin
 
-Quản lý nhập username. Không có API liệt kê hay gợi ý người dùng, nên không lộ danh bạ toàn hệ
-thống. Username không tồn tại và tài khoản đang bị khóa trả cùng một lỗi 404.
+Quản lý không có API thêm tài khoản có sẵn vào drive. Họ đặt lại được mật khẩu của thành viên (5.4), nên
+tự chọn được thành viên là chiếm được tài khoản bất kỳ. Quản lý tạo tài khoản mới; người đã có tài khoản
+do admin thêm ở `/admin/shared-drives`. Thiết kế ban đầu cho thêm bằng username chính xác.
+
+Cũng vì vậy, `folders/update` không cho ai di chuyển thư mục gốc của drive (hoặc thư mục chứa nó): thư mục
+được chuyển nhận luôn thành viên của thư mục cha mới. Đổi tên vẫn được.
 
 ### 3.5. Lượt đăng nhập: ẩn IP với Quản lý
 
-Vì Quản lý thêm được bất kỳ ai có username, chỉ lọc theo thành viên là chưa đủ: thêm một người vào
-drive là xem được lịch sử đăng nhập của họ. Đề xuất:
+Một người vào drive là Quản lý xem được lịch sử đăng nhập của họ, nên chỉ lọc theo thành viên là chưa đủ:
 
 - API và widget của Quản lý **không trả `ip_address`**; admin vẫn thấy.
 - Không hiện lượt đăng nhập của admin toàn cục, dù họ là thành viên drive.
@@ -143,9 +147,8 @@ quy ước dự án.
 | Route | Body | Trả về |
 | --- | --- | --- |
 | `POST /manager/drives` | không có | `{drives: [{id, name, root_folder_id, used_bytes, quota_bytes, file_count}]}` |
-| `POST /manager/drives/members` | `{drive_id}` | `{admin, editors, viewers}` |
-| `POST /manager/drives/members/create` | `{drive_id, username, role}` | `{drive_id, user_id, role}` |
-| `POST /manager/drives/members/update` | `{drive_id, user_id, role}` | như trên |
+| `POST /manager/drives/members` | `{drive_id}` | `{members: [{id, name, username, role, locked, can_manage}]}` |
+| `POST /manager/drives/members/update` | `{drive_id, user_id, role}` | `{drive_id, user_id, role}` |
 | `POST /manager/drives/members/delete` | `{drive_id, user_id}` | `{drive_id, user_id}` |
 
 | Tình huống | Mã |
@@ -154,9 +157,9 @@ quy ước dự án.
 | Khách | 401 |
 | Vai trò toàn cục `member`, hoặc đích là `admin` của drive | 403 |
 | Drive không tồn tại **hoặc** ngoài phạm vi (cùng thông báo); không thấy người dùng | 404 |
-| Người dùng đã là thành viên | 409 |
+| Gỡ người đang bị khóa | 400 |
 
-Handler mới `src/http/handlers/team_drives.rs` và `team_members.rs` kiểm tra phạm vi và quy tắc 3.3,
+Handler `src/http/handlers/team_{drives,members,accounts,account_locks}.rs` kiểm tra phạm vi và quy tắc 3.3,
 rồi gọi `SharedDriveService` sẵn có. Mọi ghi quyền vẫn đi qua wrapper `services/permissions`. Thao tác
 gỡ chạy qua `on_own_task` như handler admin.
 
@@ -169,9 +172,8 @@ viên, nên ghi luôn cho cả hai. Thêm nhãn tiếng Việt ở trang nhật 
 ### 5.3. Giao diện
 
 - `resources/js/pages/manager/Team.tsx`: bảng drive (tên, đã dùng, hạn mức, số tệp, nút "Thành viên").
-- Tách hộp thoại thành viên khỏi `admin/SharedDrives.tsx` thành `components/DriveMembersDialog.tsx`,
-  dùng chung. Khác biệt truyền qua props: đường dẫn API, danh sách vai trò, chọn từ danh bạ hay nhập
-  username. Dòng có vai trò `admin` ở trang Quản lý chỉ để xem.
+- Hộp thoại thành viên riêng của trang, không dùng chung với `admin/SharedDrives.tsx` vì khác cả API lẫn
+  thao tác. Dòng có vai trò `admin` chỉ để xem.
 - Thêm mục "Nhóm của tôi" vào `NAV_GROUPS` và `ROUTE_LINKS`.
 - Route trang là một dòng trong `AREA_ROUTES`, nhờ đó `area_route_matrix_prop` tự kiểm tra quyền.
 
@@ -184,6 +186,7 @@ viên trong drive mình phụ trách**, kể cả tài khoản có sẵn đượ
 | --- | --- | --- |
 | Thành viên giữ `editor` hoặc `viewer` | Được | Được |
 | Người đang là `admin` của drive, kể cả chính mình | Không (3.3) | Không, chỉ admin |
+| `editor` hoặc `viewer` ở đây nhưng là `admin` của một drive khác | Được | Không, chỉ admin |
 | Người có vai trò toàn cục `manager` hoặc `admin` | Theo 3.3 | Không, chỉ admin |
 
 - **Không cần migration.** Quyền tính lại ở mỗi yêu cầu: người đó phải đang giữ `editor` hoặc `viewer` ở
@@ -195,13 +198,13 @@ viên trong drive mình phụ trách**, kể cả tài khoản có sẵn đượ
 - Gỡ khỏi drive không xóa tài khoản; từ đó chỉ admin quản lý được, kể cả tài khoản do nhóm tạo. Tài
   khoản đang bị khóa thì phải mở khóa trước khi gỡ, nếu không Quản lý không tự mở lại được. Xóa tài
   khoản vẫn chỉ dành cho admin vì có thể kéo theo tệp riêng.
-- Đặt lại mật khẩu và khóa đều thu hồi refresh token và phiên đăng nhập, dùng lại logic của `user_locks`.
+- Đặt lại mật khẩu và khóa đều thu hồi refresh token, "ghi nhớ đăng nhập" và phiên (`AccountService`).
+  Access token đã cấp cho client API vẫn dùng được tới khi hết hạn (tối đa 1 ngày) nếu chỉ đặt lại mật khẩu;
+  khóa thì chặn ngay.
 
-**Hệ quả của phạm vi này:** Quản lý đặt lại mật khẩu của một người là đăng nhập được bằng tài khoản đó và
-xem được tệp riêng của họ, cả ngoài drive. Kết hợp với 3.4, chỉ cần biết username là Quản lý thêm được
-một thành viên bất kỳ rồi đặt lại mật khẩu của họ. Nhật ký giúp phát hiện sau, không ngăn được. Cách chặn
-đề xuất ở mục 10: chỉ admin thêm tài khoản có sẵn vào drive. Quản lý vẫn tạo tài khoản mới và quản lý mọi
-người đã ở trong drive.
+**Hệ quả của phạm vi này:** Quản lý đặt lại mật khẩu của một thành viên là đăng nhập được bằng tài khoản đó
+và xem được tệp riêng của họ, cả ngoài drive. Nhật ký giúp phát hiện sau, không ngăn được. Vì vậy chỉ admin
+quyết định tài khoản có sẵn nào vào drive (3.4).
 
 | Route | Body |
 | --- | --- |
@@ -209,7 +212,7 @@ người đã ở trong drive.
 | `POST /manager/accounts/update` | `{user_id, name?, password?}` |
 | `POST /manager/accounts/lock` | `{user_id, locked}` |
 
-Đích không thuộc drive nào trong phạm vi trả 404; đích trong drive nhưng thuộc hai dòng "Không" của bảng
+Đích không thuộc drive nào trong phạm vi trả 404; đích trong drive nhưng thuộc các dòng "Không" của bảng
 trên trả 403. Kiểm tra tên, username, mật khẩu dùng chung quy tắc với `auth/register`. Ghi
 nhật ký `account_created`, `account_updated`, `user_locked`, `user_unlocked`; không bao giờ ghi mật
 khẩu. Đặt lại mật khẩu ghi `password_reset: true` trong thuộc tính để admin lọc được.
@@ -232,7 +235,8 @@ khẩu. Đặt lại mật khẩu ghi `password_reset: true` trong thuộc tính
 - Thêm `item_name` và `drive_name` cho từng dòng, lấy theo lô cho cả trang, không truy vấn từng dòng.
 - Thêm bộ lọc `filter[no_expiry]=true` để tìm liên kết không có hạn.
 - Sửa cột trạng thái: liên kết hết hạn đang bị ghi là "Đang hoạt động". Tách thành "Đang hoạt động",
-  "Hết hạn", "Đã thu hồi".
+  "Hết hạn", "Đã thu hồi". Bộ lọc `revoked=false` gồm cả liên kết hết hạn nên ghi là "Chưa thu hồi".
+  Liên kết tới mục đã xóa tạm ghi là "Mục trong thùng rác" và vẫn thu hồi được.
 
 ### 6.3. Giao diện
 
@@ -256,9 +260,9 @@ khẩu. Đặt lại mật khẩu ghi `password_reset: true` trong thuộc tính
   không mất tệp.
 - `tests/manager_share_link_revocations.rs`: trong và ngoài phạm vi lẫn nhau, id trùng, gọi lại lần
   hai, giới hạn 100.
-- `tests/manager_accounts.rs`: sửa và khóa được cả thành viên có sẵn lẫn tài khoản do nhóm tạo; mọi dòng
+- `tests/manager_team.rs`, phần tài khoản: sửa và khóa được cả thành viên có sẵn lẫn tài khoản do nhóm tạo; mọi dòng
   "Không" của bảng 5.4 trả 403; người ngoài drive, người chỉ có quyền ở thư mục con và người vừa bị gỡ
-  trả 404; đặt lại mật khẩu làm phiên và token cũ hết hiệu lực; nhật ký không chứa mật khẩu.
+  trả 404; đặt lại mật khẩu làm phiên và refresh token cũ hết hiệu lực; nhật ký không chứa mật khẩu.
 - Đăng nhập: Quản lý không nhận IP, không thấy admin và người ngoài nhóm.
 - Vitest cho `Team.tsx` và chọn nhiều liên kết.
 
@@ -281,9 +285,9 @@ gán drive cho họ trước. Không bước nào có migration nên quay lui ch
 
 ## 9. Rủi ro
 
-- **Chiếm tài khoản thành viên:** Quản lý đặt lại được mật khẩu của mọi thành viên, và hiện tự chọn được ai
-  vào drive (5.4). Cần chốt câu hỏi cuối ở mục 10 trước khi làm bước 2a.
-- **Di chuyển thư mục (lỗi có sẵn, ngoài đợt này):** `folders::update` không kiểm tra quyền ở thư mục
+- **Chiếm tài khoản thành viên:** Quản lý đặt lại được mật khẩu của mọi thành viên trong drive (5.4). Giảm
+  nhẹ bằng 3.4 và nhật ký; admin nên cân nhắc trước khi thêm một người vào drive.
+- **Di chuyển thư mục (lỗi có sẵn, đã sửa ở PR 90, `4484fdd`):** trước đó `folders::update` không kiểm tra quyền ở thư mục
   đích và không gán lại role; `files::update` thì có kiểm tra. Hệ quả: người dùng đẩy được thư mục của
   họ vào drive bất kỳ, và người có quyền sửa đưa được thư mục ra khỏi drive, thoát khỏi phạm vi của
   Quản lý. Nên sửa riêng, tốt nhất trước bước 2.
@@ -294,12 +298,11 @@ gán drive cho họ trước. Không bước nào có migration nên quay lui ch
 
 ## 10. Quyết định
 
-Ba đề xuất đầu đã được duyệt ngày 2026-12-24.
+Hai đề xuất đầu đã được duyệt ngày 2026-12-24.
 
 | Câu hỏi | Đề xuất |
 | --- | --- |
 | Quản lý có được xem IP đăng nhập không? | Không (3.5) |
 | Quản lý có được cấp vai trò `admin` của drive không? | Không, chỉ admin (3.3) |
-| Thêm người bằng username chính xác hay chọn từ danh bạ? | Username chính xác (3.4) |
 | Quản lý được sửa tài khoản nào? | Mọi thành viên trong drive, trừ `admin` của drive và người có vai trò toàn cục `manager` hoặc `admin` (5.4). Chốt ngày 2026-12-25 |
-| **Chờ duyệt:** Ai được thêm tài khoản có sẵn vào drive? | Chỉ admin; nếu duyệt thì thay 3.4 và bỏ API `members/create` của Quản lý. Chưa duyệt thì 3.4 giữ nguyên |
+| **Chờ xác nhận:** Ai được thêm tài khoản có sẵn vào drive? | Chỉ admin (3.4), thay cho "thêm bằng username" đã duyệt ngày 2026-12-24. Đã làm theo phương án này |

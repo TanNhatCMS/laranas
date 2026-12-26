@@ -11,6 +11,7 @@ use crate::http::serialize::{share_link_json, user_json};
 use crate::models::{ShareLink, User};
 use crate::services::messages;
 use crate::services::role_policy::{GlobalRole, RolePolicy};
+use crate::services::share_links::ShareLinkService;
 use crate::services::team_scope::TeamScope;
 
 fn listing_config() -> Config {
@@ -38,17 +39,30 @@ fn user_listing(request: &Request) -> Result<QueryBuilder<User>, spatie_query_bu
         .default_sort("id"))
 }
 
+fn is_true(value: &QueryValue) -> bool {
+    match value {
+        QueryValue::Bool(flag) => *flag,
+        QueryValue::String(text) => matches!(text.as_str(), "1" | "true"),
+        _ => false,
+    }
+}
+
 fn revoked_filter() -> AllowedFilter<ShareLink> {
     AllowedFilter::callback("revoked", |query, value: &QueryValue| {
-        let revoked = match value {
-            QueryValue::Bool(flag) => *flag,
-            QueryValue::String(text) => matches!(text.as_str(), "1" | "true"),
-            _ => false,
-        };
-        Ok(if revoked {
+        Ok(if is_true(value) {
             query.filter(ShareLink::revoked_at.is_not_null())
         } else {
             query.filter(ShareLink::revoked_at.is_null())
+        })
+    })
+}
+
+fn no_expiry_filter() -> AllowedFilter<ShareLink> {
+    AllowedFilter::callback("no_expiry", |query, value: &QueryValue| {
+        Ok(if is_true(value) {
+            query.filter(ShareLink::expires_at.is_null())
+        } else {
+            query.filter(ShareLink::expires_at.is_not_null())
         })
     })
 }
@@ -62,7 +76,7 @@ fn share_link_sorts() -> [AllowedSort<ShareLink>; 3] {
 }
 
 /// The scope is applied to `base` before the request, so a filter can only narrow it.
-/// `with_created_by` is the manager-only filter that the member endpoint must not offer.
+/// `manager` adds the filters and the include that the member endpoint must not offer.
 fn share_link_listing(
     base: laravel::db::Builder<ShareLink>,
     request: &Request,
@@ -81,6 +95,7 @@ fn share_link_listing(
         .default_sort("-created_at")
         .default_sort("id");
     if manager {
+        filters.push(no_expiry_filter());
         filters.push(AllowedFilter::exact("created_by").parse_strings_as::<i64>());
         builder = builder.allowed_includes([AllowedInclude::callback("creator", |query| {
             Ok(query.with(ShareLink::creator))
@@ -150,6 +165,18 @@ async fn list_share_links(
         Err(error) => return into_response(error),
     };
     match run(builder, params).await {
+        Ok(page) if manager => {
+            let ids: Vec<u64> = page.items().iter().map(|link| link.id).collect();
+            let places = ShareLinkService::places(&ids).await?;
+            Ok(envelope("share_links", &page, |link| {
+                let mut value = share_link_item(link);
+                let place = places.get(&link.id);
+                value["item_name"] = json!(place.and_then(|p| p.item_name.as_deref()));
+                value["drive_name"] = json!(place.and_then(|p| p.drive_name.as_deref()));
+                value["item_trashed"] = json!(place.is_some_and(|p| p.item_trashed));
+                value
+            }))
+        }
         Ok(page) => Ok(envelope("share_links", &page, share_link_item)),
         Err(error) => into_response(error),
     }

@@ -7,6 +7,7 @@ mod redis;
 mod remote_cache;
 pub mod services;
 mod sync;
+mod team;
 mod uploads;
 
 // Gate dung o noi can biet Redis co duoc cau hinh khong (vd chon driver
@@ -17,4 +18,5 @@ pub use jwt::JwtConfig;
 pub use redis::redis_enabled;
 pub use remote_cache::RemoteCacheConfig;
 pub use sync::SyncConfig;
+pub use team::TeamConfig;
 pub use uploads::UploadConfig;

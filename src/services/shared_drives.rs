@@ -8,7 +8,9 @@
 //!   `files.user_id` / `file_versions.created_by` / `shared_drives.created_by`
 //!   sang "custodian" (khong bi cascade xoa).
 //! - Quota tinh cho drive (bang `shared_drive_quotas`), xem `QuotaService`.
-use laravel::db;
+use std::collections::HashSet;
+
+use laravel::db::{self, Driver};
 use laravel::model::create;
 use serde_json::{Value, json};
 
@@ -42,6 +44,8 @@ pub enum DriveError {
     InvalidName,
     InvalidRole,
     NameTaken,
+    /// Manager da tao du so drive cho phep.
+    LimitReached(i64),
     AlreadyMember,
     NotMember,
     /// Khong con admin nao khac de nhan file cua user bi xoa.
@@ -89,8 +93,9 @@ impl SharedDriveService {
             return Err(DriveError::InvalidName);
         }
         let parent_id = Folder::home_id().await?;
+        // Ke ca folder trong thung rac: unique `(folder_id, name)` tinh ca chung.
         let taken = Folder::query()
-            .filter(Folder::deleted_at.is_null() & Folder::name.eq(name) & Folder::folder_id.eq(parent_id))
+            .filter(Folder::name.eq(name) & Folder::folder_id.eq(parent_id))
             .count()
             .await?;
         if taken > 0 {
@@ -125,6 +130,52 @@ impl SharedDriveService {
         Self::find(drive_id).await?.ok_or(DriveError::DriveNotFound)
     }
 
+    /// So drive user da tu tao, ke ca drive trong thung rac.
+    pub async fn created_count(user_id: u64) -> laravel::Result<i64> {
+        Ok(
+            db::query!("SELECT COUNT(*) FROM shared_drives WHERE created_by = {user_id}")
+                .scalar::<i64>()
+                .await?
+                .unwrap_or(0),
+        )
+    }
+
+    /// Manager tu tao drive: dem va tao duoi mot khoa, nen cac yeu cau dong thoi khong vuot `max`.
+    pub async fn create_limited(
+        name: &str,
+        manager: &User,
+        max: i64,
+        quota_bytes: i64,
+    ) -> Result<SharedDrive, DriveError> {
+        db::transaction(async |tx| {
+            if tx.driver() == Driver::Postgres {
+                db::query!("SELECT pg_advisory_xact_lock(5494490482400085327)")
+                    .select()
+                    .await?;
+            }
+            if Self::created_count(manager.id).await? >= max {
+                return Ok(Err(DriveError::LimitReached(max)));
+            }
+            let drive = match Self::create(name, manager).await {
+                Ok(drive) => drive,
+                Err(DriveError::Db(err)) => return Err(err),
+                Err(err) => return Ok(Err(err)),
+            };
+            QuotaService::set_drive_quota(drive.id, quota_bytes).await?;
+            Ok(Ok(drive))
+        })
+        .await?
+    }
+
+    /// Cay cua `folder_id` (gom ca chinh no) co folder goc cua mot drive.
+    pub async fn tree_holds_drive_root(folder_id: u64) -> laravel::Result<bool> {
+        let tree = QuotaService::tree_folder_ids(folder_id).await?;
+        Ok(Self::list()
+            .await?
+            .iter()
+            .any(|drive| tree.contains(&drive.root_folder_id)))
+    }
+
     async fn root_of(drive_id: u64) -> Result<(SharedDrive, Folder), DriveError> {
         let drive = Self::find(drive_id).await?.ok_or(DriveError::DriveNotFound)?;
         let root = Folder::find_with_trashed(drive.root_folder_id)
@@ -147,6 +198,24 @@ impl SharedDriveService {
     pub async fn members(drive_id: u64) -> Result<crate::models::Members, DriveError> {
         let (_, root) = Self::root_of(drive_id).await?;
         Ok(root.members().await?)
+    }
+
+    /// Thanh vien `user_id` va role hien tai cua ho tren folder goc.
+    pub async fn member(drive_id: u64, user_id: u64) -> Result<(User, &'static str), DriveError> {
+        let (_, root) = Self::root_of(drive_id).await?;
+        let user = User::find(user_id).await?.ok_or(DriveError::UserNotFound)?;
+        let role = Self::member_role(&root, &user).await?.ok_or(DriveError::NotMember)?;
+        Ok((user, role))
+    }
+
+    /// Nguoi giu role `admin` tren folder goc cua it nhat mot drive.
+    pub async fn drive_admin_ids() -> laravel::Result<HashSet<u64>> {
+        let roles: Vec<String> = Self::list()
+            .await?
+            .iter()
+            .map(|drive| format!("Folder.{}.admin", drive.root_folder_id))
+            .collect();
+        permissions::user_ids_with_any_role(&roles).await
     }
 
     /// Them thanh vien voi mot role (de quy xuong cay folder cua drive).

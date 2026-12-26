@@ -1,6 +1,9 @@
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::services::messages;
+use crate::services::quota::MoveRefused;
+
 /// Envelope JSON goc: `{success, message?, data?}`. Loi validation -> 400,
 /// khong tim thay -> 404, khong quyen -> 403, chua dang nhap -> 401.
 /// 401 o tang guard cung la envelope `{success:false, message:...}`
@@ -40,6 +43,14 @@ pub fn quota_exceeded(used_bytes: i64, quota_bytes: i64) -> Response {
         "data": { "used_bytes": used_bytes, "quota_bytes": quota_bytes },
     }))
     .with_status(413)
+}
+
+/// HTTP 413 khi tai khoan nhan khong du cho cho file/folder dang chuyen.
+pub fn move_refused(refused: MoveRefused) -> Response {
+    match refused {
+        MoveRefused::DriveFull(full) => quota_exceeded(full.used_bytes, full.quota_bytes),
+        MoveRefused::UploaderFull => fail(413, messages::uploader_quota_full()),
+    }
 }
 
 /// HTTP 409 khi `base_version` cua client khong con khop `files.version`
