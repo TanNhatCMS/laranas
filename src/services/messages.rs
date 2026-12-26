@@ -179,6 +179,9 @@ pub fn disk_offline() -> String {
 pub fn disk_insufficient_space(free: u64) -> String {
     format!("Ổ đĩa không đủ dung lượng trống (còn {free} byte).")
 }
+pub fn uploader_quota_full() -> String {
+    "Không thể chuyển ra ngoài drive: người tải lên không còn đủ dung lượng cá nhân.".to_string()
+}
 pub fn migration_same_disk() -> String {
     "Ổ đĩa đích phải khác ổ đĩa nguồn.".to_string()
 }

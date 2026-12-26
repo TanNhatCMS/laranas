@@ -2,7 +2,7 @@
 mod support;
 
 use app::models::{File, Folder, User};
-use app::services::quota::QuotaService;
+use app::services::quota::{QuotaAccount, QuotaService};
 use laravel::db;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -300,6 +300,117 @@ async fn moving_a_file_moves_its_usage_and_respects_the_drive_quota(app: Applica
     move_file(home.id).await.assert_ok();
     assert_eq!(QuotaService::usage(owner.id).await?.used_bytes, 100);
     assert_usage_matches(&[&owner], &[drive.id]).await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_file_leaves_a_drive_only_when_its_uploader_has_room(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let owner = User::factory().create().await?;
+    let home = support::root_folder().await?;
+    let outside = Folder::factory().child_of(&home).create().await?;
+    let drive = support::shared_drive(&admin, "Team").await?;
+    let root = Folder::find_alive(drive.root_folder_id).await?.expect("drive root");
+    let file = File::factory()
+        .for_(File::folder, &root)
+        .for_(File::user, &owner)
+        .state(|file, _| file.size(60))
+        .create()
+        .await?;
+    // Versions count too: 100 bytes leave the drive.
+    db::query!(
+        "INSERT INTO file_versions (file_id, version_number, size, content_hash, storage_path, created_by) \
+         VALUES ({file.id}, 1, 40, 'x', 'versions/x', {owner.id})"
+    )
+    .insert()
+    .await?;
+    let move_file = async |folder_id: u64| {
+        app.post("/api/v1/file/update")
+            .acting_as(&admin)
+            .json(json!({ "id": file.id, "name": "renamed.txt", "folder_id": folder_id }))
+            .await
+    };
+
+    // Factories write no usage; the drive got its quota row when it was created.
+    QuotaService::adjust_account(QuotaAccount::Drive(drive.id), 100).await?;
+    QuotaService::set_quota(owner.id, 99).await?;
+    let refused = move_file(home.id).await;
+    refused.assert_status(413);
+    // The mover does not learn how much space the uploader has.
+    assert!(refused.json().get("data").is_none());
+    let kept = File::find_or_fail(file.id).await?;
+    assert_eq!(
+        (kept.folder_id, kept.name, kept.version),
+        (drive.root_folder_id, file.name.clone(), file.version)
+    );
+    assert_eq!(QuotaService::usage(owner.id).await?.used_bytes, 0);
+    assert_eq!(QuotaService::drive_usage(drive.id).await?.used_bytes, 100);
+
+    QuotaService::set_quota(owner.id, 100).await?;
+    move_file(home.id).await.assert_ok();
+    assert_eq!(QuotaService::usage(owner.id).await?.used_bytes, 100);
+    assert_usage_matches(&[&owner], &[drive.id]).await?;
+
+    // Moving within the personal area charges nobody, even over the quota.
+    QuotaService::set_quota(owner.id, 1).await?;
+    move_file(outside.id).await.assert_ok();
+    assert_eq!(File::find_or_fail(file.id).await?.folder_id, outside.id);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_folder_leaves_a_drive_only_when_every_uploader_has_room(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let (roomy, full) = (User::factory().create().await?, User::factory().create().await?);
+    let home = support::root_folder().await?;
+    let drive = support::shared_drive(&admin, "Team").await?;
+    let root = Folder::find_alive(drive.root_folder_id).await?.expect("drive root");
+    let moved = Folder::factory().child_of(&root).create().await?;
+    let child = Folder::factory().child_of(&moved).create().await?;
+    let empty = Folder::factory().child_of(&root).create().await?;
+    // `full` has 30 bytes over two folders: a live file, a trashed one and its version.
+    for (folder, owner, size) in [(&moved, &roomy, 50), (&moved, &full, 10)] {
+        File::factory()
+            .for_(File::folder, folder)
+            .for_(File::user, owner)
+            .state(move |file, _| file.size(size))
+            .create()
+            .await?;
+    }
+    let trashed = File::factory()
+        .for_(File::folder, &child)
+        .for_(File::user, &full)
+        .state(|file, _| file.size(15))
+        .trashed()
+        .create()
+        .await?;
+    db::query!(
+        "INSERT INTO file_versions (file_id, version_number, size, content_hash, storage_path, created_by) \
+         VALUES ({trashed.id}, 1, 5, 'x', 'versions/x', {full.id})"
+    )
+    .insert()
+    .await?;
+    // Factories write no usage; the drive got its quota row when it was created.
+    QuotaService::adjust_account(QuotaAccount::Drive(drive.id), 80).await?;
+    QuotaService::set_quota(roomy.id, 50).await?;
+    QuotaService::set_quota(full.id, 29).await?;
+
+    let refused = move_folder(&app, &admin, &moved, home.id).await;
+    refused.assert_status(413);
+    assert!(refused.json().get("data").is_none());
+    assert_eq!(parent_of(&moved).await?, Some(root.id));
+    for user in [&roomy, &full] {
+        assert_eq!(QuotaService::usage(user.id).await?.used_bytes, 0);
+    }
+    assert_eq!(QuotaService::drive_usage(drive.id).await?.used_bytes, 80);
+
+    QuotaService::set_quota(full.id, 30).await?;
+    move_folder(&app, &admin, &moved, home.id).await.assert_ok();
+    assert_eq!(QuotaService::usage(full.id).await?.used_bytes, 30);
+    assert_usage_matches(&[&roomy, &full], &[drive.id]).await?;
+
+    QuotaService::set_quota(full.id, 0).await?;
+    move_folder(&app, &admin, &empty, home.id).await.assert_ok();
     Ok(())
 }
 

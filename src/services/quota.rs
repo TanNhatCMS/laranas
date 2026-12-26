@@ -6,7 +6,7 @@
 //! `db::transaction` voi thay doi do (Req 8.4). Ly do: neu hang quota chua
 //! ton tai, `ensure_row` tinh `used_bytes` ban dau tu du lieu hien co; goi
 //! sau khi da sua du lieu se dem trung thay doi.
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use laravel::db::{self, col};
 
@@ -35,6 +35,16 @@ pub enum QuotaAccount {
 pub struct QuotaExceeded {
     pub used_bytes: i64,
     pub quota_bytes: i64,
+}
+
+/// Vi sao mot lan chuyen file/folder bi tu choi; chua ghi gi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveRefused {
+    /// Shared drive nhan khong du cho.
+    DriveFull(QuotaExceeded),
+    /// Noi dung ra khoi drive nhung mot nguoi tai len khong du cho. Khong mang so lieu: nguoi
+    /// chuyen thuong khong phai nguoi do.
+    UploaderFull,
 }
 
 /// Parse kich thuoc client gui dang chuoi (upload link). Gia tri khong phai so
@@ -345,11 +355,10 @@ impl QuotaService {
         .await
     }
 
-    /// Dung luong cua moi file (ke ca trong thung rac, gom File_Version) trong
-    /// cay folder, theo tai khoan dang chiu quota.
-    async fn tree_usage(folder_id: u64) -> laravel::Result<HashMap<QuotaAccount, i64>> {
-        let mut per_account: HashMap<QuotaAccount, i64> = HashMap::new();
-        let rows = db::query!(
+    /// `(folder_id, user_id, byte)` cua moi file (ke ca trong thung rac, gom File_Version) trong
+    /// cay folder, gop theo folder va chu file.
+    async fn tree_bytes(folder_id: u64) -> laravel::Result<Vec<(u64, u64, i64)>> {
+        db::query!(
             "WITH RECURSIVE tree(id) AS ( \
                SELECT CAST({folder_id} AS BIGINT) \
                UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
@@ -358,11 +367,26 @@ impl QuotaService {
              FROM files f JOIN tree ON tree.id = f.folder_id GROUP BY f.folder_id, f.user_id"
         )
         .select()
-        .await?;
-        for row in &rows {
-            let account = Self::account_for(row.try_get("user_id")?, row.try_get("folder_id")?).await?;
-            let entry = per_account.entry(account).or_insert(0);
-            *entry = entry.saturating_add(row.try_get::<i64>("bytes")?);
+        .await?
+        .iter()
+        .map(|row| {
+            Ok((
+                row.try_get("folder_id")?,
+                row.try_get("user_id")?,
+                row.try_get("bytes")?,
+            ))
+        })
+        .collect()
+    }
+
+    /// Dung luong cua cay folder, theo tai khoan dang chiu quota.
+    async fn tree_usage(folder_id: u64) -> laravel::Result<HashMap<QuotaAccount, i64>> {
+        let mut per_account: HashMap<QuotaAccount, i64> = HashMap::new();
+        for (folder_id, user_id, bytes) in Self::tree_bytes(folder_id).await? {
+            let entry = per_account
+                .entry(Self::account_for(user_id, folder_id).await?)
+                .or_insert(0);
+            *entry = entry.saturating_add(bytes);
         }
         Ok(per_account)
     }
@@ -381,12 +405,13 @@ impl QuotaService {
     }
 
     /// Doi cha va ten cua folder (cung mot cau UPDATE vi unique `(folder_id, name)`); vao/ra shared drive thi dung luong cua ca cay chuyen
-    /// sang tai khoan moi (Req 14.3). `Some`: drive nhan khong du cho, chua ghi gi.
+    /// sang tai khoan moi (Req 14.3). `Some`: drive nhan, hoac mot nguoi tai len khi ra khoi drive,
+    /// khong du cho; chua ghi gi.
     pub async fn move_folder_tree(
         folder_id: u64,
         new_parent_id: u64,
         name: &str,
-    ) -> laravel::Result<Option<QuotaExceeded>> {
+    ) -> laravel::Result<Option<MoveRefused>> {
         db::transaction(async |_tx| {
             let old_drive = Self::drive_for_folder(folder_id).await?;
             let new_drive = Self::drive_for_folder(new_parent_id).await?;
@@ -394,20 +419,32 @@ impl QuotaService {
                 None
             } else {
                 // Hang quota phai co TRUOC khi doi cha (xem quy uoc o dau file).
-                if let Some(drive_id) = new_drive {
-                    Self::ensure_drive_row(drive_id).await?;
+                Self::lock_drives([old_drive, new_drive]).await?;
+                // Theo thu tu id: hai lan chuyen dong thoi khoa hang quota cung thu tu.
+                let mut per_owner: BTreeMap<u64, i64> = BTreeMap::new();
+                for (_, user_id, bytes) in Self::tree_bytes(folder_id).await? {
+                    let entry = per_owner.entry(user_id).or_insert(0);
+                    *entry = entry.saturating_add(bytes);
                 }
-                for user_id in Self::tree_owners(folder_id).await? {
-                    Self::ensure_row(user_id).await?;
+                for user_id in per_owner.keys() {
+                    Self::ensure_row(*user_id).await?;
                 }
-                let before = Self::tree_usage(folder_id).await?;
-                if let Some(drive_id) = new_drive {
-                    let incoming = before.values().fold(0_i64, |sum, bytes| sum.saturating_add(*bytes));
-                    if let Some(exceeded) = Self::drive_overflow(drive_id, incoming).await? {
-                        return Ok(Some(exceeded));
+                let incoming: Vec<(QuotaAccount, i64)> = match new_drive {
+                    Some(drive_id) => {
+                        let total = per_owner.values().fold(0_i64, |sum, bytes| sum.saturating_add(*bytes));
+                        vec![(QuotaAccount::Drive(drive_id), total)]
+                    }
+                    None => per_owner
+                        .into_iter()
+                        .map(|(user_id, bytes)| (QuotaAccount::User(user_id), bytes))
+                        .collect(),
+                };
+                for (account, bytes) in incoming {
+                    if let Some(refused) = Self::refuse_move(account, bytes).await? {
+                        return Ok(Some(refused));
                     }
                 }
-                Some(before)
+                Some(Self::tree_usage(folder_id).await?)
             };
             db::query!("UPDATE folders SET folder_id = {new_parent_id}, name = {name} WHERE id = {folder_id}")
                 .update()
@@ -426,19 +463,22 @@ impl QuotaService {
     }
 
     /// Doi folder va ten cua file; doi tai khoan quota thi dung luong (noi dung + phien ban) di
-    /// theo. `Some`: drive nhan khong du cho, chua ghi gi. Goi trong transaction dang giu khoa
-    /// hang `files` cua file.
-    pub async fn move_file(file: &File, folder_id: u64, name: &str) -> laravel::Result<Option<QuotaExceeded>> {
+    /// theo. `Some`: tai khoan nhan (drive, hoac nguoi tai len khi ra khoi drive) khong du cho,
+    /// chua ghi gi. Goi trong transaction dang giu khoa hang `files` cua file.
+    pub async fn move_file(file: &File, folder_id: u64, name: &str) -> laravel::Result<Option<MoveRefused>> {
         let file_id = file.id;
         db::transaction(async |_tx| {
             let from = Self::account_for(file.user_id, file.folder_id).await?;
             let to = Self::account_for(file.user_id, folder_id).await?;
             if from != to {
+                Self::lock_drives([from, to].map(|account| match account {
+                    QuotaAccount::Drive(id) => Some(id),
+                    QuotaAccount::User(_) => None,
+                }))
+                .await?;
                 let total = Self::file_total(file).await?;
-                if let QuotaAccount::Drive(drive_id) = to
-                    && let Some(exceeded) = Self::drive_overflow(drive_id, total).await?
-                {
-                    return Ok(Some(exceeded));
+                if let Some(refused) = Self::refuse_move(to, total).await? {
+                    return Ok(Some(refused));
                 }
                 Self::adjust_account(from, -total).await?;
                 Self::adjust_account(to, total).await?;
@@ -451,39 +491,53 @@ impl QuotaService {
         .await
     }
 
-    /// `Some` khi drive khong con cho cho `incoming` byte. Khoa hang quota den het transaction
-    /// de hai lan chuyen dong thoi khong cung lot qua.
-    async fn drive_overflow(drive_id: u64, incoming: i64) -> laravel::Result<Option<QuotaExceeded>> {
-        Self::ensure_drive_row(drive_id).await?;
-        let (quota_bytes, used_bytes) = db::table("shared_drive_quotas")
+    /// Khoa hang quota cua cac drive lien quan theo thu tu id, TRUOC moi hang quota cua user: chuyen
+    /// vao va chuyen ra cung mot drive khong khoa cheo nhau.
+    async fn lock_drives(drives: [Option<u64>; 2]) -> laravel::Result<()> {
+        let mut ids: Vec<u64> = drives.into_iter().flatten().collect();
+        ids.sort_unstable();
+        for id in ids {
+            Self::lock_account(QuotaAccount::Drive(id)).await?;
+        }
+        Ok(())
+    }
+
+    /// Tao hang quota neu chua co, khoa den het transaction; tra `(quota_bytes, used_bytes)`.
+    async fn lock_account(account: QuotaAccount) -> laravel::Result<(i64, i64)> {
+        let (table, key, id) = match account {
+            QuotaAccount::User(id) => {
+                Self::ensure_row(id).await?;
+                ("user_quotas", "user_id", id)
+            }
+            QuotaAccount::Drive(id) => {
+                Self::ensure_drive_row(id).await?;
+                ("shared_drive_quotas", "shared_drive_id", id)
+            }
+        };
+        db::table(table)
             .select([col("quota_bytes"), col("used_bytes")])
-            .filter(col("shared_drive_id").eq(drive_id))
+            .filter(col(key).eq(id))
             .lock_for_update()
             .first::<(i64, i64)>()
             .await?
-            .ok_or_else(|| laravel::Error::msg("shared drive has no quota row"))?;
-        // Thu muc rong van vao duoc drive da day.
-        Ok(
-            (incoming > 0 && would_exceed(used_bytes, quota_bytes, incoming)).then_some(QuotaExceeded {
+            .ok_or_else(|| laravel::Error::msg("quota account has no quota row"))
+    }
+
+    /// `Some` khi tai khoan nhan khong con cho cho `incoming` byte. Khoa hang quota den het
+    /// transaction de hai lan chuyen dong thoi khong cung lot qua.
+    async fn refuse_move(to: QuotaAccount, incoming: i64) -> laravel::Result<Option<MoveRefused>> {
+        let (quota_bytes, used_bytes) = Self::lock_account(to).await?;
+        // Thu muc rong van chuyen duoc khi tai khoan nhan da day.
+        if incoming <= 0 || !would_exceed(used_bytes, quota_bytes, incoming) {
+            return Ok(None);
+        }
+        Ok(Some(match to {
+            QuotaAccount::User(_) => MoveRefused::UploaderFull,
+            QuotaAccount::Drive(_) => MoveRefused::DriveFull(QuotaExceeded {
                 used_bytes,
                 quota_bytes,
             }),
-        )
-    }
-
-    /// Chu cua cac file trong cay folder.
-    async fn tree_owners(folder_id: u64) -> laravel::Result<Vec<u64>> {
-        db::query!(
-            "WITH RECURSIVE tree(id) AS ( \
-               SELECT CAST({folder_id} AS BIGINT) \
-               UNION SELECT c.id FROM folders c JOIN tree ON c.folder_id = tree.id) \
-             SELECT DISTINCT f.user_id FROM files f JOIN tree ON tree.id = f.folder_id"
-        )
-        .select()
-        .await?
-        .iter()
-        .map(|row| row.try_get::<u64>("user_id"))
-        .collect()
+        }))
     }
 
     /// Admin doi quota (Req 8.1).

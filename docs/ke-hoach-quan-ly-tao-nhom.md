@@ -56,8 +56,8 @@ làm giới hạn riêng cho từng người.
 Giới hạn đã biết sau khi viết mã:
 
 - Trình dọn thùng rác (`TRASH_RETENTION_DAYS`, mặc định 30 ngày) vẫn xóa hẳn drive trong thùng rác và trả lại suất.
-- Chỉ kiểm tra chỗ trống khi **vào** drive. Chuyển mục ra thư mục ngoài drive tính vào dung lượng cá nhân của người
-  tải lên mà không kiểm tra hạn mức cá nhân.
+- Chuyển mục ra ngoài drive tính vào dung lượng cá nhân của từng người tải lên. Chỉ cần một người không đủ chỗ thì cả
+  lần chuyển bị từ chối, kể cả khi admin chuyển; thông báo không nêu tên hay số liệu của người đó.
 
 ## 6. Kiểm thử
 

@@ -270,7 +270,8 @@ async fn apply_update(
     permissions: Option<&str>,
 ) -> laravel::Result<Result<(), Response>> {
     let id = folder.id;
-    db::transaction(async |tx| {
+    // Chay lai khi deadlock voi mot lan chuyen file, tai len hay xoa dang giu cac hang quota nay.
+    db::transaction_with_attempts(3, async |tx| {
         if let Some(parent) = new_parent {
             // Tuan tu hoa viec chuyen thu muc: hai lan chuyen cheo nhau co the tao vong.
             if tx.driver() == Driver::Postgres {
@@ -301,8 +302,8 @@ async fn apply_update(
         }
 
         if let Some(parent) = new_parent {
-            if let Some(full) = QuotaService::move_folder_tree(id, parent.id, name).await? {
-                return Ok(Err(respond::quota_exceeded(full.used_bytes, full.quota_bytes)));
+            if let Some(refused) = QuotaService::move_folder_tree(id, parent.id, name).await? {
+                return Ok(Err(respond::move_refused(refused)));
             }
             if let Some(old_id) = folder.folder_id
                 && let Some(old_parent) = Folder::find_with_trashed(old_id).await?

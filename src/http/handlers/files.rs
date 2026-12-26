@@ -375,7 +375,7 @@ pub(crate) fn guess_mime(upload: &UploadedFile) -> String {
 }
 
 /// Doi ten / folder / URL cua link va tang version trong mot transaction. `Err(response)`: file da
-/// doi o noi khac (409) hoac drive nhan het cho (413), chua ghi gi.
+/// doi o noi khac (409) hoac drive nhan, nguoi tai len het cho (413), chua ghi gi.
 async fn apply_update(
     checked: &File,
     folder_id: u64,
@@ -400,8 +400,8 @@ async fn apply_update(
         if file.folder_id != checked.folder_id || base.is_some_and(|base| base != file.version) {
             return Ok(Err(respond::version_conflict(file.version)));
         }
-        if let Some(full) = QuotaService::move_file(&file, folder_id, name).await? {
-            return Ok(Err(respond::quota_exceeded(full.used_bytes, full.quota_bytes)));
+        if let Some(refused) = QuotaService::move_file(&file, folder_id, name).await? {
+            return Ok(Err(respond::move_refused(refused)));
         }
         if let Some(link) = link {
             db::table("files")
