@@ -42,6 +42,10 @@ pub fn routes(route: &mut Router) {
     route
         .get("/admin/redirect-rules", pages::admin_redirect_rules)
         .middleware(Authenticate);
+    route.get("/admin/roles", pages::admin_roles).middleware(Authenticate);
+    route
+        .get("/admin/permissions", pages::admin_permissions)
+        .middleware(Authenticate);
     route.get("/", pages::home).middleware(Authenticate);
     route.get("/dashboard", dashboard::redirect).middleware(Authenticate);
     route.get("/my-drive", pages::my_drive).middleware(Authenticate);

@@ -1,12 +1,12 @@
 //! Backend spatie-laravel-permission. Moi ham ghi vao nam bang phan quyen di qua thu vien.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use laravel::container::Inject;
-use laravel::db::{self, FromRow, col};
-use spatie_permission::{Identifier, Registrar, Role, Scope, Subject};
+use laravel::db::{self, FromRow, col, values};
+use spatie_permission::{Identifier, Permission as SpatiePermission, Registrar, Role, Scope, Subject};
 
-use super::{FolderPermissions, GUARD, MODEL_TYPE};
+use super::{FolderPermissions, GUARD, MODEL_TYPE, PermissionRef, PermissionSummary, RoleSummary};
 use crate::models::User;
 
 pub async fn registrar() -> laravel::Result<Inject<Registrar<Role>>> {
@@ -260,4 +260,235 @@ pub async fn users_with_role(role_name: &str) -> laravel::Result<Vec<User>> {
         Some(query) => query.order_by(User::id).get().await,
         None => Ok(Vec::new()),
     }
+}
+
+#[derive(FromRow)]
+struct CatalogRow {
+    id: i64,
+    name: String,
+    guard_name: String,
+    created_at: Option<laravel::time::Timestamp>,
+}
+
+pub async fn list_roles(search: Option<&str>) -> laravel::Result<Vec<RoleSummary>> {
+    let guard = GUARD;
+    let model_type = MODEL_TYPE;
+    let needle = search.map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+
+    let rows: Vec<CatalogRow> = db::table("roles")
+        .filter(col("guard_name").eq(guard))
+        .order_by(col("id").asc())
+        .get()
+        .await?;
+
+    let role_perm_rows = db::query!(
+        "SELECT rp.role_id AS role_id, p.id AS perm_id, p.name AS perm_name \
+         FROM role_has_permissions rp \
+         JOIN permissions p ON p.id = rp.permission_id \
+         WHERE p.guard_name = {guard} \
+         ORDER BY p.name ASC"
+    )
+    .select()
+    .await?;
+
+    let mut perms_by_role: HashMap<i64, Vec<PermissionRef>> = HashMap::new();
+    for r in &role_perm_rows {
+        let role_id: i64 = r.try_get("role_id")?;
+        let perm_id = from_db_id(r.try_get::<i64>("perm_id")?)?;
+        let perm_name: String = r.try_get("perm_name")?;
+        perms_by_role
+            .entry(role_id)
+            .or_default()
+            .push(PermissionRef { id: perm_id, name: perm_name });
+    }
+
+    let user_count_rows = db::query!(
+        "SELECT m.role_id AS role_id, CAST(COUNT(*) AS BIGINT) AS cnt \
+         FROM model_has_roles m \
+         WHERE m.model_type = {model_type} \
+         GROUP BY m.role_id"
+    )
+    .select()
+    .await?;
+
+    let mut counts: HashMap<i64, u64> = HashMap::new();
+    for r in &user_count_rows {
+        let role_id: i64 = r.try_get("role_id")?;
+        let cnt: i64 = r.try_get("cnt")?;
+        counts.insert(role_id, u64::try_from(cnt).unwrap_or(0));
+    }
+
+    let mut out = Vec::new();
+    for row in rows {
+        if let Some(ref q) = needle
+            && !row.name.to_lowercase().contains(q)
+        {
+            continue;
+        }
+        let id = from_db_id(row.id)?;
+        out.push(RoleSummary {
+            id,
+            name: row.name,
+            guard_name: row.guard_name,
+            users_count: counts.get(&row.id).copied().unwrap_or(0),
+            permissions: perms_by_role.remove(&row.id).unwrap_or_default(),
+            created_at: row.created_at,
+        });
+    }
+    Ok(out)
+}
+
+pub async fn list_permissions(search: Option<&str>) -> laravel::Result<Vec<PermissionSummary>> {
+    let guard = GUARD;
+    let model_type = MODEL_TYPE;
+    let needle = search.map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+
+    let rows: Vec<CatalogRow> = db::table("permissions")
+        .filter(col("guard_name").eq(guard))
+        .order_by(col("id").asc())
+        .get()
+        .await?;
+
+    let perm_role_rows = db::query!(
+        "SELECT rp.permission_id AS perm_id, r.id AS role_id, r.name AS role_name \
+         FROM role_has_permissions rp \
+         JOIN roles r ON r.id = rp.role_id \
+         WHERE r.guard_name = {guard} \
+         ORDER BY r.name ASC"
+    )
+    .select()
+    .await?;
+
+    let mut roles_by_perm: HashMap<i64, Vec<PermissionRef>> = HashMap::new();
+    for r in &perm_role_rows {
+        let perm_id: i64 = r.try_get("perm_id")?;
+        let role_id = from_db_id(r.try_get::<i64>("role_id")?)?;
+        let role_name: String = r.try_get("role_name")?;
+        roles_by_perm
+            .entry(perm_id)
+            .or_default()
+            .push(PermissionRef { id: role_id, name: role_name });
+    }
+
+    let user_count_rows = db::query!(
+        "SELECT m.permission_id AS perm_id, CAST(COUNT(*) AS BIGINT) AS cnt \
+         FROM model_has_permissions m \
+         WHERE m.model_type = {model_type} \
+         GROUP BY m.permission_id"
+    )
+    .select()
+    .await?;
+
+    let mut counts: HashMap<i64, u64> = HashMap::new();
+    for r in &user_count_rows {
+        let perm_id: i64 = r.try_get("perm_id")?;
+        let cnt: i64 = r.try_get("cnt")?;
+        counts.insert(perm_id, u64::try_from(cnt).unwrap_or(0));
+    }
+
+    let mut out = Vec::new();
+    for row in rows {
+        if let Some(ref q) = needle
+            && !row.name.to_lowercase().contains(q)
+        {
+            continue;
+        }
+        let id = from_db_id(row.id)?;
+        let roles = roles_by_perm.remove(&row.id).unwrap_or_default();
+        let roles_count = roles.len() as u64;
+        out.push(PermissionSummary {
+            id,
+            name: row.name,
+            guard_name: row.guard_name,
+            roles_count,
+            users_count: counts.get(&row.id).copied().unwrap_or(0),
+            roles,
+            created_at: row.created_at,
+        });
+    }
+    Ok(out)
+}
+
+pub async fn find_role_name(id: u64) -> laravel::Result<Option<String>> {
+    let row: Option<NameRow> = db::table("roles")
+        .filter(col("id").eq(to_db_id(id)?) & col("guard_name").eq(GUARD))
+        .first()
+        .await?;
+    Ok(row.map(|r| r.name))
+}
+
+pub async fn find_permission_name(id: u64) -> laravel::Result<Option<String>> {
+    let row: Option<NameRow> = db::table("permissions")
+        .filter(col("id").eq(to_db_id(id)?) & col("guard_name").eq(GUARD))
+        .first()
+        .await?;
+    Ok(row.map(|r| r.name))
+}
+
+pub async fn create_role(name: &str) -> laravel::Result<u64> {
+    let role = registrar().await?.create_role(name, GUARD, None).await?;
+    from_db_id(role.id)
+}
+
+pub async fn rename_role(id: u64, name: &str) -> laravel::Result<()> {
+    db::table("roles")
+        .filter(col("id").eq(to_db_id(id)?) & col("guard_name").eq(GUARD))
+        .update(values! { name: name, updated_at: laravel::now() })
+        .await?;
+    registrar().await?.forget_cached_permissions().await
+}
+
+pub async fn delete_role(id: u64) -> laravel::Result<()> {
+    let role = Role::query()
+        .filter(Role::id.eq(to_db_id(id)?) & Role::guard_name.eq(GUARD))
+        .first_or_fail()
+        .await?;
+    registrar().await?.delete_role(&role).await
+}
+
+pub async fn sync_role_permissions(role_id: u64, permission_ids: &[u64]) -> laravel::Result<()> {
+    let role = Role::query()
+        .filter(Role::id.eq(to_db_id(role_id)?) & Role::guard_name.eq(GUARD))
+        .first_or_fail()
+        .await?;
+    let mut ids = Vec::with_capacity(permission_ids.len());
+    for &pid in permission_ids {
+        ids.push(to_db_id(pid)?);
+    }
+    let perms = if ids.is_empty() {
+        Vec::new()
+    } else {
+        SpatiePermission::query()
+            .filter(SpatiePermission::guard_name.eq(GUARD))
+            .filter(SpatiePermission::id.is_in(ids))
+            .get()
+            .await?
+    };
+    registrar()
+        .await?
+        .role(&role)
+        .await?
+        .sync_permissions(perms.iter())
+        .await
+}
+
+pub async fn create_permission(name: &str) -> laravel::Result<u64> {
+    let perm = registrar().await?.create_permission(name, GUARD).await?;
+    from_db_id(perm.id)
+}
+
+pub async fn rename_permission(id: u64, name: &str) -> laravel::Result<()> {
+    db::table("permissions")
+        .filter(col("id").eq(to_db_id(id)?) & col("guard_name").eq(GUARD))
+        .update(values! { name: name, updated_at: laravel::now() })
+        .await?;
+    registrar().await?.forget_cached_permissions().await
+}
+
+pub async fn delete_permission(id: u64) -> laravel::Result<()> {
+    let perm = SpatiePermission::query()
+        .filter(SpatiePermission::id.eq(to_db_id(id)?) & SpatiePermission::guard_name.eq(GUARD))
+        .first_or_fail()
+        .await?;
+    registrar().await?.delete_permission(&perm).await
 }

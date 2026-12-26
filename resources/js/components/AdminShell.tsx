@@ -14,6 +14,8 @@ import {
     DashboardOutlined,
     ArrowLeftOutlined,
     MenuOutlined,
+    IdcardOutlined,
+    KeyOutlined,
 } from '@ant-design/icons';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { Breadcrumb, Button, ConfigProvider, Drawer, Layout, Menu, Space, Typography, theme } from 'antd';
@@ -54,6 +56,8 @@ export default function AdminShell({
             ? [
                   <DashboardOutlined />,
                   <TeamOutlined />,
+                  <IdcardOutlined />,
+                  <KeyOutlined />,
                   <DatabaseOutlined />,
                   <HddOutlined />,
                   <AuditOutlined />,

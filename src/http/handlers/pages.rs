@@ -102,3 +102,13 @@ pub async fn admin_maintenance(request: Request) -> laravel::Result<Response> {
 pub async fn admin_redirect_rules(request: Request) -> laravel::Result<Response> {
     admin_page(request, "admin/RedirectRules").await
 }
+
+/// GET /admin/roles — quan ly vai tro he thong va tuy chinh.
+pub async fn admin_roles(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "admin/Roles").await
+}
+
+/// GET /admin/permissions — quan ly quyen han.
+pub async fn admin_permissions(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "admin/Permissions").await
+}

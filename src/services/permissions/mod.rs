@@ -120,3 +120,74 @@ pub async fn count_users_with_role(name: &str) -> laravel::Result<u64> {
 pub async fn users_with_role(role_name: &str) -> laravel::Result<Vec<User>> {
     library::users_with_role(role_name).await
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PermissionRef {
+    pub id: u64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RoleSummary {
+    pub id: u64,
+    pub name: String,
+    pub guard_name: String,
+    pub users_count: u64,
+    pub permissions: Vec<PermissionRef>,
+    pub created_at: Option<laravel::time::Timestamp>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PermissionSummary {
+    pub id: u64,
+    pub name: String,
+    pub guard_name: String,
+    pub roles_count: u64,
+    pub users_count: u64,
+    pub roles: Vec<PermissionRef>,
+    pub created_at: Option<laravel::time::Timestamp>,
+}
+
+pub async fn list_roles(search: Option<&str>) -> laravel::Result<Vec<RoleSummary>> {
+    library::list_roles(search).await
+}
+
+pub async fn list_permissions(search: Option<&str>) -> laravel::Result<Vec<PermissionSummary>> {
+    library::list_permissions(search).await
+}
+
+pub async fn find_role_name(id: u64) -> laravel::Result<Option<String>> {
+    library::find_role_name(id).await
+}
+
+pub async fn find_permission_name(id: u64) -> laravel::Result<Option<String>> {
+    library::find_permission_name(id).await
+}
+
+pub async fn create_role(name: &str) -> laravel::Result<u64> {
+    library::create_role(name).await
+}
+
+pub async fn rename_role(id: u64, name: &str) -> laravel::Result<()> {
+    library::rename_role(id, name).await
+}
+
+pub async fn delete_role(id: u64) -> laravel::Result<()> {
+    library::delete_role(id).await
+}
+
+pub async fn sync_role_permissions(role_id: u64, permission_ids: &[u64]) -> laravel::Result<()> {
+    library::sync_role_permissions(role_id, permission_ids).await
+}
+
+pub async fn create_permission(name: &str) -> laravel::Result<u64> {
+    library::create_permission(name).await
+}
+
+pub async fn rename_permission(id: u64, name: &str) -> laravel::Result<()> {
+    library::rename_permission(id, name).await
+}
+
+pub async fn delete_permission(id: u64) -> laravel::Result<()> {
+    library::delete_permission(id).await
+}

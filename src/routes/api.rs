@@ -5,7 +5,8 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, admin_disk_folders, admin_disk_indexes, admin_disk_tiers, admin_disks, auth, authorize, change_cursors,
+    activity, admin_disk_folders, admin_disk_indexes, admin_disk_tiers, admin_disks, admin_permissions, admin_roles,
+    auth, authorize, change_cursors,
     changes, chunk_negotiations, chunks, comments, dashboard, drive, file_commits, file_manifests, file_previews,
     file_requests, files, folders, maintenance, notifications, quota, share_links, shared_drives, uploads, user_locks,
     user_roles,
@@ -203,6 +204,15 @@ pub fn routes(route: &mut Router) {
             route.post("/placement-rules", admin_disks::placement_rules_index);
             route.post("/placement-rules/create", admin_disks::placement_rules_store);
             route.post("/placement-rules/delete", admin_disks::placement_rules_destroy);
+            route.post("/roles", admin_roles::index);
+            route.post("/roles/create", admin_roles::store);
+            route.post("/roles/update", admin_roles::update);
+            route.post("/roles/sync-permissions", admin_roles::sync_permissions);
+            route.post("/roles/delete", admin_roles::destroy);
+            route.post("/permissions", admin_permissions::index);
+            route.post("/permissions/create", admin_permissions::store);
+            route.post("/permissions/update", admin_permissions::update);
+            route.post("/permissions/delete", admin_permissions::destroy);
             areas::mount_api_admin(route);
         });
     });

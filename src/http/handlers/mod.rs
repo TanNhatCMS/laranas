@@ -3,6 +3,8 @@ pub mod admin_disk_folders;
 pub mod admin_disk_indexes;
 pub mod admin_disk_tiers;
 pub mod admin_disks;
+pub mod admin_permissions;
+pub mod admin_roles;
 pub mod auth;
 pub mod authorize;
 pub mod change_cursors;
