@@ -132,7 +132,7 @@ Bốn khu vực (`AREA_ROUTES` trong `src/routes/areas.rs`; component trang nằ
 | Public | không | `/login`, `/health`, `/up`, `/file-request/{token}`; `POST /csp-report` | — |
 | Member | `JwtAuth` (API), `Authenticate` (trang) | `/member/dashboard`, `/share-links`, `/security/logins` | `/api/v1/share-links`, `/api/v1/security/logins` |
 | Manager | `require_manager_or_admin` | `/manager/dashboard`, `/manager/share-links`, `/manager/login-attempts` | `/api/v1/manager/*` |
-| Admin | `require_admin` | `/admin/dashboard`, `/admin/users`, `/admin/login-attempts`, `/admin/health`, `/admin/disks` | `/api/v1/admin/*` |
+| Admin | `require_admin` | `/admin/dashboard`, `/admin/users`, `/admin/login-attempts`, `/admin/health`, `/admin/disks`, `/admin/roles`, `/admin/permissions` | `/api/v1/admin/*` |
 
 Lưu ý khi triển khai (cache trang `/login`, bật CSP lần đầu, reverse proxy) nằm ở [docs/setup.md › Đưa lên server](docs/setup.md#đưa-lên-server).
 

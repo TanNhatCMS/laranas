@@ -676,7 +676,7 @@ pub async fn content_access_denied(user: &User, file: &File) -> laravel::Result<
             .iter()
             .filter_map(|role| {
                 let parts: Vec<&str> = role.split('.').collect();
-                if parts.len() >= 2 {
+                if parts.len() >= 2 && parts[0] == "Folder" {
                     parts[1].parse::<u64>().ok()
                 } else {
                     None

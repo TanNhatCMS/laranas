@@ -62,7 +62,7 @@ async fn folder_role_ids(user: &User) -> laravel::Result<Vec<(u64, String)>> {
     let mut out = Vec::new();
     for role in user.role_names().await? {
         let parts: Vec<&str> = role.split('.').collect();
-        if parts.len() < 3 {
+        if parts.len() < 3 || parts[0] != "Folder" {
             continue;
         }
         if let Ok(id) = parts[1].parse::<u64>() {

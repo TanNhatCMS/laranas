@@ -55,6 +55,26 @@ pub fn token_expired() -> String {
     "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.".to_string()
 }
 
+pub fn role_name_has_dot() -> String {
+    "Tên vai trò không được chứa dấu chấm.".to_string()
+}
+
+pub fn role_name_reserved() -> String {
+    "Tên này dành riêng cho vai trò hệ thống.".to_string()
+}
+
+pub fn too_many_permissions(max: usize) -> String {
+    format!("Mỗi vai trò chỉ gán được tối đa {max} quyền một lần.")
+}
+
+pub fn folder_role_permissions_locked() -> String {
+    "Không thể đổi quyền của vai trò thư mục. Hãy quản lý thành viên của thư mục đó.".to_string()
+}
+
+pub fn permission_not_assignable() -> String {
+    "Có quyền không tồn tại hoặc là quyền thư mục, không gán được cho vai trò.".to_string()
+}
+
 pub fn folder_move_cycle() -> String {
     "Không thể chuyển thư mục vào chính nó hoặc vào thư mục con của nó.".to_string()
 }
@@ -276,4 +296,8 @@ pub fn changes_cursor_expired() -> String {
 
 pub fn disk_tier_invalid() -> String {
     "Tầng lưu trữ phải là hot hoặc cold.".to_string()
+}
+
+pub fn invalid_characters(field: &str) -> String {
+    format!("{field} chứa ký tự không hợp lệ")
 }

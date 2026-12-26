@@ -30,8 +30,17 @@ pub const SUBJECT_TYPE_FOLDER: &str = "App\\Models\\Folder";
 
 pub const SUBJECT_TYPE_USER: &str = "App\\Models\\User";
 pub const SUBJECT_TYPE_STORAGE_DISK: &str = "App\\Models\\StorageDisk";
+pub const SUBJECT_TYPE_ROLE: &str = "App\\Models\\Role";
+pub const SUBJECT_TYPE_PERMISSION: &str = "App\\Models\\Permission";
 
 pub const ACTION_ROLE_CHANGED: &str = "role_changed";
+pub const ACTION_ROLE_CREATED: &str = "role_created";
+pub const ACTION_ROLE_RENAMED: &str = "role_renamed";
+pub const ACTION_ROLE_PERMISSIONS_CHANGED: &str = "role_permissions_changed";
+pub const ACTION_ROLE_DELETED: &str = "role_deleted";
+pub const ACTION_PERMISSION_CREATED: &str = "permission_created";
+pub const ACTION_PERMISSION_RENAMED: &str = "permission_renamed";
+pub const ACTION_PERMISSION_DELETED: &str = "permission_deleted";
 pub const ACTION_USER_LOCKED: &str = "user_locked";
 pub const ACTION_USER_UNLOCKED: &str = "user_unlocked";
 pub const ACTION_ACCOUNT_CREATED: &str = "account_created";
