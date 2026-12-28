@@ -66,3 +66,13 @@ pub fn routes(route: &mut Router) {
         laravel::http::Redirect::to("/").into_response()
     });
 }
+
+/// Phần trình duyệt của Login Flow v2 — trang đồng ý của client Nextcloud; cần session và
+/// CSRF nên ở nhóm `web`. Đăng ký cùng điều kiện với `routes::nextcloud::routes` (`src/app.rs`).
+pub fn nextcloud_routes(route: &mut Router) {
+    use crate::http::handlers::nextcloud::login_flow;
+
+    route.get("/index.php/login/v2/flow/{token}", login_flow::landing);
+    route.post("/index.php/login/v2/grant", login_flow::grant);
+    route.post("/index.php/login/v2/decline", login_flow::decline);
+}

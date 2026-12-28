@@ -124,7 +124,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     QuotaService::set_quota(user_id, c.quota).await.map_err(e)?;
 
     let padded = format!("{}{}{}", " ".repeat(c.left_pad), c.name, " ".repeat(c.right_pad));
-    let init = UploadSessionService::init(user_id, folder_id, &padded, c.size)
+    let init = UploadSessionService::init(user_id, folder_id, &padded, c.size, None)
         .await
         .map_err(|err| format!("init failed: {err:?}"))?;
 

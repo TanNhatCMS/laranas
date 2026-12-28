@@ -1,9 +1,8 @@
 import { KeyOutlined } from '@ant-design/icons';
 import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
 import { apiPost } from '../../lib/api';
-import { CATALOG_PAGE_SIZE, useAdminCatalog } from '../../lib/useAdminCatalog';
 
 interface PermissionRef {
     id: number;
@@ -28,14 +27,13 @@ interface RoleFormValues {
     permission_ids?: number[];
 }
 
-const OPTIONS_FAILURE = 'Không tải được danh sách quyền để gán.';
-
 export default function Roles() {
-    const { rows, total, page, setPage, search, setSearch, kind, setKind, loading, error, setError, reload } =
-        useAdminCatalog<RoleRow, RoleFilter>('roles', 'all', 'Không tải được danh sách vai trò.');
+    const [roles, setRoles] = useState<RoleRow[]>([]);
     const [allPermissions, setAllPermissions] = useState<PermissionRef[]>([]);
-    const [hiddenOptions, setHiddenOptions] = useState(0);
-    const [optionsError, setOptionsError] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [search, setSearch] = useState('');
+    const [kind, setKind] = useState<RoleFilter>('all');
+    const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
 
     const [editOpen, setEditOpen] = useState(false);
@@ -51,37 +49,42 @@ export default function Roles() {
 
     const [deleting, setDeleting] = useState<number | null>(null);
 
-    // Chỉ quyền tùy chỉnh gán được cho vai trò; quyền thư mục đi theo thành viên của thư mục.
-    useEffect(() => {
-        let active = true;
-        apiPost<{ permissions: PermissionRef[]; total: number }>('/api/v1/admin/permissions', {
-            kind: 'custom',
-            per_page: 500,
-        })
-            .then((res) => {
-                if (!active) return;
-                if (res.success) {
-                    const loaded = res.data?.permissions ?? [];
-                    setAllPermissions(loaded);
-                    setHiddenOptions(Math.max(0, (res.data?.total ?? 0) - loaded.length));
-                } else setOptionsError(res.message ?? OPTIONS_FAILURE);
-            })
-            .catch((err: unknown) => {
-                if (active) setOptionsError(err instanceof Error ? err.message : OPTIONS_FAILURE);
-            });
-        return () => {
-            active = false;
-        };
-    }, []);
+    const load = useCallback(async () => {
+        setLoading(true);
+        setError('');
+        try {
+            const [rolesRes, permsRes] = await Promise.all([
+                apiPost<{ roles: RoleRow[] }>('/api/v1/admin/roles', { search: search.trim() || undefined }),
+                apiPost<{ permissions: PermissionRef[] }>('/api/v1/admin/permissions', {}),
+            ]);
+            if (rolesRes.success) setRoles(rolesRes.data?.roles ?? []);
+            else setError(rolesRes.message ?? 'Không tải được danh sách vai trò.');
 
-    const permissionOptions = useMemo(() => {
-        // Quyền vai trò đang có luôn hiện tên, kể cả khi nằm ngoài số quyền tải sẵn.
-        const byId = new Map(allPermissions.map((p) => [p.id, p.name]));
-        for (const p of permRole?.permissions ?? []) {
-            if (!p.name.startsWith('Folder.')) byId.set(p.id, p.name);
+            if (permsRes.success) setAllPermissions(permsRes.data?.permissions ?? []);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Không tải được danh sách vai trò.');
+        } finally {
+            setLoading(false);
         }
-        return [...byId].map(([value, label]) => ({ value, label }));
-    }, [allPermissions, permRole]);
+    }, [search]);
+
+    useEffect(() => {
+        void load();
+    }, [load]);
+
+    const filteredRoles = useMemo(() => {
+        return roles.filter((r) => {
+            if (kind === 'system') return r.is_system;
+            if (kind === 'folder') return r.is_folder;
+            if (kind === 'custom') return !r.is_system && !r.is_folder;
+            return true;
+        });
+    }, [roles, kind]);
+
+    const permissionOptions = useMemo(
+        () => allPermissions.map((p) => ({ value: p.id, label: p.name })),
+        [allPermissions],
+    );
 
     function openCreate() {
         setEditing(null);
@@ -112,7 +115,7 @@ export default function Roles() {
             }
             setEditOpen(false);
             setNotice(editing ? 'Đã cập nhật tên vai trò.' : 'Đã tạo vai trò mới.');
-            reload();
+            await load();
         } catch (err) {
             setFormError(err instanceof Error ? err.message : 'Không lưu được vai trò.');
         } finally {
@@ -122,7 +125,7 @@ export default function Roles() {
 
     function openPermissionsModal(role: RoleRow) {
         setPermRole(role);
-        setSelectedPermIds(role.permissions.filter((p) => !p.name.startsWith('Folder.')).map((p) => p.id));
+        setSelectedPermIds(role.permissions.map((p) => p.id));
         setPermError('');
     }
 
@@ -141,7 +144,7 @@ export default function Roles() {
             }
             setPermRole(null);
             setNotice(`Đã cập nhật quyền cho vai trò "${permRole.name}".`);
-            reload();
+            await load();
         } catch (err) {
             setPermError(err instanceof Error ? err.message : 'Không cập nhật được quyền của vai trò.');
         } finally {
@@ -160,7 +163,7 @@ export default function Roles() {
                 return;
             }
             setNotice(`Đã xóa vai trò "${role.name}".`);
-            reload();
+            await load();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Không xóa được vai trò.');
         } finally {
@@ -179,15 +182,6 @@ export default function Roles() {
             }
         >
             {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
-            {optionsError && <Alert type="error" showIcon title={optionsError} style={{ marginBottom: 16 }} />}
-            {hiddenOptions > 0 && (
-                <Alert
-                    type="warning"
-                    showIcon
-                    title={`Còn ${hiddenOptions} quyền tùy chỉnh không hiện trong danh sách gán quyền.`}
-                    style={{ marginBottom: 16 }}
-                />
-            )}
             {notice && (
                 <Alert
                     type="success"
@@ -223,14 +217,8 @@ export default function Roles() {
             <Table<RoleRow>
                 rowKey="id"
                 loading={loading}
-                dataSource={rows}
-                pagination={{
-                    current: page,
-                    pageSize: CATALOG_PAGE_SIZE,
-                    total,
-                    showSizeChanger: false,
-                    onChange: setPage,
-                }}
+                dataSource={filteredRoles}
+                pagination={{ pageSize: 20, showSizeChanger: false }}
                 locale={{ emptyText: 'Chưa có vai trò nào.' }}
                 columns={[
                     {
@@ -277,7 +265,6 @@ export default function Roles() {
                                     <Button
                                         size="small"
                                         icon={<KeyOutlined />}
-                                        disabled={row.is_folder || optionsError !== ''}
                                         onClick={() => openPermissionsModal(row)}
                                     >
                                         Gán quyền
@@ -294,7 +281,12 @@ export default function Roles() {
                                         disabled={locked}
                                         onConfirm={() => void removeRole(row)}
                                     >
-                                        <Button size="small" danger disabled={locked} loading={deleting === row.id}>
+                                        <Button
+                                            size="small"
+                                            danger
+                                            disabled={locked}
+                                            loading={deleting === row.id}
+                                        >
                                             Xóa
                                         </Button>
                                     </Popconfirm>

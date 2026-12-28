@@ -4,6 +4,7 @@ use laravel::prelude::*;
 
 use laravel::time::Timestamp;
 
+use crate::http::handlers::nextcloud;
 use crate::models::{Folder, User};
 use crate::services::file_requests::{FileRequestService, is_expired};
 
@@ -61,10 +62,14 @@ pub async fn file_request(Params(token): Params<String>) -> laravel::Result<Page
     ))
 }
 
-/// GET /login — form dang nhap (chi khach).
+/// GET /login — form dang nhap (chi khach). `?redirect=` chi nhan link cua luong dang nhap
+/// client Nextcloud; dang nhap xong thi quay lai do (xem `nextcloud::login_flow`).
 #[laravel::auth::page(login)]
-pub async fn show_login() -> Page {
-    inertia::render("Login", props! {})
+pub async fn show_login(request: Request) -> Page {
+    inertia::render(
+        "Login",
+        props! { redirect => nextcloud::login_flow::redirect_target(&request) },
+    )
 }
 
 /// Trang Inertia chi admin xem; non-admin ve `/`.

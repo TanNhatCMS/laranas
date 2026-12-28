@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="vi">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="robots" content="noindex">
+        <title>{% block title %}{{ app_name }}{% endblock %}</title>
+        <style nonce="{{ csp_nonce() }}">
+            :root { color-scheme: light dark; }
+            body {
+                margin: 0;
+                min-block-size: 100svh;
+                display: grid;
+                place-items: center;
+                padding: 24px;
+                box-sizing: border-box;
+                font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+                background: #f4f6f9;
+                color: #1f2933;
+            }
+            @media (prefers-color-scheme: dark) {
+                body { background: #121820; color: #e6ebf0; }
+                .card { background: #1b232d; }
+                .muted { color: #9aa7b4; }
+            }
+            .card {
+                inline-size: min(100%, 440px);
+                box-sizing: border-box;
+                padding: 28px;
+                border-radius: 20px;
+                background: #fff;
+                box-shadow: 0 12px 32px rgb(16 24 40 / 10%);
+            }
+            h1 { margin: 0 0 8px; font-size: 22px; }
+            p { margin: 0 0 16px; }
+            .muted { color: #52606d; font-size: 14px; }
+            code {
+                font-size: 13px;
+                word-break: break-all;
+                padding: 2px 6px;
+                border-radius: 6px;
+                background: rgb(16 24 40 / 6%);
+            }
+            .actions { display: grid; gap: 10px; margin-top: 20px; }
+            button {
+                font: inherit;
+                padding: 10px 16px;
+                border-radius: 12px;
+                border: 1px solid transparent;
+                cursor: pointer;
+            }
+            .allow { background: #2563eb; color: #fff; }
+            .deny { background: transparent; border-color: currentColor; color: inherit; }
+        </style>
+    </head>
+    <body>
+        <main class="card">{% block content %}{% endblock %}</main>
+    </body>
+</html>

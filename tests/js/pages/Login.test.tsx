@@ -131,6 +131,18 @@ describe('Login page', () => {
         });
     });
 
+    it('returns to the Nextcloud login flow link after signing in', async () => {
+        const flow = '/index.php/login/v2/flow/abc123';
+        render(<Login redirect={flow} />);
+
+        fireEvent.change(screen.getByLabelText('Tên đăng nhập'), { target: { value: 'alice' } });
+        fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'secret' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+
+        await waitFor(() => expect(visitMock).toHaveBeenCalledWith(flow));
+        expect(visitMock).not.toHaveBeenCalledWith('/');
+    });
+
     it('displays login error and clears it when editing credentials', async () => {
         fetchMock.mockResolvedValueOnce(
             mockJsonResponse({ success: false, message: 'Thông tin đăng nhập không đúng.' }, false, 401),

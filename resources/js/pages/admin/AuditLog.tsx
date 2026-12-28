@@ -40,13 +40,6 @@ export const ACTION_LABELS: Record<string, string> = {
     share_revoked: 'Thu hồi chia sẻ',
     downloaded: 'Tải xuống',
     role_changed: 'Đổi vai trò',
-    role_created: 'Tạo vai trò',
-    role_renamed: 'Đổi tên vai trò',
-    role_permissions_changed: 'Đổi quyền của vai trò',
-    role_deleted: 'Xóa vai trò',
-    permission_created: 'Tạo quyền',
-    permission_renamed: 'Đổi tên quyền',
-    permission_deleted: 'Xóa quyền',
     account_created: 'Tạo tài khoản',
     account_updated: 'Sửa tài khoản',
     drive_created: 'Tạo drive',
@@ -70,8 +63,6 @@ export function subjectLabel(entry: AuditEntry): string {
     const model = entry.subject_model?.split('\\').pop() ?? '';
     if (model === 'User') return `Người dùng #${entry.subject_id}`;
     if (model === 'StorageDisk') return `Ổ đĩa #${entry.subject_id}`;
-    if (model === 'Role') return `Vai trò #${entry.subject_id}`;
-    if (model === 'Permission') return `Quyền #${entry.subject_id}`;
     return `${model} #${entry.subject_id}`;
 }
 

@@ -1,8 +1,7 @@
 import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
 import { apiPost } from '../../lib/api';
-import { CATALOG_PAGE_SIZE, useAdminCatalog } from '../../lib/useAdminCatalog';
 
 interface RoleRef {
     id: number;
@@ -27,8 +26,11 @@ interface PermissionFormValues {
 }
 
 export default function Permissions() {
-    const { rows, total, page, setPage, search, setSearch, kind, setKind, loading, error, setError, reload } =
-        useAdminCatalog<PermissionRow, PermissionFilter>('permissions', 'all', 'Không tải được danh sách quyền.');
+    const [permissions, setPermissions] = useState<PermissionRow[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [search, setSearch] = useState('');
+    const [kind, setKind] = useState<PermissionFilter>('all');
+    const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
 
     const [editOpen, setEditOpen] = useState(false);
@@ -38,6 +40,34 @@ export default function Permissions() {
     const [form] = Form.useForm<PermissionFormValues>();
 
     const [deleting, setDeleting] = useState<number | null>(null);
+
+    const load = useCallback(async () => {
+        setLoading(true);
+        setError('');
+        try {
+            const res = await apiPost<{ permissions: PermissionRow[] }>('/api/v1/admin/permissions', {
+                search: search.trim() || undefined,
+            });
+            if (res.success) setPermissions(res.data?.permissions ?? []);
+            else setError(res.message ?? 'Không tải được danh sách quyền.');
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Không tải được danh sách quyền.');
+        } finally {
+            setLoading(false);
+        }
+    }, [search]);
+
+    useEffect(() => {
+        void load();
+    }, [load]);
+
+    const filteredPermissions = useMemo(() => {
+        return permissions.filter((p) => {
+            if (kind === 'folder') return p.is_folder;
+            if (kind === 'custom') return !p.is_folder;
+            return true;
+        });
+    }, [permissions, kind]);
 
     function openCreate() {
         setEditing(null);
@@ -58,7 +88,9 @@ export default function Permissions() {
         setFormError('');
         try {
             const path = editing ? '/api/v1/admin/permissions/update' : '/api/v1/admin/permissions/create';
-            const payload = editing ? { id: editing.id, name: values.name.trim() } : { name: values.name.trim() };
+            const payload = editing
+                ? { id: editing.id, name: values.name.trim() }
+                : { name: values.name.trim() };
             const res = await apiPost(path, payload);
             if (!res.success) {
                 setFormError(res.message ?? 'Không lưu được quyền.');
@@ -66,7 +98,7 @@ export default function Permissions() {
             }
             setEditOpen(false);
             setNotice(editing ? 'Đã cập nhật tên quyền.' : 'Đã tạo quyền mới.');
-            reload();
+            await load();
         } catch (err) {
             setFormError(err instanceof Error ? err.message : 'Không lưu được quyền.');
         } finally {
@@ -85,7 +117,7 @@ export default function Permissions() {
                 return;
             }
             setNotice(`Đã xóa quyền "${perm.name}".`);
-            reload();
+            await load();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Không xóa được quyền.');
         } finally {
@@ -138,14 +170,8 @@ export default function Permissions() {
             <Table<PermissionRow>
                 rowKey="id"
                 loading={loading}
-                dataSource={rows}
-                pagination={{
-                    current: page,
-                    pageSize: CATALOG_PAGE_SIZE,
-                    total,
-                    showSizeChanger: false,
-                    onChange: setPage,
-                }}
+                dataSource={filteredPermissions}
+                pagination={{ pageSize: 20, showSizeChanger: false }}
                 locale={{ emptyText: 'Chưa có quyền nào.' }}
                 columns={[
                     {
@@ -197,7 +223,12 @@ export default function Permissions() {
                                     disabled={row.is_folder}
                                     onConfirm={() => void removePermission(row)}
                                 >
-                                    <Button size="small" danger disabled={row.is_folder} loading={deleting === row.id}>
+                                    <Button
+                                        size="small"
+                                        danger
+                                        disabled={row.is_folder}
+                                        loading={deleting === row.id}
+                                    >
                                         Xóa
                                     </Button>
                                 </Popconfirm>

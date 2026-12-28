@@ -27,7 +27,12 @@ function ThemeIcon({ dark }: { dark: boolean }) {
     );
 }
 
-export default function Login() {
+type LoginProps = {
+    /** Link của luồng đăng nhập client Nextcloud; đăng nhập xong thì quay lại đó. */
+    redirect?: string | null;
+};
+
+export default function Login({ redirect }: LoginProps = {}) {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -43,7 +48,7 @@ export default function Login() {
         try {
             const res = await apiPost('/api/v1/auth/login', { username, password, remember });
             if (res.success) {
-                router.visit('/');
+                router.visit(redirect || '/');
             } else {
                 setError(res.message ?? 'Lỗi khi đăng nhập, thử lại!');
             }

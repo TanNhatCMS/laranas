@@ -1,3 +1,4 @@
+use base64::Engine;
 use laravel::auth::RequestGuard;
 use laravel::config::Section;
 use laravel::container::singleton;
@@ -5,6 +6,7 @@ use laravel::prelude::*;
 
 use crate::config::JwtConfig;
 use crate::models::User;
+use crate::services::nextcloud::{app_tokens::AppTokenService, errors::CompatError};
 use crate::services::{jwt, messages};
 
 /// Ly do xac thuc that bai o guard — mang ra khoi guard de renderer
@@ -127,4 +129,45 @@ impl RequestGuard for JwtAuth {
             None => Err(laravel::Error::new(401, AuthFailure::Invalid)),
         }
     }
+}
+
+/// Basic `loginName:appPassword` của client Nextcloud (docs/spec-nextcloud-compat.md §3.1).
+///
+/// Luôn trả lỗi 401 kèm thử thách Basic, không bao giờ `Ok(None)`: với request không xin JSON
+/// framework redirect khách về `/login`, mà client Nextcloud chỉ hiểu 401. Token đã xác thực
+/// được đưa vào request extension (`AppToken`) cho handler cần thu hồi nó.
+#[singleton]
+pub struct AppPasswordGuard;
+
+impl RequestGuard for AppPasswordGuard {
+    type User = User;
+
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
+        let Some((login_name, password)) = basic_credentials(request) else {
+            return Err(unauthorized());
+        };
+        let Some((user, token)) = AppTokenService::verify(&login_name, &password).await? else {
+            return Err(unauthorized());
+        };
+        request.extensions_mut().insert(token.clone());
+        // `last_used_at` chỉ để thống kê: lỗi ghi nó không được làm hỏng request.
+        if let Err(error) = AppTokenService::touch(&token).await {
+            tracing::warn!(%error, token_id = token.id, "cannot record app token use");
+        }
+        Ok(Some(user))
+    }
+}
+
+fn unauthorized() -> laravel::Error {
+    laravel::Error::new(401, CompatError::Unauthorized)
+}
+
+/// Cặp `loginName:appPassword` của header `Authorization: Basic`.
+fn basic_credentials(request: &Request) -> Option<(String, String)> {
+    let value = request.header("authorization")?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(value.strip_prefix("Basic ")?)
+        .ok()?;
+    let (login_name, password) = std::str::from_utf8(&decoded).ok()?.split_once(':')?;
+    Some((login_name.to_string(), password.to_string()))
 }

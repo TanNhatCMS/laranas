@@ -64,7 +64,6 @@ Coder handoff, including every deliberate deviation from the original).
 - **No `#[policy]`.** Framework policies are sync `-> bool` and cannot query the DB; Spatie-style permission checks are explicit in handlers via `check_folder_permission`.
 - **Tạo user test qua đường của app, KHÔNG insert tay vào `model_has_roles` (vụ tester_tmp 403, 2026-12-03).** Mọi truy vấn quyền đều lọc đúng 3 trường: `role_id` của dòng role có `guard_name='api'`, `model_type` đúng `App\Models\User` (một gạch chéo — trong code Rust ghi `"App\\Models\\User"`), `model_id` đúng id user. Insert tay bằng SQL dễ lệch một trong ba (hai gạch chéo trong `model_type`, `role_id` trỏ sang dòng role trùng tên khác guard — migration chỉ unique `(name, guard_name)`, hoặc insert nhầm DB `laranas` vs `laranas_test`) → user nhìn bằng mắt vẫn có role nhưng mọi check quyền đều không nhận ra, upload 403 trong khi `check_folder_permission` không sai. Tạo user test bằng `assign_role` hoặc `laranas:db-seed --demo` (user1 → Folder.2.admin, user2 → Folder.3.editor, user3 → Folder.4.viewer). Câu kiểm chứng: `SELECT r.name, r.guard_name, m.model_type FROM model_has_roles m JOIN roles r ON r.id = m.role_id WHERE m.model_id = <id>` — phải ra `guard_name='api'` và `model_type='App\Models\User'`.
 - **Permissions = wrapper over `spatie-laravel-permission` (crates.io 0.1.3).** Code chỉ gọi `src/services/permissions/mod.rs`; `library.rs` gọi thư viện. Backend `legacy` và công tắc `PERMISSIONS_BACKEND` đã được gỡ (Task 17.2); rollback nay là khôi phục `legacy.rs` từ git. Giữ guard `api` và `model_type = "App\\Models\\User"`; tạo user test qua `assign_role` / `laranas:db-seed --demo` (xem rule trên). **Ghi vào 5 bảng permission (`roles`, `permissions`, `model_has_roles`, `model_has_permissions`, `role_has_permissions`) chỉ qua wrapper**; gate test: `tests/permissions_p55_single_writer.rs`. Fixture duy nhất được ngoại lệ: `tests/migration_preservation_prop.rs`, `tests/permissions_old_schema.rs`, cùng ba fixture của scanner (chuỗi SQL thô và ghi model chỉ xuất hiện làm đầu vào cho scanner): `tests/modules_single_writer.rs`, `tests/modules_single_writer_prop.rs`, `tests/support/single_writer.rs`. Migration `2024_07_18_205049` gọi `spatie_permission::migrate(tx)`: ngoại lệ của luật forward-only (user đã xác nhận). Migration nào đọc `laravel::config()` phải chạy trong app scope đã boot.
-- **Role and permission catalog** (`/admin/roles`, `/admin/permissions`, `POST /api/v1/admin/{roles,permissions}[/create|/update|/delete]`, `roles/sync-permissions`): lists are paged and filtered in SQL (`{search, kind, page, per_page}`). `Folder.*` roles and permissions belong to the app: they cannot be created, renamed, deleted or re-granted there, and a `Folder.*` permission cannot be given to any other role (its holder would enter the folder without being listed as a member). Custom role names hold no dot because folder roles are parsed by splitting on it; `admin`/`manager`/`member` are reserved. Every change is written to the activity log. No endpoint assigns a custom role to a user yet and no code checks a custom permission, so they grant nothing until a feature uses them.
 - **Manager data goes through `TeamScope`** (`src/services/team_scope.rs`): a manager sees only the folder trees of the shared drives where they hold `Folder.{root}.admin`, admins see everything. Scope by the tree, not by per-folder roles (moving a folder does not update roles), put `TeamScope::cache_key()` in every cache key, and never send managers IP addresses. Managers rename, reset the password of, lock and unlock members of their drives (`/manager/team`, `TeamScope::account_access`), never global admins/managers or anyone who is admin of a shared drive; they have no way to add an existing account to a drive, because choosing the member would mean taking over the account. Managers revoke links in bulk through `POST /api/v1/manager/share-links/revoke` (`{ids}`, 1–100), which checks the tree and reports out-of-scope ids only as `skipped`; `share-links/revoke` checks per-folder roles and stays for the share dialog. Managers create their own drives with `POST /api/v1/manager/drives/create` (`{name}`): at most `MANAGER_MAX_DRIVES` (default 3, `0` turns it off), each with `MANAGER_DRIVE_QUOTA_GB` (default 15), counted by `shared_drives.created_by` under an advisory lock; a trashed drive still counts, and admins are not limited. Only global admins delete a drive root (or a folder holding one) permanently; the trash still purges it after `TRASH_RETENTION_DAYS`. For the same reason `folders/update` refuses to move a shared drive's root folder, or a folder containing one, for everyone: a moved folder inherits the members of its new parent.
 - **CSRF:** the `XSRF-TOKEN` cookie holds the *encrypted* token; clients must send it back URL-decoded in `X-XSRF-TOKEN` (see `resources/js/lib/api.ts`). `curl` smoke tests must URL-decode the cookie value (`%3D` -> `=`), or send `Sec-Fetch-Site: same-origin`.
 - **Signed file URLs:** `POST /api/v1/getfile` takes the file's *basename* (FE strips `files/` first); the signed `/view/{base64}` route prepends `files/` again. Never double the prefix.
@@ -108,6 +107,40 @@ Areas (Role_Guard → Area_Page location):
 - Page routes use `Authenticate` plus a role check inside each handler (redirect `/login` for guests, `/` for a missing role).
 
 Deploy notes: run `responsecache:clear` on every deploy that changes the login page markup or the frontend assets (cached `/login` HTML is kept up to `RESPONSE_CACHE_LIFETIME_SECONDS`). A crashed process can leave scratch directories in `storage/app/tmp` (gitignored); they are safe to remove by hand when no request is running.
+
+## Nextcloud compat (lớp API cho client Nextcloud Android/desktop)
+
+`docs/spec-nextcloud-compat.md` (hợp đồng từng endpoint, lệch hợp đồng ở §7.1) +
+`docs/ke-hoach-nextcloud-compat.md` (nhiệm vụ). Công tắc `NEXTCLOUD_COMPAT` (mặc định bật):
+`routing.routes(routes::nextcloud::routes)` — **không thuộc nhóm nào** (không session/CSRF; client
+xác thực Basic từng request); phần trình duyệt của Login Flow v2 nằm trong nhóm web
+(`nextcloud_routes` trong `src/routes/web.rs`, cần session + CSRF). Tắt công tắc thì không route
+nào được đăng ký và app password đã cấp cũng hết hiệu lực.
+
+- **Guard:** `AppPasswordGuard` (`src/http/guards.rs`) là `#[singleton]` — `Authenticate::via` yêu
+  cầu vậy; luôn trả lỗi 401 + `WWW-Authenticate: Basic realm="LaraNAS"` (không `Ok(None)`, không
+  redirect, vì client chỉ hiểu 401). App password chỉ lưu SHA-256 (`app_tokens`); `last_used_at`
+  cập nhật lỗi chỉ warn; thu hồi qua `DELETE /ocs/v2.php/core/apppassword`.
+- **WebDAV:** framework không nhận method lạ nên middleware toàn cục `dav_methods` đổi
+  PROPFIND/PUT/MKCOL/… thành `POST` kèm extension `DavMethod`; gốc `/remote.php/dav` cần 2 route
+  (có và không `{*path}`) vì router cắt `/` cuối. Router **đã** percent-decode `{*path}` — không
+  decode lần nữa (tên chứa `%` sẽ hỏng); header `Destination` thì phải tự giải mã
+  (`paths::percent_decode`).
+- **Module:** `src/services/nextcloud/` — `app_tokens`, `login_flow`, `errors` (envelope OCS +
+  XML `d:error` theo path, hook qua `with_errors`), `ocs` (capabilities/user), `dav/{access,paths,
+  props,xml,files,download,write,ops,uploads}`. Handler mỏng ở `src/http/handlers/nextcloud/`.
+  Mọi ghi nội dung đi qua `UploadSessionService`/`FileVersionService` (đừng tự ghi object); xóa qua
+  `soft_delete`/`force_delete` như đường web; MOVE qua `QuotaService::move_file`/`move_folder_tree`
+  (kèm advisory lock + kế thừa vai trò như `apply_update`); yêu thích qua `DriveViews::star/unstar`.
+- **Quyền:** admin toàn cục thấy hết; người khác chỉ thấy folder mình có vai trò — gốc DAV của họ
+  là các folder có vai trò cao nhất (cha không có vai trò), trùng tên thêm ` (2)`, ` (3)`…
+  Mục không đọc được → 404, thiếu quyền → 403. `Access::load` một lần mỗi request rồi tra trong bộ nhớ.
+- **Lệch hợp đồng** (đã chốt, chi tiết ở spec §7.1): tạo mục trùng tên hàng trong thùng rác → 409;
+  ghi đè > 64 MiB → 413; MOVE ghi đè = `FileVersionService::replace` cho đích + nguồn vào thùng rác;
+  MOVE không tăng `version`; `HEAD` thư mục = 200 kèm etag; nhật ký tải xuống chỉ cho `GET`.
+- **Test:** `tests/nextcloud_compat.rs` (hợp đồng GĐ1: đăng nhập, OCS, PROPFIND), 
+  `tests/nextcloud_dav_{download,write,ops,uploads}.rs`. Chạy song song nhiều tiến trình thì mỗi
+  bên export `DATABASE_URL` sang một database test riêng (bản sao `_N` của harness đặt tên theo DB gốc).
 
 ## Testing
 

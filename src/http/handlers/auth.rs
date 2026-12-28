@@ -317,7 +317,7 @@ pub async fn my_folders(Authenticated(user): Authenticated<User>, request: Reque
     let mut folder_ids: Vec<u64> = Vec::new();
     for role in &roles {
         let parts: Vec<&str> = role.split('.').collect();
-        if parts.len() < 3 || parts[0] != "Folder" {
+        if parts.len() < 3 {
             continue;
         }
         let Ok(folder_id) = parts[1].parse::<u64>() else {

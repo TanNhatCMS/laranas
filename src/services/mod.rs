@@ -25,6 +25,7 @@ pub mod jwt;
 pub mod maintenance_runs;
 pub mod media_disks;
 pub mod messages;
+pub mod nextcloud;
 pub mod office_preview;
 pub mod permissions;
 pub mod pinned_certificate;

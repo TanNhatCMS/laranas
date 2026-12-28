@@ -3160,6 +3160,7 @@ dependencies = [
  "laravel-rust-database",
  "lopdf",
  "mimalloc",
+ "mime_guess",
  "opendal",
  "opendal-http-transport-reqwest",
  "proptest",

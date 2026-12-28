@@ -4,14 +4,15 @@ use laravel::http::middleware::{LimitUploads, PreventRequestForgery, TokenMismat
 use laravel::prelude::Redirect;
 use laravel::{Application, inertia, model};
 
-use crate::config::UploadConfig;
+use crate::config::{NextcloudConfig, UploadConfig};
 use crate::http::guards::AuthFailure;
-use crate::http::middleware::{BearerSkipsForgery, HandleInertiaRequests};
+use crate::http::middleware::{BearerSkipsForgery, HandleInertiaRequests, dav_methods};
 use crate::http::respond;
 use crate::models::User;
 use crate::routes;
 use crate::services::activity_log::LOG_NAME;
 use crate::services::disk_registry::{FrameworkDisks, boot_disks};
+use crate::services::nextcloud;
 use crate::services::{media_disks, messages};
 
 /// Thoi gian giu nhat ky hoat dong (ngay) cho `activitylog:clean`, khi
@@ -81,7 +82,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
-        .with_routing(|routing, _| {
+        .with_routing(|routing, config| {
             // API dang ky trong nhom web (co session) — xem routes/web.rs.
             // Khong dang ky `.api(...)` nua: nhom api stateless, session
             // guard (login/logout/profile) khong chay tren do.
@@ -89,6 +90,13 @@ pub fn configure() -> ApplicationBuilder {
                 .web(routes::web::routes)
                 .channels(routes::channels::routes)
                 .health("/up");
+            // Lop tuong thich Nextcloud. Route khong nhom (Basic auth) va phan trinh duyet
+            // cua Login Flow v2 (nhom web) cung mot cong tac.
+            if config.section::<NextcloudConfig>().enabled {
+                routing
+                    .web(routes::web::nextcloud_routes)
+                    .routes(routes::nextcloud::routes);
+            }
         })
         .with_middleware(|middleware, config| {
             // Upload multipart: framework mac dinh chi 16 MiB
@@ -105,6 +113,11 @@ pub fn configure() -> ApplicationBuilder {
             // wrapper vao cuoi nhom `web` (van sau `StartSession`, truoc
             // handler).
             middleware.remove::<PreventRequestForgery>();
+            // Lớp tương thích Nextcloud: method WebDAV đổi thành POST trước khi route
+            // (router không nhận PROPFIND, MKCOL…). Phải là middleware global.
+            if config.section::<NextcloudConfig>().enabled {
+                middleware.append(dav_methods);
+            }
             crate::modules::csp::install(middleware, config);
             crate::modules::missing_pages::install(middleware, config);
             middleware.web(|web| {
@@ -131,6 +144,11 @@ pub fn configure() -> ApplicationBuilder {
                     return None;
                 }
                 Some(respond::fail(status.as_u16(), error.message()))
+            });
+            // Lỗi của lớp tương thích Nextcloud: XML `d:error` dưới `/remote.php/dav`,
+            // envelope OCS `failure` ở những nơi khác, 401 luôn kèm thử thách Basic.
+            errors.render(|error: &nextcloud::errors::CompatError, request, status| {
+                Some(nextcloud::errors::render(error, request, status))
             });
             // CSRF het han: chi Inertia duoc redirect back (303) kem flash
             // `status`; con lai de framework tra 403 + `X-CSRF-Error`.

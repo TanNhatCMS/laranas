@@ -6,9 +6,10 @@ use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
     activity, admin_disk_folders, admin_disk_indexes, admin_disk_tiers, admin_disks, admin_permissions, admin_roles,
-    auth, authorize, change_cursors, changes, chunk_negotiations, chunks, comments, dashboard, drive, file_commits,
-    file_manifests, file_previews, file_requests, files, folders, maintenance, notifications, quota, share_links,
-    shared_drives, uploads, user_locks, user_roles,
+    auth, authorize, change_cursors,
+    changes, chunk_negotiations, chunks, comments, dashboard, drive, file_commits, file_manifests, file_previews,
+    file_requests, files, folders, maintenance, notifications, quota, share_links, shared_drives, uploads, user_locks,
+    user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;

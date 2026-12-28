@@ -15,6 +15,10 @@ pub struct UploadSession {
     pub part_size: i64,
     pub status: String,
     pub last_activity_at: Timestamp,
+    /// Khoa cua `uploads/{user}/{key}` khi phien den tu WebDAV kieu Nextcloud;
+    /// NULL voi phien cua API LaraNAS.
+    #[default]
+    pub dav_key: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     #[belongs_to]
