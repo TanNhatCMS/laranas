@@ -6301,9 +6301,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-permission"
-version = "0.1.8"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0debc44981e2531b75c26655f2e084379dad0f292fb393864776f59127d927b7"
+checksum = "43f6c380c7ff6eeee81efd2a241736cb7a31180fbbacf4df654e121a6062a456"
 dependencies = [
  "laravel-rust",
  "serde",
@@ -6598,7 +6598,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
