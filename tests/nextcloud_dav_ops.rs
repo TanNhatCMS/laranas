@@ -293,7 +293,7 @@ async fn copy_makes_a_new_file_with_the_same_content(app: Application) -> larave
     let admin = User::factory().admin().create().await?;
     let home = support::root_folder().await?;
     let documents = folder(Some(&home), "Documents").await?;
-    let archive = folder(Some(&home), "Archive").await?;
+    let _archive = folder(Some(&home), "Archive").await?;
     let source = stored_file(&documents, &admin, "a.txt", b"ban sao").await?;
     let auth = auth_of(&admin).await?;
 

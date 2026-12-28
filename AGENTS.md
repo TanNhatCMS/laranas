@@ -138,9 +138,10 @@ nào được đăng ký và app password đã cấp cũng hết hiệu lực.
 - **Lệch hợp đồng** (đã chốt, chi tiết ở spec §7.1): tạo mục trùng tên hàng trong thùng rác → 409;
   ghi đè > 64 MiB → 413; MOVE ghi đè = `FileVersionService::replace` cho đích + nguồn vào thùng rác;
   MOVE không tăng `version`; `HEAD` thư mục = 200 kèm etag; nhật ký tải xuống chỉ cho `GET`.
-- **Test:** `tests/nextcloud_compat.rs` (hợp đồng GĐ1: đăng nhập, OCS, PROPFIND), 
-  `tests/nextcloud_dav_{download,write,ops,uploads}.rs`. Chạy song song nhiều tiến trình thì mỗi
-  bên export `DATABASE_URL` sang một database test riêng (bản sao `_N` của harness đặt tên theo DB gốc).
+- **Test:** `tests/nextcloud_compat.rs` (hợp đồng đăng nhập, OCS, PROPFIND, preview, tìm kiếm
+  thống nhất, thông báo, activity, capabilities), `tests/nextcloud_dav_{download,write,ops,uploads,
+  trashbin,versions,search,shares,comments}.rs`. Chạy song song nhiều tiến trình thì mỗi bên export
+  `DATABASE_URL` sang một database test riêng (bản sao `_N` của harness đặt tên theo DB gốc).
 
 ## Testing
 

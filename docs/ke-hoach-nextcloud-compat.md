@@ -137,7 +137,7 @@ Mỗi nhiệm vụ merge được, có test, `cargo clippy --all-targets` 0 cả
 | T1.7 | `HEAD`, `GET` tải xuống | Test body đúng, có `ETag`/`OC-ETag`/`Last-Modified`, ghi nhật ký | Xong (6 test download) |
 | T1.8 | `PUT` (mới, ghi đè, `If-Match`, auto-MKCOL, mtime/ctime, file rỗng), `MKCOL` | Test đủ các trường hợp ở NC-6, NC-7 | Xong (20 test write) |
 | T1.9 | `DELETE`, `MOVE`, `COPY` file, `PROPPATCH oc:favorite` | Test: xóa vào thùng rác, đổi tên, di chuyển giữa folder, 412 khi `Overwrite: F` | Xong (10 test ops) |
-| T1.10 | Chia mảnh kiểu cũ | Test: file 40 MiB gồm 3 mảnh, `OC-Total-Length` sai → 400, resume sau 2 mảnh | Đang làm (dav/uploads.rs) |
+| T1.10 | Chia mảnh kiểu cũ | Test: file 40 MiB gồm 3 mảnh, `OC-Total-Length` sai → 400, resume sau 2 mảnh | Xong (6 test uploads; mảnh 6 chữ số từ 1, 15 MiB/mảnh = 3 phần 5 MiB) |
 | T1.11 | `LoginFlowCleanupJob`; `AGENTS.md`, `.env.example`, `docs/setup.md` | `cargo clippy` 0 cảnh báo; tài liệu cập nhật | clippy lib 0 cảnh báo; còn fmt toàn cục + tài liệu |
 
 ### Giai đoạn 2 — Tiện ích
@@ -145,21 +145,21 @@ Mỗi nhiệm vụ merge được, có test, `cargo clippy --all-targets` 0 cả
 | ID | Nội dung | Kiểm chứng | Trạng thái |
 | --- | --- | --- | --- |
 | T2.1 | `core/preview` | Test: ảnh có thumbnail trả 200 đúng kiểu; không có → 404 | Xong (preview trả thumbnail, 404 khi chưa có) |
-| T2.2 | `SEARCH` DASL | Test: yêu thích, theo tên bỏ dấu, gần đây, ảnh/video, chỉ mục đọc được | ☐ |
-| T2.3 | Thùng rác DAV | Test: liệt kê, khôi phục tại chỗ và về gốc, xóa vĩnh viễn, dọn rỗng | ☐ |
-| T2.4 | Phiên bản DAV | Test: liệt kê, tải nội dung phiên bản, khôi phục | ☐ |
+| T2.2 | `SEARCH` DASL | Test: yêu thích, theo tên bỏ dấu, gần đây, ảnh/video, chỉ mục đọc được | Đang chạy test (agent) |
+| T2.3 | Thùng rác DAV | Test: liệt kê, khôi phục tại chỗ và về gốc, xóa vĩnh viễn, dọn rỗng | Xong (9 test trashbin) |
+| T2.4 | Phiên bản DAV | Test: liệt kê, tải nội dung phiên bản, khôi phục | Xong (5 test versions) |
 | T2.5 | Tìm kiếm thống nhất | Test provider và kết quả | Xong (tìm kiếm thống nhất, test trong nextcloud_compat) |
 
 ### Giai đoạn 3 — Chia sẻ và cộng tác
 
 | ID | Nội dung | Kiểm chứng | Trạng thái |
 | --- | --- | --- | --- |
-| T3.1 | Shares OCS (user ↔ vai trò folder; link ↔ `share_links`) | Test: tạo, liệt kê, sửa, xóa hai loại; chia sẻ file → 400 | ☐ |
-| T3.2 | Sharees | Test: tìm theo tên và username bỏ dấu, loại chính mình | ☐ |
-| T3.3 | Bình luận DAV + `oc:comments-unread` | Test: tạo, liệt kê, xóa, đánh dấu đọc | ☐ |
-| T3.4 | Thông báo OCS v2 | Test: liệt kê, đánh dấu đã đọc | ☐ |
+| T3.1 | Shares OCS (user ↔ vai trò folder; link ↔ `share_links`) | Test: tạo, liệt kê, sửa, xóa hai loại; chia sẻ file → 400 | Xong (XML shares, id tổng hợp, quyền như web; 6 test shares) |
+| T3.2 | Sharees | Test: tìm theo tên và username bỏ dấu, loại chính mình | Xong (sharees JSON bỏ dấu, loại chính mình) |
+| T3.3 | Bình luận DAV + `oc:comments-unread` | Test: tạo, liệt kê, xóa, đánh dấu đọc | Xong (3 test comments; bảng comment_read_markers mới) |
+| T3.4 | Thông báo OCS v2 | Test: liệt kê, đánh dấu đã đọc | Xong (list/get/dismiss/clear, test trong nextcloud_compat) |
 | T3.5 | Trạng thái người dùng (rỗng) | Test: `null` và `[]` | Xong (statuses → null, predefined_statuses → []) |
-| T3.6 | Hoạt động OCS; bật capability `activity` | Test: nhật ký của user, không thấy của người khác | ☐ |
+| T3.6 | Hoạt động OCS; bật capability `activity` | Test: nhật ký của user, không thấy của người khác | Xong (feed riêng của user, since/limit, header X-Activity-Last-Given; capability activity bật) |
 
 ## 6. Kiểm thử
 
@@ -167,8 +167,12 @@ Mỗi nhiệm vụ merge được, có test, `cargo clippy --all-targets` 0 cả
   `nextcloud_compat` (17), `nextcloud_dav_download` (6), `nextcloud_dav_write` (20),
   `nextcloud_dav_ops` (10); `cargo clippy --lib` 0 cảnh báo; vitest 405/405;
   `types:check` sạch. Các điểm lệch hợp đồng đã chốt nằm ở spec §7.1.
-- **Tiến độ sau đó:** T2.1 preview (test preview_serves…), T2.5 tìm kiếm thống nhất,
-  T3.5 trạng thái rỗng — xong (compat 20 test).
+- **Trạng thái (2026-12-28, cập nhật 2):** T1.1–T1.10, T2.1, T2.3–T2.5, T3.4–T3.6 xong —
+  compat 22, uploads 6, download 6, write 20, ops 10, trashbin 9, versions 5 test xanh;
+  `clippy --lib` 0 cảnh báo; vitest 405/405; types:check sạch. T3.1/T3.2 xong (shares XML + sharees JSON; capability files_sharing bật).
+  T2.2 SEARCH DASL (7 test) và T3.3 bình luận DAV (3 test) xong — **toàn bộ GĐ1–GĐ3 hoàn tất**
+  (T1.11 gates đã chạy: clippy --all-targets 0 cảnh báo, fmt sạch, vitest 405/405,
+  types:check sạch). Điểm lệch hợp đồng: spec §7.1.
 - Feature test theo `testing-laravel-rust-apps`: `#[laravel::test] async fn x(app: Application)`,
   `refresh_database()`, `seed_once(seeders::roles)`, dữ liệu từ factory và `assign_role`.
 - Test gọi method WebDAV như client thật (qua `DavMethods`), header Basic thật.

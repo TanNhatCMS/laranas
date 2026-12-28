@@ -346,10 +346,10 @@ pub async fn list_roles(search: Option<&str>) -> laravel::Result<Vec<RoleSummary
         let role_id: i64 = r.try_get("role_id")?;
         let perm_id = from_db_id(r.try_get::<i64>("perm_id")?)?;
         let perm_name: String = r.try_get("perm_name")?;
-        perms_by_role
-            .entry(role_id)
-            .or_default()
-            .push(PermissionRef { id: perm_id, name: perm_name });
+        perms_by_role.entry(role_id).or_default().push(PermissionRef {
+            id: perm_id,
+            name: perm_name,
+        });
     }
 
     let user_count_rows = db::query!(
@@ -414,10 +414,10 @@ pub async fn list_permissions(search: Option<&str>) -> laravel::Result<Vec<Permi
         let perm_id: i64 = r.try_get("perm_id")?;
         let role_id = from_db_id(r.try_get::<i64>("role_id")?)?;
         let role_name: String = r.try_get("role_name")?;
-        roles_by_perm
-            .entry(perm_id)
-            .or_default()
-            .push(PermissionRef { id: role_id, name: role_name });
+        roles_by_perm.entry(perm_id).or_default().push(PermissionRef {
+            id: role_id,
+            name: role_name,
+        });
     }
 
     let user_count_rows = db::query!(

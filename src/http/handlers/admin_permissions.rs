@@ -61,10 +61,7 @@ pub async fn store(Authenticated(_admin): Authenticated<User>, request: Request)
     }
 
     let id = permissions::create_permission(&name).await?;
-    Ok(respond::ok_msg(
-        "Đã tạo quyền mới.",
-        json!({ "id": id, "name": name }),
-    ))
+    Ok(respond::ok_msg("Đã tạo quyền mới.", json!({ "id": id, "name": name })))
 }
 
 /// POST /api/v1/admin/permissions/update — đổi tên quyền tùy chỉnh.
@@ -108,9 +105,7 @@ pub async fn destroy(Authenticated(_admin): Authenticated<User>, request: Reques
         return Ok(respond::bad_request(messages::not_found("Quyền")));
     };
     if is_protected_permission(&current_name) {
-        return Ok(respond::bad_request(
-            "Không thể xóa quyền thư mục tự động.".to_string(),
-        ));
+        return Ok(respond::bad_request("Không thể xóa quyền thư mục tự động.".to_string()));
     }
 
     permissions::delete_permission(id).await?;

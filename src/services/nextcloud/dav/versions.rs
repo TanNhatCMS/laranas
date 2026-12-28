@@ -20,17 +20,25 @@ use crate::services::messages;
 use crate::services::nextcloud::errors::CompatError;
 use crate::services::storage::StorageError;
 
-/// Điểm vào của collection `versions/{fileId}`; `rest` là các đoạn sau `versions/`. Đoạn đầu
-/// là id file (không phải `{user}` như trashbin). Method không hỗ trợ ở địa chỉ hợp lệ là
-/// 405; địa chỉ lạ là 404.
-pub async fn handle(user: &User, rest: &[String], method: &Method, request: &Request) -> laravel::Result<Response> {
+/// Điểm vào của collection `versions`. `file_id_segment` là đoạn đầu sau `versions/` — theo
+/// NC-14 đó là `{fileId}` (không phải `{user}` như trashbin); `rest` là các đoạn sau nó
+/// (rỗng cho PROPFIND gốc, `[số phiên bản]` cho `GET`/`MOVE`). Method không hỗ trợ ở địa chỉ
+/// hợp lệ là 405; địa chỉ lạ là 404.
+pub async fn handle(
+    user: &User,
+    file_id_segment: &str,
+    rest: &[String],
+    method: &Method,
+    request: &Request,
+) -> laravel::Result<Response> {
     let access = Access::load(user).await?;
-    let Some((file_id, tail)) = rest.split_first() else {
+    // Id lớn hơn i64::MAX không thể là hàng `files` (BIGINT): chặn 404 thay vì lỗi binding DB.
+    let Ok(file_id) = file_id_segment.parse::<u64>() else {
         return Err(paths::not_found().into());
     };
-    let Ok(file_id) = file_id.parse::<u64>() else {
+    if file_id > i64::MAX as u64 {
         return Err(paths::not_found().into());
-    };
+    }
     let Some(file) = File::find_alive(file_id).await? else {
         return Err(paths::not_found().into());
     };
@@ -42,9 +50,23 @@ pub async fn handle(user: &User, rest: &[String], method: &Method, request: &Req
         return Err(paths::not_found().into());
     }
 
-    let segments: Vec<&str> = tail.iter().map(String::as_str).collect();
+    let segments: Vec<&str> = rest.iter().map(String::as_str).collect();
     match (method.as_str(), segments.as_slice()) {
         ("PROPFIND", []) => propfind(access, &file, request).await,
+        ("PROPFIND", [number]) => {
+            let number = version_number(number)?;
+            let Some(version) = FileVersionService::find(file.id, number).await? else {
+                return Err(paths::not_found().into());
+            };
+            let origin = request.origin();
+            let mut response = DavResponse {
+                href: format!("{origin}/remote.php/dav/versions/{}/{}", file.id, number),
+                ..Default::default()
+            };
+            let requested = super::xml::parse_propfind(request.content().map_or(&[], |bytes| bytes.as_ref()))?;
+            fill_from_available(&mut response, &version_props(&file, &version), &requested);
+            Ok(multistatus_response(multistatus(&[response])))
+        }
         ("GET" | "HEAD", [number]) => {
             let number = version_number(number)?;
             let Some(version) = FileVersionService::find(file.id, number).await? else {

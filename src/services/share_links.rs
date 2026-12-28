@@ -251,6 +251,51 @@ impl ShareLinkService {
         Ok(true)
     }
 
+    /// Cap nhat role / ngay het han / chan download cua mot Share_Link (dung cho
+    /// OCS `PUT shares/{id}`). `expires_at` giu `Some(None)` de xoa het han;
+    /// role va ngay het han moi duoc kiem tra nhu `create`. Tra `None` khi id
+    /// khong ton tai.
+    pub async fn update(
+        id: u64,
+        role: Option<&str>,
+        expires_at: Option<Option<Timestamp>>,
+        block_download: Option<bool>,
+    ) -> Result<Option<ShareLink>, CreateError> {
+        let Some(link) = Self::find(id).await? else {
+            return Ok(None);
+        };
+        if let Some(role) = role
+            && access_for(role, link.block_download).is_none()
+        {
+            return Err(CreateError::InvalidRole);
+        }
+        if let Some(Some(expires)) = expires_at
+            && expires <= Timestamp::from(laravel::now())
+        {
+            return Err(CreateError::ExpiryInPast);
+        }
+        let now: Timestamp = laravel::now().into();
+        if let Some(role) = role {
+            db::table("share_links")
+                .filter(col("id").eq(id))
+                .update(values! { role: role.to_string(), updated_at: now })
+                .await?;
+        }
+        if let Some(expires) = expires_at {
+            db::table("share_links")
+                .filter(col("id").eq(id))
+                .update(values! { expires_at: expires, updated_at: now })
+                .await?;
+        }
+        if let Some(block) = block_download {
+            db::table("share_links")
+                .filter(col("id").eq(id))
+                .update(values! { block_download: block, updated_at: now })
+                .await?;
+        }
+        Ok(Self::find(id).await?)
+    }
+
     /// Thu hoi nhieu link trong mot cau lenh; chi tra cac link vua chuyen sang da thu hoi, nen hai
     /// yeu cau dong thoi khong cung bao thu hoi mot link. Trong transaction de mat ket noi thi bao
     /// loi, khong chay lai lan hai roi tra rong.

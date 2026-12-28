@@ -36,10 +36,13 @@ pub fn capabilities() -> Value {
             "files": {
                 "bigfilechunking": true,
                 "chunked_upload": { "max_size": CHUNKED_UPLOAD_MAX_SIZE, "max_parallel_count": 3 },
+                "undelete": true,
+                "versioning": true,
             },
+            "activity": { "apiv2": ["filters", "filters_tags", "endpoint_v4"] },
             "files_sharing": {
-                "api_enabled": false,
-                "public": { "enabled": false },
+                "api_enabled": true,
+                "public": { "enabled": true },
                 "resharing": false,
                 "user": { "send_mail": false },
                 "federation": { "outgoing": false, "incoming": false },

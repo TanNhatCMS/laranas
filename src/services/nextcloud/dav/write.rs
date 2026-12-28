@@ -337,8 +337,9 @@ async fn store_bytes(user_id: u64, folder_id: u64, name: &str, body: &Bytes) -> 
     let name = name.to_string();
     laravel::task::spawn(async move {
         let size = body.len() as i64;
-        let started =
-            UploadSessionService::init(user_id, folder_id, &name, size, None).await.map_err(upload_error)?;
+        let started = UploadSessionService::init(user_id, folder_id, &name, size, None)
+            .await
+            .map_err(upload_error)?;
         for index in 0..started.part_count {
             let start = (index * started.part_size) as usize;
             let end = (((index + 1) * started.part_size).min(size)) as usize;
@@ -494,6 +495,7 @@ fn dav_permissions(access: Access, file: &File) -> String {
         stats: HashMap::new(),
         stars: HashSet::new(),
         users: HashMap::new(),
+        unread: HashMap::new(),
     };
     let mut response = xml::DavResponse::default();
     listing.fill(&mut response, &Item::File(file.clone()), &None);

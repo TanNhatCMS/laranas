@@ -1,4 +1,5 @@
 mod app_token;
+mod comment_read_marker;
 mod disk_index;
 mod disk_migration;
 mod file;
@@ -18,6 +19,7 @@ mod upload_session;
 mod user;
 
 pub use app_token::{AppToken, AppTokenFactory};
+pub use comment_read_marker::{CommentReadMarker, CommentReadMarkerFactory};
 pub use disk_index::DiskIndex;
 pub use disk_migration::{DiskMigration, DiskMigrationFactory};
 pub use file::{

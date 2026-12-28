@@ -120,6 +120,8 @@ pub struct ActivityFilter {
     /// Chi muc nam trong cay cua cac drive nay. `None` = KHONG gioi han: duong doc cua manager
     /// bat buoc phai dat truong nay.
     pub team: Option<TeamScope>,
+    /// Chi lay hanh dong co id nho hon (phan trang `since` cua client Nextcloud).
+    pub before_id: Option<i64>,
 }
 
 /// Mot trang ket qua (`has_more` khi con trang sau).
@@ -230,6 +232,7 @@ impl ActivityLogService {
         let team = filter.team.clone().unwrap_or(TeamScope::All);
         let all = team.is_all();
         let drive_ids = team.drive_ids_for_sql();
+        let before_id = filter.before_id.unwrap_or(i64::MAX);
 
         let rows = db::query!(
             "WITH RECURSIVE tree(id) AS ( \
@@ -247,7 +250,7 @@ impl ActivityLogService {
                OR (a.subject_type = {SUBJECT_TYPE_FOLDER} AND a.subject_id IN (SELECT CAST(id AS TEXT) FROM tree)) \
                OR (a.subject_type = {SUBJECT_TYPE_FILE} AND a.subject_id IN \
                  (SELECT CAST(f.id AS TEXT) FROM files f JOIN tree ON tree.id = f.folder_id))) \
-             AND a.created_at >= {from} AND a.created_at <= {to} \
+             AND a.created_at >= {from} AND a.created_at <= {to}              AND a.id < {before_id} \
              ORDER BY a.created_at DESC, a.id DESC LIMIT {fetch} OFFSET {offset}"
         )
         .select()

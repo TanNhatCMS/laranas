@@ -26,7 +26,11 @@ async fn non_admin_is_forbidden_from_roles_and_permissions_api(app: Application)
         "/api/v1/admin/permissions",
         "/api/v1/admin/permissions/create",
     ] {
-        app.post(path).acting_as(&member).json(json!({})).await.assert_forbidden();
+        app.post(path)
+            .acting_as(&member)
+            .json(json!({}))
+            .await
+            .assert_forbidden();
     }
     Ok(())
 }

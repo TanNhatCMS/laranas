@@ -11,6 +11,9 @@ use app::models::{File, Folder, UploadSession, User};
 use app::services::file_disk;
 use app::services::file_versions::FileVersionService;
 use app::services::nextcloud::app_tokens::AppTokenService;
+use app::services::nextcloud::dav::paths;
+use app::services::upload_sessions::UploadSessionService;
+
 use base64::Engine as _;
 use laravel::http::Method;
 use laravel::model::create;
@@ -291,11 +294,16 @@ async fn propfind_lists_only_complete_chunks_so_the_client_resumes_safely(app: A
     let listed = propfind(&app, &auth, &table, "1").await.text();
     assert!(!listed.contains("000001"), "mảnh chưa đủ phần phải bị ẩn: {listed}");
 
-    storage::put(&format!("uploads/{}/0", session.id), Bytes::from(vec![0u8; 512])).await?;
+    // Phần được ghi qua đúng đường `put_part` (vừa có object vừa có hàng `upload_session_parts`).
+    UploadSessionService::put_part(session.id, owner.id, 0, Bytes::from(vec![0u8; 512]))
+        .await
+        .expect("ghi phần 0");
     let listed = propfind(&app, &auth, &table, "1").await.text();
     assert!(!listed.contains("000001"), "thiếu phần 1 thì mảnh chưa đủ: {listed}");
 
-    storage::put(&format!("uploads/{}/1", session.id), Bytes::from(vec![1u8; 512])).await?;
+    UploadSessionService::put_part(session.id, owner.id, 1, Bytes::from(vec![1u8; 512]))
+        .await
+        .expect("ghi phần 1");
     let listed = propfind(&app, &auth, &table, "1").await.text();
     assert!(listed.contains("000001"), "đủ hai phần thì mảnh hiện ra: {listed}");
     assert!(
@@ -426,12 +434,15 @@ async fn assembling_onto_taken_names_and_overwrite_follows_the_write_rules(app: 
     // `(folder_id, name)` của bảng files tính cả hàng đã xóa mềm, nên nếu ghép đè thì lỗi
     // DB thành 500 thay vì 409 rõ ràng.
     folder(Some(&documents), "Thư mục").await?;
-    let trashed = File::factory()
-        .for_(File::folder, &documents)
-        .for_(File::user, &owner)
-        .with_path("files/trashed.txt")
-        .create()
-        .await?;
+    let trashed = create!(File {
+        name: Some("trashed.txt".to_string()),
+        path: Some("files/trashed.txt".to_string()),
+        file_type: "document".to_string(),
+        size: 3,
+        folder_id: documents.id,
+        user_id: owner.id,
+    })
+    .await?;
     let mut trashed = trashed;
     trashed.soft_delete().await?;
 
@@ -441,9 +452,16 @@ async fn assembling_onto_taken_names_and_overwrite_follows_the_write_rules(app: 
         .await
         .assert_status(201);
 
+    // Header chỉ nhận visible ASCII nên tên đích có dấu phải được percent-encode — server
+    // tự giải mã từng đoạn khi đọc header Destination.
+    let taken_folder = format!(
+        "http://localhost{DAV}/files/{}/Documents/{}",
+        owner.username,
+        paths::percent_encode("Thư mục")
+    );
     dav(&app, "MOVE", format!("{table}/.file"))
         .header("authorization", &auth)
-        .header("destination", destination_uri(&owner, "Thư mục"))
+        .header("destination", &taken_folder)
         .await
         .assert_status(409);
     dav(&app, "MOVE", format!("{table}/.file"))

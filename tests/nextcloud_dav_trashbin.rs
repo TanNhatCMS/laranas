@@ -80,8 +80,10 @@ fn at(body: &str, needle: &str) -> usize {
     body.find(needle).unwrap_or(usize::MAX)
 }
 
+/// URI dưới `trashbin/{user}`: `tail` rỗng là gốc, `"trash"` là thùng rác, `"trash/{tên}"`
+/// là một mục.
 fn trash_uri(user: &str, tail: &str) -> String {
-    format!("{DAV}/trashbin/{user}/trash/{tail}")
+    format!("{DAV}/trashbin/{user}/{tail}")
 }
 
 #[laravel::test]
@@ -109,14 +111,10 @@ async fn trash_lists_items_the_user_may_delete(app: Application) -> laravel::Res
     let note_name = format!("note.txt.d{}", trashed_seconds("files", note.id).await?);
     let old_name = format!("Old.d{}", trashed_seconds("folders", old.id).await?);
     let note_seconds = trashed_seconds("files", note.id).await?;
-    let res = propfind(&app, &auth, trash_uri(&admin.username, ""), "1").await;
+    let res = propfind(&app, &auth, trash_uri(&admin.username, "trash"), "1").await;
     res.assert_status(207);
     let body = res.text();
-    // Collection được yêu cầu đứng đầu, rồi `trash`, rồi các mục.
-    assert!(body.contains(&format!(
-        "<d:href>http://localhost{DAV}/trashbin/{}/</d:href>",
-        admin.username
-    )));
+    // Collection `trash` đứng đầu, rồi các mục.
     assert!(body.contains(&format!(
         "<d:href>http://localhost{DAV}/trashbin/{}/trash/</d:href>",
         admin.username
@@ -179,7 +177,9 @@ async fn trash_hides_items_the_user_cannot_delete(app: Application) -> laravel::
 
     // Viewer chỉ đọc (không có `delete`): thùng rác của họ rỗng.
     let auth = auth_of(&viewer).await?;
-    let body = propfind(&app, &auth, trash_uri(&viewer.username, ""), "1").await.text();
+    let body = propfind(&app, &auth, trash_uri(&viewer.username, "trash"), "1")
+        .await
+        .text();
     assert_eq!(
         body.matches("<d:response>").count(),
         1,
@@ -187,14 +187,16 @@ async fn trash_hides_items_the_user_cannot_delete(app: Application) -> laravel::
     );
     // Folder admin của `Shared` thấy mục của mình; người ngoài không thấy gì.
     let auth = auth_of(&keeper).await?;
-    let body = propfind(&app, &auth, trash_uri(&keeper.username, ""), "1").await.text();
+    let body = propfind(&app, &auth, trash_uri(&keeper.username, "trash"), "1")
+        .await
+        .text();
     assert!(
         body.contains("<nc:trashbin-filename>note.txt</nc:trashbin-filename>"),
         "{body}"
     );
     let stranger = User::factory().create().await?;
     let auth = auth_of(&stranger).await?;
-    let body = propfind(&app, &auth, trash_uri(&stranger.username, ""), "1")
+    let body = propfind(&app, &auth, trash_uri(&stranger.username, "trash"), "1")
         .await
         .text();
     assert_eq!(body.matches("<d:response>").count(), 1, "{body}");
@@ -218,10 +220,10 @@ async fn restore_puts_a_file_back_where_it_was(app: Application) -> laravel::Res
     let name = format!("note.txt.d{}", trashed_seconds("files", note.id).await?);
 
     // Mục depth 0 đọc được trước khi khôi phục.
-    propfind(&app, &auth, trash_uri(&admin.username, &name), "0")
+    propfind(&app, &auth, trash_uri(&admin.username, &format!("trash/{name}")), "0")
         .await
         .assert_status(207);
-    dav(&app, "MOVE", trash_uri(&admin.username, &name))
+    dav(&app, "MOVE", trash_uri(&admin.username, &format!("trash/{name}")))
         .header("authorization", &auth)
         .header(
             "destination",
@@ -272,7 +274,7 @@ async fn restore_moves_to_home_when_the_parent_is_gone(app: Application) -> lara
 
     // Khôi phục FILE có cha đã mất: về gốc `Home`, tên giữ nguyên.
     let kept_name = format!("kept.txt.d{}", trashed_seconds("files", kept.id).await?);
-    dav(&app, "MOVE", trash_uri(&admin.username, &kept_name))
+    dav(&app, "MOVE", trash_uri(&admin.username, &format!("trash/{kept_name}")))
         .header("authorization", &auth)
         .await
         .assert_status(201);
@@ -282,10 +284,14 @@ async fn restore_moves_to_home_when_the_parent_is_gone(app: Application) -> lara
 
     // Khôi phục FOLDER có cha đã mất: cả cây về `Home`.
     let subtree_name = format!("Subtree.d{}", trashed_seconds("folders", subtree.id).await?);
-    dav(&app, "MOVE", trash_uri(&admin.username, &subtree_name))
-        .header("authorization", &auth)
-        .await
-        .assert_status(201);
+    dav(
+        &app,
+        "MOVE",
+        trash_uri(&admin.username, &format!("trash/{subtree_name}")),
+    )
+    .header("authorization", &auth)
+    .await
+    .assert_status(201);
     let moved = Folder::find_alive(subtree.id).await?.expect("folder sống lại");
     assert_eq!(moved.folder_id, Some(home.id));
     let child_back = File::find_alive(child.id).await?.expect("con sống lại cùng cây");
@@ -319,7 +325,7 @@ async fn restore_to_home_picks_a_free_name_when_taken(app: Application) -> larav
     let auth = auth_of(&admin).await?;
 
     let name = format!("kept.txt.d{}", trashed_seconds("files", kept.id).await?);
-    dav(&app, "MOVE", trash_uri(&admin.username, &name))
+    dav(&app, "MOVE", trash_uri(&admin.username, &format!("trash/{name}")))
         .header("authorization", &auth)
         .await
         .assert_status(201);
@@ -352,14 +358,15 @@ async fn delete_permanently_removes_the_row_and_the_object(app: Application) -> 
 
     // Xóa vĩnh viễn FILE: hàng, object, phiên bản và quota đều dọn sạch.
     let name = format!("note.txt.d{}", trashed_seconds("files", note.id).await?);
-    dav(&app, "DELETE", trash_uri(&admin.username, &name))
+    dav(&app, "DELETE", trash_uri(&admin.username, &format!("trash/{name}")))
         .header("authorization", &auth)
         .await
         .assert_no_content();
     app.assert_database_missing("files", json!({ "id": note.id })).await;
     assert!(!storage::exists("files/note.txt").await?);
+    // Quota của file được giải phóng; con của `Docs` vẫn trong thùng rác nên vẫn tính used.
     let usage = app::services::quota::QuotaService::usage(admin.id).await?;
-    assert_eq!(usage.used_bytes, 0);
+    assert_eq!(usage.used_bytes, 3);
     app.assert_database_has(
         "activity_log",
         json!({ "description": "deleted", "subject_id": note.id.to_string() }),
@@ -373,13 +380,19 @@ async fn delete_permanently_removes_the_row_and_the_object(app: Application) -> 
 
     // Xóa vĩnh viễn FOLDER: cả cây con và object của con cũng biến mất.
     let folder_name = format!("Docs.d{}", trashed_seconds("folders", folder.id).await?);
-    dav(&app, "DELETE", trash_uri(&admin.username, &folder_name))
-        .header("authorization", &auth)
-        .await
-        .assert_no_content();
+    dav(
+        &app,
+        "DELETE",
+        trash_uri(&admin.username, &format!("trash/{folder_name}")),
+    )
+    .header("authorization", &auth)
+    .await
+    .assert_no_content();
     app.assert_database_missing("folders", json!({ "id": folder.id })).await;
     app.assert_database_missing("files", json!({ "id": child.id })).await;
     assert!(!storage::exists("files/child.txt").await?);
+    let usage = app::services::quota::QuotaService::usage(admin.id).await?;
+    assert_eq!(usage.used_bytes, 0);
     Ok(())
 }
 
@@ -400,7 +413,7 @@ async fn delete_all_empties_the_trash(app: Application) -> laravel::Result<()> {
     folder.soft_delete().await?;
     let auth = auth_of(&admin).await?;
 
-    dav(&app, "DELETE", trash_uri(&admin.username, ""))
+    dav(&app, "DELETE", trash_uri(&admin.username, "trash"))
         .header("authorization", &auth)
         .await
         .assert_no_content();
@@ -410,7 +423,9 @@ async fn delete_all_empties_the_trash(app: Application) -> laravel::Result<()> {
         0
     );
     // Dọn xong thì danh sách rỗng, chỉ còn collection.
-    let body = propfind(&app, &auth, trash_uri(&admin.username, ""), "1").await.text();
+    let body = propfind(&app, &auth, trash_uri(&admin.username, "trash"), "1")
+        .await
+        .text();
     assert_eq!(body.matches("<d:response>").count(), 1, "{body}");
     Ok(())
 }
@@ -446,7 +461,9 @@ async fn duplicate_trash_names_get_unique_suffixes(app: Application) -> laravel:
     );
     let first_name = format!("dup.txt.d{seconds}-{}", first.id);
     let second_name = format!("dup.txt.d{seconds}-{}", second.id);
-    let body = propfind(&app, &auth, trash_uri(&admin.username, ""), "1").await.text();
+    let body = propfind(&app, &auth, trash_uri(&admin.username, "trash"), "1")
+        .await
+        .text();
     assert!(
         body.contains(&format!("trashbin/{}/trash/{}", admin.username, first_name)),
         "{body}"
@@ -457,10 +474,14 @@ async fn duplicate_trash_names_get_unique_suffixes(app: Application) -> laravel:
     );
 
     // Gọi đúng href thì khôi phục đúng mục: bản trong `More` về lại `More`.
-    dav(&app, "MOVE", trash_uri(&admin.username, &second_name))
-        .header("authorization", &auth)
-        .await
-        .assert_status(201);
+    dav(
+        &app,
+        "MOVE",
+        trash_uri(&admin.username, &format!("trash/{second_name}")),
+    )
+    .header("authorization", &auth)
+    .await
+    .assert_status(201);
     let restored = File::find_alive(second.id).await?.expect("bản thứ hai sống lại");
     assert_eq!(restored.folder_id, more.id);
     assert!(
@@ -487,9 +508,9 @@ async fn a_trash_item_outside_the_visible_set_is_404(app: Application) -> larave
 
     // Mục của người khác: 404, không lộ sự tồn tại; tên lạ cũng vậy.
     for uri in [
-        trash_uri(&stranger.username, &name),
-        trash_uri(&stranger.username, "junk"),
-        trash_uri(&stranger.username, "note.txt.d9999999999"),
+        trash_uri(&stranger.username, &format!("trash/{name}")),
+        trash_uri(&stranger.username, "trash/junk"),
+        trash_uri(&stranger.username, "trash/note.txt.d9999999999"),
     ] {
         propfind(&app, &auth, &uri, "0").await.assert_not_found();
         dav(&app, "MOVE", &uri)
@@ -502,7 +523,7 @@ async fn a_trash_item_outside_the_visible_set_is_404(app: Application) -> larave
             .assert_not_found();
     }
     // Method không hỗ trợ ở địa chỉ hợp lệ là 405.
-    let own = trash_uri(&admin.username, &name);
+    let own = trash_uri(&admin.username, &format!("trash/{name}"));
     let auth = auth_of(&admin).await?;
     dav(&app, "PUT", &own)
         .header("authorization", &auth)

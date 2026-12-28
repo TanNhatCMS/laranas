@@ -7,6 +7,7 @@ use app::services::nextcloud::{app_tokens::AppTokenService, login_flow::LoginFlo
 use base64::Engine as _;
 use laravel::http::Method;
 use laravel::model::create;
+use laravel::notification;
 use laravel::storage;
 use laravel::testing::{TestRequest, TestResponse, prelude::*};
 use serde_json::json;
@@ -213,7 +214,9 @@ async fn capabilities_carry_every_leaf_the_client_parser_requires(app: Applicati
     // Mảnh của client = 3 phần 5 MiB của UploadSessionService.
     assert_eq!(leaf("files/chunked_upload/max_size"), Some(&json!(15 * 1024 * 1024)));
     assert_eq!(leaf("files_sharing/resharing"), Some(&json!(false)));
-    assert_eq!(leaf("files_sharing/public/enabled"), Some(&json!(false)));
+    // T3.1 xong: chia sẻ qua OCS (NC-16) nên bật api + link công khai.
+    assert_eq!(leaf("files_sharing/api_enabled"), Some(&json!(true)));
+    assert_eq!(leaf("files_sharing/public/enabled"), Some(&json!(true)));
     assert_eq!(leaf("files_sharing/user/send_mail"), Some(&json!(false)));
     assert_eq!(leaf("files_sharing/federation/outgoing"), Some(&json!(false)));
     assert_eq!(leaf("files_sharing/federation/incoming"), Some(&json!(false)));
@@ -222,9 +225,11 @@ async fn capabilities_carry_every_leaf_the_client_parser_requires(app: Applicati
     assert!(leaf("theming/color").is_some_and(|value| value.is_string()));
     assert!(leaf("notifications/ocs-endpoints").is_some_and(|value| value.is_array()));
 
+    // `activity` đã có (NC-20): client mở được tab Hoạt động.
+    assert!(leaf("activity/apiv2").is_some_and(|value| value.is_array()));
+
     // Chưa có thì không quảng bá: client sẽ gọi endpoint không tồn tại.
     for absent in [
-        "activity",
         "richdocuments",
         "text",
         "external",
@@ -242,9 +247,9 @@ async fn capabilities_carry_every_leaf_the_client_parser_requires(app: Applicati
             "capability `{absent}` không được có ở giai đoạn 1"
         );
     }
-    // `undelete` và `versioning` chỉ xuất hiện khi thùng rác và phiên bản DAV đã có.
-    assert!(caps["capabilities"]["files"].get("undelete").is_none());
-    assert!(caps["capabilities"]["files"].get("versioning").is_none());
+    // `undelete` và `versioning` bật cùng thùng rác và phiên bản DAV (NC-13, NC-14).
+    assert_eq!(leaf("files/undelete"), Some(&json!(true)));
+    assert_eq!(leaf("files/versioning"), Some(&json!(true)));
 
     // Client gửi lại etag: 304 để nó dùng bản đã cache.
     let etag = res.header("etag").expect("etag").to_string();
@@ -328,7 +333,7 @@ async fn login_flow_hands_out_one_app_password_after_consent(app: Application) -
         .await
         .assert_redirect_to(format!("/login?redirect={redirect}"));
     app.get("/login").await.assert_inertia().component("Login");
-    let page = app.get(&format!("/login?redirect={redirect}")).await;
+    let page = app.get(format!("/login?redirect={redirect}")).await;
     // `redirect_target` về dạng path để `Login` không chuyển hướng ra ngoài origin.
     page.assert_inertia()
         .equals("redirect", format!("{FLOW}/flow/{login_token}"));
@@ -338,7 +343,7 @@ async fn login_flow_hands_out_one_app_password_after_consent(app: Application) -
         "/admin/users",
         "/index.php/login/v2/grant",
     ] {
-        let page = app.get(&format!("/login?redirect={unsafe_redirect}")).await;
+        let page = app.get(format!("/login?redirect={unsafe_redirect}")).await;
         let redirect = page.assert_inertia().prop("redirect").cloned();
         assert!(
             redirect.is_none_or(|value| value.is_null()),
@@ -487,7 +492,7 @@ async fn declining_never_hands_out_credentials(app: Application) -> laravel::Res
 #[laravel::test]
 async fn an_expired_or_unknown_flow_link_is_refused(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    app.get(&format!("{FLOW}/flow/unknown-token"))
+    app.get(format!("{FLOW}/flow/unknown-token"))
         .acting_as(&user)
         .await
         .assert_ok()
@@ -506,7 +511,7 @@ async fn an_expired_or_unknown_flow_link_is_refused(app: Application) -> laravel
         })
         .create()
         .await?;
-    app.get(&format!("{FLOW}/flow/stale-login-token"))
+    app.get(format!("{FLOW}/flow/stale-login-token"))
         .acting_as(&user)
         .await
         .assert_ok()
@@ -938,11 +943,14 @@ async fn preview_serves_the_thumbnail_of_a_readable_file(app: Application) -> la
     let hidden = crate_file(&home, &admin, "other.txt", b"not an image").await?;
 
     // Có thumbnail → 200 đúng kiểu PNG; chưa có thumbnail → 404 (`forceIcon=0`).
-    app.get(format!("/index.php/core/preview?fileId={}&x=64&y=64&forceIcon=0", visible.id))
-        .header("authorization", &auth)
-        .await
-        .assert_ok()
-        .assert_header("content-type", "image/png");
+    app.get(format!(
+        "/index.php/core/preview?fileId={}&x=64&y=64&forceIcon=0",
+        visible.id
+    ))
+    .header("authorization", &auth)
+    .await
+    .assert_ok()
+    .assert_header("content-type", "image/png");
     app.get(format!("/index.php/core/preview?fileId={}&forceIcon=0", hidden.id))
         .header("authorization", &auth)
         .await
@@ -984,7 +992,10 @@ async fn unified_search_lists_only_files_the_user_can_read(app: Application) -> 
     let auth = auth_of(&member).await?;
 
     // Provider duy nhất là `files`.
-    let res = app.get("/ocs/v2.php/search/providers").header("authorization", &auth).await;
+    let res = app
+        .get("/ocs/v2.php/search/providers")
+        .header("authorization", &auth)
+        .await;
     res.assert_ok();
     let providers = res.json()["ocs"]["data"].as_array().expect("mảng providers").clone();
     assert_eq!(providers.len(), 1, "{providers:?}");
@@ -1011,7 +1022,10 @@ async fn unified_search_lists_only_files_the_user_can_read(app: Application) -> 
         .header("authorization", &auth)
         .await;
     res.assert_ok();
-    assert_eq!(res.json()["ocs"]["data"]["entries"].as_array().expect("entries").len(), 0);
+    assert_eq!(
+        res.json()["ocs"]["data"]["entries"].as_array().expect("entries").len(),
+        0
+    );
     Ok(())
 }
 
@@ -1020,13 +1034,16 @@ async fn user_status_and_recommendations_are_empty(app: Application) -> laravel:
     let user = User::factory().create().await?;
     let auth = auth_of(&user).await?;
 
-    app.get(format!("/ocs/v2.php/apps/user_status/api/v1/statuses/{}", user.username))
-        .header("authorization", &auth)
-        .await
-        .assert_ok()
-        .assert_json(json!({
-            "ocs": { "meta": { "status": "ok", "statuscode": 200 }, "data": null }
-        }));
+    app.get(format!(
+        "/ocs/v2.php/apps/user_status/api/v1/statuses/{}",
+        user.username
+    ))
+    .header("authorization", &auth)
+    .await
+    .assert_ok()
+    .assert_json(json!({
+        "ocs": { "meta": { "status": "ok", "statuscode": 200 }, "data": null }
+    }));
     app.get("/ocs/v2.php/apps/user_status/api/v1/predefined_statuses")
         .header("authorization", &auth)
         .await
@@ -1037,5 +1054,107 @@ async fn user_status_and_recommendations_are_empty(app: Application) -> laravel:
         .await
         .assert_ok()
         .assert_json(json!({ "ocs": { "meta": { "status": "ok", "statuscode": 200 }, "data": [] } }));
+    Ok(())
+}
+
+#[laravel::test]
+async fn notifications_list_and_dismiss_follow_the_nextcloud_contract(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let auth = auth_of(&user).await?;
+    notification::to([user.clone()].as_slice())
+        .send(app::notifications::DiskLowSpace {
+            disk_name: "Main".to_string(),
+            free_percent: 4.0,
+        })
+        .await?;
+
+    // GET base: mỗi hàng inbox một đối tượng notification của Nextcloud.
+    let res = app
+        .get("/ocs/v2.php/apps/notifications/api/v2/notifications")
+        .header("authorization", &auth)
+        .await;
+    res.assert_ok();
+    let entries = res.json()["ocs"]["data"].as_array().expect("entries").clone();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let id = entries[0]["notification_id"].as_u64().expect("notification_id");
+    assert_eq!(entries[0]["app"], json!("laranas"));
+    assert_eq!(entries[0]["subject"], json!("Ổ đĩa Main sắp đầy"));
+    assert_eq!(entries[0]["actions"], json!([]));
+    assert_eq!(entries[0]["user"], json!(user.username));
+
+    // GET {id}: đúng thông báo; của người khác → 404.
+    app.get(format!("/ocs/v2.php/apps/notifications/api/v2/notifications/{id}"))
+        .header("authorization", &auth)
+        .await
+        .assert_ok();
+    let other = User::factory().create().await?;
+    app.get(format!("/ocs/v2.php/apps/notifications/api/v2/notifications/{id}"))
+        .header("authorization", basic(&other.username, "not-a-password"))
+        .await
+        .assert_unauthorized();
+
+    // DELETE {id} = đánh dấu đã đọc (hàng còn, `read_at` có giá trị).
+    app.delete(format!("/ocs/v2.php/apps/notifications/api/v2/notifications/{id}"))
+        .header("authorization", &auth)
+        .await
+        .assert_ok();
+    app.assert_database_missing("notifications", json!({ "id": id, "read_at": null }))
+        .await;
+
+    // DELETE base: đọc tất cả.
+    notification::to([user.clone()].as_slice())
+        .send(app::notifications::DiskLowSpace {
+            disk_name: "Main".to_string(),
+            free_percent: 3.0,
+        })
+        .await?;
+    app.delete("/ocs/v2.php/apps/notifications/api/v2/notifications")
+        .header("authorization", &auth)
+        .await
+        .assert_ok();
+    app.assert_database_missing("notifications", json!({ "user_id": user.id, "read_at": null }))
+        .await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn activity_feed_lists_the_user_s_own_actions(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let auth = auth_of(&user).await?;
+    app::services::activity_log::ActivityLogService::record_file(&user, "uploaded", 11, None).await;
+    app::services::activity_log::ActivityLogService::record_file(&other, "uploaded", 12, None).await;
+    app::services::activity_log::ActivityLogService::record_file(&user, "downloaded", 13, None).await;
+
+    let res = app
+        .get("/ocs/v2.php/apps/activity/api/v2/activity?format=json")
+        .header("authorization", &auth)
+        .await;
+    res.assert_ok();
+    // Chỉ hoạt động của chính user, mới nhất trước; header đánh dấu trang sau.
+    let entries = res.json()["ocs"]["data"].as_array().expect("entries").clone();
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    // Mới nhất trước; `activity_id` là id hàng activity_log, `object_id` là id file.
+    assert_eq!(entries[0]["type"], json!("downloaded"));
+    assert_eq!(entries[0]["object_id"], json!("13"));
+    assert_eq!(entries[0]["user"], json!(user.username));
+    assert_eq!(entries[0]["affecteduser"], json!(user.username));
+    let first = entries[1]["activity_id"].as_u64().expect("id");
+    assert_eq!(entries[1]["object_id"], json!("11"));
+    res.assert_header("x-activity-last-given", &first.to_string());
+
+    // `since` = id cũ nhất của trang trước → chỉ phần cũ hơn.
+    let res = app
+        .get(format!(
+            "/ocs/v2.php/apps/activity/api/v2/activity?format=json&since={}",
+            entries[0]["activity_id"]
+        ))
+        .header("authorization", &auth)
+        .await;
+    res.assert_ok();
+    let entries = res.json()["ocs"]["data"].as_array().expect("entries").clone();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(entries[0]["type"], json!("uploaded"));
+    assert_eq!(entries[0]["object_id"], json!("11"));
     Ok(())
 }

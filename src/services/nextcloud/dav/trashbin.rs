@@ -55,15 +55,15 @@ pub async fn handle(
         ("PROPFIND", []) | ("PROPFIND", ["trash"]) => propfind(&access, owner, rest, request).await,
         ("DELETE", ["trash"]) => empty_trash(&access).await,
         ("PROPFIND", ["trash", name]) => {
-            let (item, href_name) = lookup(&access, name).await?;
+            let (item, href_name) = lookup(&access, name, Listed).await?;
             propfind_item(owner, &item, &href_name, request).await
         }
         ("MOVE", ["trash", name]) => {
-            let (item, _) = lookup(&access, name).await?;
+            let (item, _) = lookup(&access, name, Reachable).await?;
             restore(&access, item).await
         }
         ("DELETE", ["trash", name]) => {
-            let (item, _) = lookup(&access, name).await?;
+            let (item, _) = lookup(&access, name, Reachable).await?;
             purge(&access, item).await.map(|_| no_content())
         }
         (_, []) | (_, ["trash"]) | (_, ["trash", _]) => Err(CompatError::MethodNotAllowed.into()),
@@ -74,6 +74,10 @@ pub async fn handle(
 // ----------------------------------------------------------------- liệt kê
 
 /// Một mục trong thùng rác mà user nhìn thấy.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "File/Folder được giữ thoáng qua mỗi request; boxing sẽ lan vào mọi match của module"
+)]
 enum Trashed {
     File(File),
     Folder(Folder),
@@ -102,11 +106,23 @@ impl Trashed {
     }
 }
 
-/// Thùng rác mà `user` nhìn thấy (NC-13): folder và file đã xóa mềm mà **cha còn sống** và
-/// user có quyền `delete` trên cha (admin toàn cục: tất cả). Con của một thư mục đã vào thùng
-/// rác không liệt kê riêng (khôi phục cha là khôi phục cả cây); file `link` không hiện trong
-/// DAV cũng không liệt kê.
-async fn visible_trash(access: &Access) -> laravel::Result<Vec<Trashed>> {
+/// Tập mục thùng rác mà một request chạm tới.
+///
+/// - [Listed]: mục xuất hiện trong PROPFIND — cha **còn sống** (con của một thư mục đã vào
+///   thùng rác không liệt kê riêng; khôi phục cha là khôi phục cả cây).
+/// - [Reachable]: mục client vẫn gọi được bằng `MOVE`/`DELETE` trên danh sách nó cache từ
+///   trước — cha còn tồn tại (kể cả đã vào thùng rác), đúng kịch bản "khôi phục về `Home`"
+///   của NC-13 sau khi cha bị xóa mềm.
+#[derive(Clone, Copy)]
+enum Scope {
+    Listed,
+    Reachable,
+}
+use Scope::{Listed, Reachable};
+/// Thùng rác mà `user` chạm tới (NC-13): folder và file đã xóa mềm mà cha tồn tại và user có
+/// quyền `delete` trên cha (admin toàn cục: tất cả). File `link` không hiện trong DAV cũng
+/// không chạm được.
+async fn visible_trash(access: &Access, scope: Scope) -> laravel::Result<Vec<Trashed>> {
     let mut items = Vec::new();
     let folders = Folder::query()
         .filter(Folder::deleted_at.is_not_null())
@@ -114,7 +130,7 @@ async fn visible_trash(access: &Access) -> laravel::Result<Vec<Trashed>> {
         .get()
         .await?;
     for folder in folders {
-        if parent_deletable(access, folder.folder_id).await? {
+        if parent_deletable(access, folder.folder_id, scope).await? {
             items.push(Trashed::Folder(folder));
         }
     }
@@ -124,7 +140,7 @@ async fn visible_trash(access: &Access) -> laravel::Result<Vec<Trashed>> {
         .get()
         .await?;
     for file in files {
-        if parent_deletable(access, Some(file.folder_id)).await? {
+        if parent_deletable(access, Some(file.folder_id), scope).await? {
             items.push(Trashed::File(file));
         }
     }
@@ -133,12 +149,16 @@ async fn visible_trash(access: &Access) -> laravel::Result<Vec<Trashed>> {
     Ok(items)
 }
 
-/// Cha còn sống và user có quyền `delete` trên cha.
-async fn parent_deletable(access: &Access, parent_id: Option<u64>) -> laravel::Result<bool> {
+/// Cha tồn tại (theo [Scope]) và user có quyền `delete` trên cha.
+async fn parent_deletable(access: &Access, parent_id: Option<u64>, scope: Scope) -> laravel::Result<bool> {
     let Some(parent_id) = parent_id else {
         return Ok(false);
     };
-    let Some(parent) = Folder::find_alive(parent_id).await? else {
+    let parent = match scope {
+        Listed => Folder::find_alive(parent_id).await?,
+        Reachable => Folder::find_with_trashed(parent_id).await?,
+    };
+    let Some(parent) = parent else {
         return Ok(false);
     };
     Ok(access.may(parent.id, |perms| perms.delete))
@@ -167,10 +187,10 @@ fn href_names(items: &[Trashed]) -> Vec<String> {
         .collect()
 }
 
-/// Tìm mục thùng rác theo tên href (đã percent-decode), trong đúng tập user nhìn thấy: mục
-/// của người khác và tên lạ đều là 404, không lộ sự tồn tại.
-async fn lookup(access: &Access, raw: &str) -> laravel::Result<(Trashed, String)> {
-    let items = visible_trash(access).await?;
+/// Tìm mục thùng rác theo tên href (đã percent-decode), trong đúng tập [Scope]: mục của
+/// người khác và tên lạ đều là 404, không lộ sự tồn tại.
+async fn lookup(access: &Access, raw: &str, scope: Scope) -> laravel::Result<(Trashed, String)> {
+    let items = visible_trash(access, scope).await?;
     let names = href_names(&items);
     for (item, href_name) in items.into_iter().zip(names) {
         if href_name == raw {
@@ -198,18 +218,15 @@ async fn propfind(access: &Access, owner: &str, rest: &[String], request: &Reque
     let (items, names, locations) = if rest.is_empty() {
         (Vec::new(), Vec::new(), Vec::new())
     } else {
-        let items = visible_trash(access).await?;
+        let items = visible_trash(access, Listed).await?;
         let names = href_names(&items);
         let locations = original_locations(&items).await?;
         (items, names, locations)
     };
 
-    // Collection được yêu cầu đứng đầu: gốc trashbin hoặc `trash`.
-    let mut responses = vec![collection_response(if rest.is_empty() {
-        format!("{href}/")
-    } else {
-        href.clone()
-    })];
+    // Collection được yêu cầu đứng đầu: gốc trashbin hoặc `trash` — đều là collection nên
+    // href kết thúc bằng `/`.
+    let mut responses = vec![collection_response(format!("{href}/"))];
     if depth_one {
         if rest.is_empty() {
             responses.push(collection_response(format!("{href}/trash/")));
@@ -407,10 +424,11 @@ async fn restore_file(access: &Access, mut file: File) -> laravel::Result<()> {
             (home.id, free_file_name(home.id, &name).await?)
         }
     };
-    if dest_folder != old_folder || dest_name != name {
-        if QuotaService::move_file(&file, dest_folder, &dest_name).await?.is_some() {
-            return Err(CompatError::InsufficientStorage.into());
-        }
+    // Chuyển nhà/đổi tên chạy TRONG KHI hàng còn ở thùng rác (unique `(folder_id, name)`
+    // tính cả thùng rác — xem đầu module); đích từ chối vì hết chỗ thì 507, chưa ghi gì.
+    let changed = dest_folder != old_folder || dest_name != name;
+    if changed && QuotaService::move_file(&file, dest_folder, &dest_name).await?.is_some() {
+        return Err(CompatError::InsufficientStorage.into());
     }
 
     let _ = Changes::claim_file(file.id, None)
@@ -565,7 +583,7 @@ async fn purge(access: &Access, item: Trashed) -> laravel::Result<()> {
 /// vướng (gốc drive với non-admin, ổ đĩa offline) được bỏ qua và ghi log để không chặn các
 /// mục còn lại.
 async fn empty_trash(access: &Access) -> laravel::Result<Response> {
-    for item in visible_trash(access).await? {
+    for item in visible_trash(access, Reachable).await? {
         let id = item.id();
         if let Err(err) = purge(access, item).await {
             tracing::warn!(item = id, error = %err, "could not purge one trash item");

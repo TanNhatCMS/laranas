@@ -64,11 +64,7 @@ pub async fn search(Authenticated(user): Authenticated<User>, request: Request) 
             Vec::new()
         } else {
             File::query()
-                .filter(
-                    File::deleted_at.is_null()
-                        & File::folder_id.is_in(&folder_ids)
-                        & File::file_type.ne("link"),
-                )
+                .filter(File::deleted_at.is_null() & File::folder_id.is_in(&folder_ids) & File::file_type.ne("link"))
                 .order_by(File::id)
                 .limit(2000)
                 .get()

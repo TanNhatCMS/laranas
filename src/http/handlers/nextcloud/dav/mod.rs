@@ -1,5 +1,6 @@
 //! Lớp DAV: bộ điều phối và các collection của `/remote.php/dav`.
 
+pub mod comments;
 pub mod files;
 pub mod root;
 
@@ -8,8 +9,7 @@ use laravel::prelude::*;
 
 use crate::http::middleware::DavMethod;
 use crate::models::{AppToken, User};
-use crate::services::nextcloud::dav::{HrefBase, Resource, paths, trashbin, versions};
-use crate::services::nextcloud::errors::CompatError;
+use crate::services::nextcloud::dav::{HrefBase, Resource, paths, search, trashbin, uploads, versions};
 
 /// `any /remote.php/dav`.
 pub async fn root(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Response> {
@@ -36,14 +36,15 @@ async fn dispatch(user: User, path: &str, request: &Request) -> laravel::Result<
         login: user.username.clone(),
     };
     match Resource::parse(path)? {
+        Resource::Root if method.as_str() == "SEARCH" => search::handle(&user, request).await,
         Resource::Root => root::handle(&method, request),
         Resource::Files { user: owner, path } => {
             owns_path(&user, request, &owner)?;
             files::handle(&user, &owner, &path, &method, request, &base).await
         }
-        Resource::Uploads { user: owner, .. } => {
+        Resource::Uploads { user: owner, key, rest } => {
             owns_path(&user, request, &owner)?;
-            Err(CompatError::MethodNotAllowed.into())
+            uploads::handle(&user, &key, &rest, &method, request).await
         }
         Resource::Trashbin { user: owner, rest } => {
             owns_path(&user, request, &owner)?;
@@ -51,7 +52,8 @@ async fn dispatch(user: User, path: &str, request: &Request) -> laravel::Result<
         }
         // Path versions bắt đầu bằng `{fileId}` (NC-14), không phải `{user}`: quyền đọc file
         // do service kiểm (role + read trên thư mục chứa), không qua owns_path.
-        Resource::Versions { rest, .. } => versions::handle(&user, &rest, &method, request).await,
+        Resource::Versions { user: file_id, rest } => versions::handle(&user, &file_id, &rest, &method, request).await,
+        Resource::Comments { file_id, rest } => comments::handle(&user, &file_id, &rest, &method, request).await,
     }
 }
 

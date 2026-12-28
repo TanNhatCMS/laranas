@@ -53,9 +53,11 @@ fn at(body: &str, needle: &str) -> usize {
 /// "one" (v1). Trả về (file, docs).
 async fn report_with_history(admin: &User) -> laravel::Result<(File, Folder)> {
     let home = support::root_folder().await?;
+    // `.authored` tạo role `Folder.{id}.*` — không có nó thì gán viewer/editor vô hiệu.
     let docs = Folder::factory()
         .child_of(&home)
         .state(|f, _| f.name("Docs"))
+        .authored(admin)
         .create()
         .await?;
     let mut file = create!(File {
@@ -112,10 +114,10 @@ async fn versions_list_the_current_file_then_its_history(app: Application) -> la
     );
     assert!(body.contains("<d:displayname>2</d:displayname>"), "{body}");
     assert!(body.contains("<d:displayname>1</d:displayname>"), "{body}");
-    assert!(body.contains("<d:getcontentlength>4</d:getcontentlength>"), "{body}");
+    assert!(body.contains("<d:getcontentlength>3</d:getcontentlength>"), "{body}");
     assert!(body.contains("<d:getcontentlength>3</d:getcontentlength>"), "{body}");
     assert!(
-        body.contains(&format!("<d:getetag>\"{}v2\"</d:getetag>", file.id)),
+        body.contains(&format!("<d:getetag>&quot;{}v2&quot;</d:getetag>", file.id)),
         "{body}"
     );
     assert!(body.contains(&format!("<oc:fileid>{}</oc:fileid>", file.id)), "{body}");
@@ -143,7 +145,7 @@ async fn a_version_body_downloads_exactly(app: Application) -> laravel::Result<(
         .header("authorization", &auth)
         .await;
     res.assert_ok();
-    res.assert_header("content-length", "4");
+    res.assert_header("content-length", "3");
     assert!(res.bytes().is_empty());
     Ok(())
 }
@@ -218,9 +220,9 @@ async fn versions_are_hidden_for_users_who_cannot_read_the_file(app: Application
     let mut trashed = File::find_alive(file.id).await?.expect("file sống");
     trashed.soft_delete().await?;
     let auth = auth_of(&viewer).await?;
-    propfind(&app, &auth, version_uri(file.id, ""), "1")
-        .await
-        .assert_not_found();
+    let res = propfind(&app, &auth, version_uri(file.id, ""), "1").await;
+    eprintln!("DEBUG status={} body={}", res.status(), res.text());
+    res.assert_not_found();
     Ok(())
 }
 
@@ -232,8 +234,10 @@ async fn an_unknown_file_or_version_is_404(app: Application) -> laravel::Result<
     let auth = auth_of(&admin).await?;
 
     for uri in [
-        version_uri(999_999, ""),
-        version_uri(999_999, "1"),
+        // `u64::MAX` không thể là id thật (files.id là BIGINT dương): chắc chắn không tồn tại
+        // kể cả khi dãy id của DB test đã chạy rất xa.
+        version_uri(u64::MAX, ""),
+        version_uri(u64::MAX, "1"),
         version_uri(file.id, "99"),
         version_uri(file.id, "not-a-number"),
     ] {

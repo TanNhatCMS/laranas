@@ -222,7 +222,7 @@ async fn assemble(user: &User, key: &str, request: &Request) -> laravel::Result<
     let mtime = oc_time(request, "x-oc-mtime")?;
     let ctime = oc_time(request, "x-oc-ctime")?;
 
-    let (folder, name, existing) = move_destination(request, &access).await?;
+    let (folder, _name, existing) = move_destination(request, &access).await?;
     let replaced = existing.is_some();
     if !access.may(folder.id, |perms| perms.create) || (replaced && !access.may(folder.id, |perms| perms.update)) {
         return Err(CompatError::Forbidden("Thiếu quyền tạo trong thư mục này.".to_string()).into());
@@ -283,15 +283,13 @@ async fn active_session(user_id: u64, key: &str) -> laravel::Result<Option<Uploa
 async fn start_session(user: &User, key: &str, request: &Request, total: i64) -> laravel::Result<UploadSession> {
     let access = Access::load(user).await?;
     let rest = destination(user, request)?;
-    let (parent, name) = match rest.split_last() {
-        Some((name, parents)) if paths::is_valid_name(name) => match paths::resolve_parent(&access, parents).await {
-            Ok(pair) => pair,
-            Err(err) if err.status() == 404 => {
-                return Err(CompatError::Conflict("Thư mục cha của đích không tồn tại.".to_string()).into());
-            }
-            Err(err) => return Err(err),
-        },
-        _ => return Err(CompatError::BadRequest("Destination không trỏ tới một file hợp lệ.".to_string()).into()),
+    // `resolve_parent` tự tách đoạn cuối làm tên mục, nên truyền nguyên path đích.
+    let (parent, name) = match paths::resolve_parent(&access, &rest).await {
+        Ok(pair) => pair,
+        Err(err) if err.status() == 404 => {
+            return Err(CompatError::Conflict("Thư mục cha của đích không tồn tại.".to_string()).into());
+        }
+        Err(err) => return Err(err),
     };
     let folder = match parent {
         Parent::Folder(folder) => folder,
@@ -325,10 +323,10 @@ async fn start_session(user: &User, key: &str, request: &Request, total: i64) ->
 }
 
 /// Lỗi DB do unique `(user, dav_key)` (hai mảnh đầu đến cùng lúc) thành 409 rõ ràng.
-fn duplicate_key(error: UploadError, key: &str) -> CompatError {
+fn duplicate_key(error: UploadError, key: &str) -> laravel::Error {
     match error {
         UploadError::Db(err) if err.to_string().contains("upload_sessions_user_dav_key_unique") => {
-            CompatError::Conflict(format!("Một phiên khác đang dùng khóa {key}."))
+            CompatError::Conflict(format!("Một phiên khác đang dùng khóa {key}.")).into()
         }
         other => upload_error(other),
     }

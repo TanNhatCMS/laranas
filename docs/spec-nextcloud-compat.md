@@ -446,6 +446,21 @@ App token đi trong header Basic trên kết nối thường, nên triển khai 
 | Nhật ký tải xuống | chỉ ghi cho `GET`, không ghi `HEAD` | — |
 | `X-NC-WebDAV-Auto-Mkcol: 1` | tạo thư mục cha còn thiếu **kèm nhật ký + `changes` cho từng thư mục mới** (delta-sync client thấy được) | tạo im lặng |
 | `X-NC-Permissions` trên phản hồi `PUT` | cùng xâu `oc:permissions` của PROPFIND | xâu riêng |
+| `PROPFIND uploads/{key}` khi chưa có phiên | 207 rỗng (client PROPFIND ngay sau MKCOL; 404 làm cả lần upload thất bại) | 404 |
+| Tên mảnh upload kiểu cũ | 6 chữ số, đánh số **từ 1** (`000001` là mảnh đầu), mỗi mảnh 15 MiB = 3 phần 5 MiB | — |
+| `PROPFIND uploads` chỉ liệt kê mảnh **đủ các phần** | client resume an toàn | liệt kê mọi mảnh đang dở |
+| Tái dùng `key` upload | phiên cũ `completed`/`expired` nhường key cho phiên mới | — |
+| Thùng rác DAV: `MOVE`/`DELETE` tra tập rộng hơn PROPFIND (cha còn tồn tại, kể cả đã vào thùng rác) | client khôi phục được mục có cha bị xóa sau khi đã cache danh sách | tra cùng tập PROPFIND |
+| Gốc drive dùng chung có cha đã vào thùng rác | khôi phục tại chỗ (không chuyển về Home) vì `shared_drives` trỏ vào nó | chuyển về gốc |
+| File `link` trong thùng rác DAV | không xuất hiện | — |
+| Shares OCS: định dạng phản hồi | **XML** (`<ocs><meta/><data><element>…`) như client Android đọc; chỉ JSON khi client xin `format=json`/`Accept: application/json`. HTTP luôn 200, mã lỗi trong `meta.statuscode` | XML/JSON theo `format` |
+| Sharees OCS | **JSON** envelope `{ocs:{meta,data}}` với đủ khóa `exact.{users,groups,remotes,remote_groups,emails}` + `users,…` (client đọc bắt buộc) | JSON |
+| Id share OCS | **tổng hợp** (DB không có bảng share cho vai trò): link = `1<<30 | link.id`; thành viên = `folder_id << 14 | user_id` (int32; vượt 32 767 folder / 16 383 user → tạo share thành viên 403) | bảng share riêng |
+| Link trong danh sách share | `url = null`, `token` rỗng (DB chỉ lưu hash — kể cả link tạo qua API này); `token` + `url` chỉ có ở phản hồi **tạo** | trả lại token |
+| `GET shares?path=<file>` | share của folder chứa + link riêng của file; `shareType:3` nhận cả file | share của file phải ở folder |
+| Ai quản lý share OCS | global admin; folder admin ngoài cây shared drive; không tự đổi quyền mình; không đổi quyền folder admin khác; drive chung chỉ global admin thêm/gỡ thành viên | — |
+| Bình luận DAV: dấu đọc | bảng `comment_read_markers (user_id, file_id, read_at)`; `oc:comments-unread` đếm bình luận mới hơn mốc của chính user (chưa có mốc → tất cả) | metadata của plugin |
+| Xóa bình luận | tác giả hoặc admin toàn cục; người khác → 404 (không lộ sự tồn tại) | — |
 
 ## 8. Kịch bản nghiệm thu
 

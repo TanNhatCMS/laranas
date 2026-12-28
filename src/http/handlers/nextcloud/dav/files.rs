@@ -9,6 +9,7 @@ use crate::services::nextcloud::dav::download;
 use crate::services::nextcloud::dav::files::{self, Depth};
 use crate::services::nextcloud::dav::ops;
 use crate::services::nextcloud::dav::paths::Target;
+use crate::services::nextcloud::dav::search;
 use crate::services::nextcloud::dav::{HrefBase, paths, write, xml};
 use crate::services::nextcloud::errors::CompatError;
 
@@ -28,6 +29,7 @@ pub async fn handle(
         "GET" | "HEAD" => download(user, segments, request).await,
         "PUT" => write::put(user, segments, request).await,
         "MKCOL" => write::mkcol(user, segments, request).await,
+        "SEARCH" => search::handle(user, request).await,
         "DELETE" | "MOVE" | "COPY" | "PROPPATCH" => {
             let access = Access::load(user).await?;
             let target = paths::resolve(&access, segments).await?;

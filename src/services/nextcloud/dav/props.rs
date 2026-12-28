@@ -42,6 +42,8 @@ pub struct Listing {
     pub stats: HashMap<u64, FolderStat>,
     pub stars: HashSet<(String, u64)>,
     pub users: HashMap<u64, User>,
+    /// Số bình luận chưa đọc của từng file (`oc:comments-unread`, NC-17).
+    pub unread: HashMap<u64, i64>,
 }
 
 /// Các property LaraNAS trả khi client không ghi rõ (`allprop`).
@@ -74,6 +76,7 @@ impl Listing {
     pub async fn load<'a>(access: Access, items: impl IntoIterator<Item = &'a Item>) -> laravel::Result<Self> {
         let mut folder_ids = Vec::new();
         let mut user_ids = Vec::new();
+        let mut file_ids = Vec::new();
         for item in items {
             match item {
                 Item::Root { home_id, entries } => {
@@ -84,11 +87,13 @@ impl Listing {
                 Item::File(file) => {
                     folder_ids.push(file.folder_id);
                     user_ids.push(file.user_id);
+                    file_ids.push(file.id);
                 }
             }
         }
         let stats = folder_stats(&folder_ids).await?;
         let stars = DriveViews::starred_keys(access.user.id).await?;
+        let unread = crate::services::comments::CommentService::unread_counts(access.user.id, &file_ids).await?;
         let users = if user_ids.is_empty() {
             HashMap::new()
         } else {
@@ -105,6 +110,7 @@ impl Listing {
             stats,
             stars,
             users,
+            unread,
         })
     }
 
@@ -170,7 +176,7 @@ impl Listing {
             (NS_OC, "favorite") => Some(Text(if self.is_starred(item) { "1" } else { "0" }.to_string())),
             (NS_OC, "owner-id") => self.owner(file).map(|owner| Text(owner.username.clone())),
             (NS_OC, "owner-display-name") => self.owner(file).map(|owner| Text(owner.name.clone())),
-            (NS_OC, "comments-unread") => Some(Text("0".to_string())),
+            (NS_OC, "comments-unread") => Some(Text(self.unread.get(&id?).copied().unwrap_or(0).to_string())),
             (NS_NC, "has-preview") => Some(Text(file.is_some_and(|file| file.file_type == "image").to_string())),
             (NS_NC, "is-encrypted") => Some(Text("0".to_string())),
             (NS_NC, "mount-type") => Some(Text(String::new())),

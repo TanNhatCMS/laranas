@@ -107,6 +107,26 @@ impl Inbox {
         Ok(json!({ "unread": unread, "items": items }))
     }
 
+    /// Một thông báo của user (`None` khi không tồn tại hoặc không thuộc về user).
+    pub async fn find(user_id: u64, id: u64) -> laravel::Result<Option<Value>> {
+        Ok(db::query!(
+            "SELECT id, kind, title, body, url, read_at, created_at FROM notifications              WHERE id = {id} AND user_id = {user_id}"
+        )
+        .select_one()
+        .await?
+        .map(|row| {
+            json!({
+                "id": row.try_get::<u64>("id").ok(),
+                "kind": row.try_get::<String>("kind").ok(),
+                "title": row.try_get::<String>("title").ok(),
+                "body": row.try_get::<Option<String>>("body").ok(),
+                "url": row.try_get::<Option<String>>("url").ok(),
+                "read_at": row.try_get::<Option<Timestamp>>("read_at").ok(),
+                "created_at": row.try_get::<Timestamp>("created_at").ok(),
+            })
+        }))
+    }
+
     /// Mark the user's own notifications read: the given ids, or all of them when `ids` is `None`.
     /// Ids that belong to another user are ignored. Returns the number of rows changed.
     pub async fn mark_read(user_id: u64, ids: Option<&[u64]>) -> laravel::Result<u64> {

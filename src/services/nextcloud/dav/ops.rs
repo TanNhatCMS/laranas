@@ -427,20 +427,27 @@ async fn overwrite_file(access: &Access, source: &File, dest: File) -> laravel::
         .clone()
         .ok_or_else(|| CompatError::NotFound("Không tìm thấy mục.".to_string()))?;
     let bytes = file_disk::get(source.disk_id, &path).await.map_err(storage_error)?;
-    let replaced = FileVersionService::replace(&dest, bytes, user.id, limit)
-        .await
-        .map_err(|err| match err {
-            VersionError::QuotaExceeded(_) => CompatError::InsufficientStorage.into(),
-            VersionError::Storage(err) => storage_error(err),
-            VersionError::NotFound | VersionError::NoContent => {
-                CompatError::NotFound("Không tìm thấy mục.".to_string()).into()
-            }
-            VersionError::Db(err) => err,
-            VersionError::HashMismatch => laravel::Error::msg("bản ghi phiên bản không còn khớp nội dung"),
-        })?;
+    // Future của `replace` to (đọc cả bản cũ vào bộ nhớ): chạy trên task riêng như
+    // `write::store_bytes`, không thì tràn stack 2 MiB của thread test/request.
+    let actor_id = user.id;
+    let dest_id = dest.id;
+    let dest_folder = dest.folder_id;
+    let replaced =
+        laravel::task::spawn(async move { FileVersionService::replace(&dest, bytes, actor_id, limit).await })
+            .await
+            .map_err(|err| laravel::Error::msg(format!("tác vụ ghi đè trên task riêng bị panic: {err}")))?
+            .map_err(|err| match err {
+                VersionError::QuotaExceeded(_) => CompatError::InsufficientStorage.into(),
+                VersionError::Storage(err) => storage_error(err),
+                VersionError::NotFound | VersionError::NoContent => {
+                    CompatError::NotFound("Không tìm thấy mục.".to_string()).into()
+                }
+                VersionError::Db(err) => err,
+                VersionError::HashMismatch => laravel::Error::msg("bản ghi phiên bản không còn khớp nội dung"),
+            })?;
     // Ghi đè thành công: nhật ký + `changes` như PUT ghi đè của T1.8.
-    ActivityLogService::record_file(user, ACTION_UPDATED, dest.id, None).await;
-    Changes::record_file(Some(user.id), ChangeAction::Updated, dest.id, dest.folder_id, None).await?;
+    ActivityLogService::record_file(user, ACTION_UPDATED, dest_id, None).await;
+    Changes::record_file(Some(user.id), ChangeAction::Updated, dest_id, dest_folder, None).await?;
     Ok(replaced)
 }
 
