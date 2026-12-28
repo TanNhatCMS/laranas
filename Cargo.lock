@@ -6224,9 +6224,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-health"
-version = "0.1.8"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a172581f8de72a03fd500c0c7d6b1808550354a0c055b95878c4db08b53ab62"
+checksum = "ba98da6593f40436f31dba6d203c5b4bdea1a6aa7638fd38aef90547b59ecca8"
 dependencies = [
  "clap",
  "croner",
@@ -6597,7 +6597,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
