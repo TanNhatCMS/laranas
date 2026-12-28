@@ -281,12 +281,7 @@ export default function Roles() {
                                         disabled={locked}
                                         onConfirm={() => void removeRole(row)}
                                     >
-                                        <Button
-                                            size="small"
-                                            danger
-                                            disabled={locked}
-                                            loading={deleting === row.id}
-                                        >
+                                        <Button size="small" danger disabled={locked} loading={deleting === row.id}>
                                             Xóa
                                         </Button>
                                     </Popconfirm>

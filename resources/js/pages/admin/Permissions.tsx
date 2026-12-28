@@ -88,9 +88,7 @@ export default function Permissions() {
         setFormError('');
         try {
             const path = editing ? '/api/v1/admin/permissions/update' : '/api/v1/admin/permissions/create';
-            const payload = editing
-                ? { id: editing.id, name: values.name.trim() }
-                : { name: values.name.trim() };
+            const payload = editing ? { id: editing.id, name: values.name.trim() } : { name: values.name.trim() };
             const res = await apiPost(path, payload);
             if (!res.success) {
                 setFormError(res.message ?? 'Không lưu được quyền.');
@@ -223,12 +221,7 @@ export default function Permissions() {
                                     disabled={row.is_folder}
                                     onConfirm={() => void removePermission(row)}
                                 >
-                                    <Button
-                                        size="small"
-                                        danger
-                                        disabled={row.is_folder}
-                                        loading={deleting === row.id}
-                                    >
+                                    <Button size="small" danger disabled={row.is_folder} loading={deleting === row.id}>
                                         Xóa
                                     </Button>
                                 </Popconfirm>
