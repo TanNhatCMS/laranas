@@ -18,7 +18,7 @@ Coder handoff, including every deliberate deviation from the original).
 - `src/console/` — Console commands (`laranas:seed-admin`).
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `src/modules/` — one Feature_Module per Spatie crate (see "Spatie Rust crates" below). `src/routes/areas.rs` holds the Area_Route_Map (`AREA_ROUTES`, `mount_api_*`, `mount_pages`).
-- `database/migrations/` — migrations (43 files, forward-only; never rename a file that has run, the migrator only knows its name; exception: the permission migration, see rules).
+- `database/migrations/` — migrations (49 files, forward-only; never rename a file that has run, the migrator only knows its name; exception: the permission migration, see rules).
 - `resources/js/pages/` — Inertia React page components (`Login`, `Register`, `Home`, `TrashList`, `UserManager`).
 - `resources/js/components/` — `TopMenu`, `MobileNav`, `Spinner`, `MainList`.
 - UI kit: `antd` 6 + `@ant-design/icons`, wrapped once in `AntdProvider` (inside `PersistentLayout`, locale `vi_VN`). antd injects CSS-in-JS `<style>` tags, so `AntdProvider` passes the CSP nonce read from `<meta property="csp-nonce" nonce="…">` in `resources/views/app.html` (Vite's convention; the `nonce` attribute is hidden from page scripts, unlike `content`); keep that meta tag — `tests/csp_nonce_prop.rs` relies on it when no Vite tags are rendered (CI builds no assets). Role dashboards (handlers in `src/http/handlers/dashboard.rs`, data from `RoleDashboard` in `src/services/dashboard.rs`): `/member/dashboard` (`personal`), `/manager/dashboard` (`team`), `/admin/dashboard` (`system` + `team`), all Area_Route_Map rows; `GET /dashboard` only redirects to the caller's page. Header nav is `NAV_GROUPS` in `TopMenu.tsx` (antd `Menu`, grouped dropdowns); add new pages there and to `ROUTE_LINKS` for `MobileNav`. antd tests in jsdom need `stubAntdBrowserApis()` from `tests/js/antdEnv.ts`. File pages (`/` Home, `/my-drive` MyDrive, `/recent`, `/starred`, `/shared-with-me`) share the Drive-style shell `components/drive/DriveLayout.tsx` (sidebar with Mới/nav/storage, top search); `/` is the welcome page (suggested folders/files from `POST /api/v1/recent`, `?q=` global search), the folder browser lives at `/my-drive` (`?folder=<id>`, `?view=trash`, `?new=folder|upload|link`). Drive-view items carry `location` (parent folder name). The ⓘ button toggles `components/drive/InfoPanel.tsx` (right column of `DriveLayout`, open state in localStorage `laranas.infoPanel`, Alt+V then D); `BrowserShell` drives it through `infoOpen`/`onInfoOpenChange`/`onSelectedItemChange` (without them it falls back to the old `DetailsPanel` overlay). Search `type` also accepts the extension categories `spreadsheet`, `presentation`, `pdf`, `archive` (`EXTENSION_CATEGORIES` in `src/services/search.rs`). Avoid antd components that use responsive hooks (`Avatar`, `Grid`) inside `ItemRow`/`MainList`: their many jsdom tests have no `matchMedia`. Avoid `to_char` in SQL: it fails on the Windows dev Postgres (locale); cast with `::date::text` instead.
@@ -29,7 +29,7 @@ Coder handoff, including every deliberate deviation from the original).
 
 ## Environment (local dev, VM)
 
-- Rust 1.99.0, `laravel-rust` 0.5.0, Bun 1.4.5 (`~/.bun/bin/bun`; exec shells run `--norc`, so put `~/.bun/bin` on PATH first, and `source ~/workspace/devtools/env.sh` for cargo).
+- Rust 1.99.0, `laravel-rust` 0.7.0, Bun 1.4.5 (`~/.bun/bin/bun`; exec shells run `--norc`, so put `~/.bun/bin` on PATH first, and `source ~/workspace/devtools/env.sh` for cargo).
 - PostgreSQL 16.2 on 127.0.0.1:5432 (installed from Ubuntu .deb via `~/workspace/devtools/pg-resolver.py` — apt is unreliable on this VM; script kept in devtools for reinstalls after a VM replace). User `laranas` / DBs `laranas`, `laranas_test` (test-only password, local only).
 - Redis 7.4.12 via `~/workspace/bin/oci-run --host-net redis:7-alpine` on 127.0.0.1:6379 (entrypoint bypassed: run `redis-server` directly; see `.bangiao/thay-doi.md`). Registered only when `REDIS_URL` is non-blank; session/cache/queue default to `database`.
 - S3 = RustFS 1.0.7 (`~/workspace/devtools/bin/rustfs`, data `~/workspace/devtools/rustfs-data`) on 127.0.0.1:9000/9001, bucket `laranas` (MinIO could not be fetched in this environment). Test creds `minioadmin` / `minioadmin123`, local only.
@@ -107,6 +107,42 @@ Areas (Role_Guard → Area_Page location):
 - Page routes use `Authenticate` plus a role check inside each handler (redirect `/login` for guests, `/` for a missing role).
 
 Deploy notes: run `responsecache:clear` on every deploy that changes the login page markup or the frontend assets (cached `/login` HTML is kept up to `RESPONSE_CACHE_LIFETIME_SECONDS`). A crashed process can leave scratch directories in `storage/app/tmp` (gitignored); they are safe to remove by hand when no request is running.
+
+## Nextcloud compat (lớp API cho client Nextcloud Android/desktop)
+
+`docs/spec-nextcloud-compat.md` (hợp đồng từng endpoint, lệch hợp đồng ở §7.1) +
+`docs/ke-hoach-nextcloud-compat.md` (nhiệm vụ). Công tắc `NEXTCLOUD_COMPAT` (mặc định bật):
+`routing.routes(routes::nextcloud::routes)` — **không thuộc nhóm nào** (không session/CSRF; client
+xác thực Basic từng request); phần trình duyệt của Login Flow v2 nằm trong nhóm web
+(`nextcloud_routes` trong `src/routes/web.rs`, cần session + CSRF). Tắt công tắc thì không route
+nào được đăng ký và app password đã cấp cũng hết hiệu lực.
+
+- **Guard:** `AppPasswordGuard` (`src/http/guards.rs`) là `#[singleton]` — `Authenticate::via` yêu
+  cầu vậy; luôn trả lỗi 401 + `WWW-Authenticate: Basic realm="LaraNAS"` (không `Ok(None)`, không
+  redirect, vì client chỉ hiểu 401). App password chỉ lưu SHA-256 (`app_tokens`); `last_used_at`
+  cập nhật lỗi chỉ warn; thu hồi qua `DELETE /ocs/v2.php/core/apppassword`. Basic sai quá 30 lần
+  mỗi phút từ một mạng (`ip_network`) thì trả 429 (`CompatError::TooManyRequests`).
+- **WebDAV:** framework không nhận method lạ nên middleware toàn cục `dav_methods` đổi
+  PROPFIND/PUT/MKCOL/… thành `POST` kèm extension `DavMethod`; gốc `/remote.php/dav` cần 2 route
+  (có và không `{*path}`) vì router cắt `/` cuối. Router **đã** percent-decode `{*path}` — không
+  decode lần nữa (tên chứa `%` sẽ hỏng); header `Destination` thì phải tự giải mã
+  (`paths::percent_decode`).
+- **Module:** `src/services/nextcloud/` — `app_tokens`, `login_flow`, `errors` (envelope OCS +
+  XML `d:error` theo path, hook qua `with_errors`), `ocs` (capabilities/user), `dav/{access,paths,
+  props,xml,files,download,write,ops,uploads}`. Handler mỏng ở `src/http/handlers/nextcloud/`.
+  Mọi ghi nội dung đi qua `UploadSessionService`/`FileVersionService` (đừng tự ghi object); xóa qua
+  `soft_delete`/`force_delete` như đường web; MOVE qua `QuotaService::move_file`/`move_folder_tree`
+  (kèm advisory lock + kế thừa vai trò như `apply_update`); yêu thích qua `DriveViews::star/unstar`.
+- **Quyền:** admin toàn cục thấy hết; người khác chỉ thấy folder mình có vai trò — gốc DAV của họ
+  là các folder có vai trò cao nhất (cha không có vai trò), trùng tên thêm ` (2)`, ` (3)`…
+  Mục không đọc được → 404, thiếu quyền → 403. `Access::load` một lần mỗi request rồi tra trong bộ nhớ.
+- **Lệch hợp đồng** (đã chốt, chi tiết ở spec §7.1): tạo mục trùng tên hàng trong thùng rác → 409;
+  ghi đè > 64 MiB → 413; MOVE ghi đè = `FileVersionService::replace` cho đích + nguồn vào thùng rác;
+  MOVE không tăng `version`; `HEAD` thư mục = 200 kèm etag; nhật ký tải xuống chỉ cho `GET`.
+- **Test:** `tests/nextcloud_compat.rs` (hợp đồng đăng nhập, OCS, PROPFIND, preview, tìm kiếm
+  thống nhất, thông báo, activity, capabilities), `tests/nextcloud_dav_{download,write,ops,uploads,
+  trashbin,versions,search,shares,comments}.rs`. Chạy song song nhiều tiến trình thì mỗi bên export
+  `DATABASE_URL` sang một database test riêng (bản sao `_N` của harness đặt tên theo DB gốc).
 
 ## Testing
 

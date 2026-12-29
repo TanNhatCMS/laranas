@@ -4,6 +4,7 @@ use laravel::prelude::*;
 
 use laravel::time::Timestamp;
 
+use crate::http::handlers::nextcloud;
 use crate::models::{Folder, User};
 use crate::services::file_requests::{FileRequestService, is_expired};
 
@@ -61,10 +62,14 @@ pub async fn file_request(Params(token): Params<String>) -> laravel::Result<Page
     ))
 }
 
-/// GET /login — form dang nhap (chi khach).
+/// GET /login — form dang nhap (chi khach). `?redirect=` chi nhan link cua luong dang nhap
+/// client Nextcloud; dang nhap xong thi quay lai do (xem `nextcloud::login_flow`).
 #[laravel::auth::page(login)]
-pub async fn show_login() -> Page {
-    inertia::render("Login", props! {})
+pub async fn show_login(request: Request) -> Page {
+    inertia::render(
+        "Login",
+        props! { redirect => nextcloud::login_flow::redirect_target(&request) },
+    )
 }
 
 /// Trang Inertia chi admin xem; non-admin ve `/`.
@@ -101,4 +106,14 @@ pub async fn admin_maintenance(request: Request) -> laravel::Result<Response> {
 /// GET /admin/redirect-rules — quy tac chuyen huong URL cu (chi doc).
 pub async fn admin_redirect_rules(request: Request) -> laravel::Result<Response> {
     admin_page(request, "admin/RedirectRules").await
+}
+
+/// GET /admin/roles — quan ly vai tro he thong va tuy chinh.
+pub async fn admin_roles(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "admin/Roles").await
+}
+
+/// GET /admin/permissions — quan ly quyen han.
+pub async fn admin_permissions(request: Request) -> laravel::Result<Response> {
+    admin_page(request, "admin/Permissions").await
 }

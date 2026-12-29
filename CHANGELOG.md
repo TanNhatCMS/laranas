@@ -83,6 +83,11 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thay đổi
 
+- Nâng `laravel-rust` (và `laravel-rust-database`) từ 0.5 lên 0.7, cùng các crate Spatie
+  (permission 0.1.9, query-builder 0.1.4, responsecache 0.1.6, suspicious-login 0.1.9,
+  missing-page-redirector 0.1.4). Từ 0.6 framework tự giới hạn 5 lần kiểm tra mật khẩu mỗi phút cho
+  mỗi login và mạng client: lần thứ sáu `POST /api/v1/auth/login` trả 429 (trước đây trả nhầm 401),
+  và `LOGIN_MAX_FAILED_ATTEMPTS_PER_MINUTE` lớn hơn 5 không còn tác dụng.
 - Gộp 10 migration sửa bảng vào migration tạo bảng tương ứng (bỏ luôn bảng `personal_access_tokens`
   không dùng tới). Database đã có sẵn không bị ảnh hưởng: chỉ cần chạy `migrate` như thường.
 - Tối ưu database: `files.size` và `file_versions.size` đổi từ chuỗi sang `BIGINT` (giá trị không phải
@@ -110,6 +115,17 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Sửa lỗi
 
+- Lớp tương thích Nextcloud: trang đồng ý của Login Flow v2 cảnh báo rõ khi yêu cầu đến từ mạng
+  khác (chống bị lừa bấm "Cho phép" qua link người khác gửi), luồng hết hạn sau 20 phút thay vì 30
+  (`NEXTCLOUD_LOGIN_FLOW_TTL_MINUTES`), và Basic auth sai quá 30 lần mỗi phút từ một mạng thì trả 429.
+- Nhật ký kiểm toán ghi thêm việc tạo, đổi tên, gán quyền, xóa vai trò và tạo, đổi tên, xóa quyền
+  (`role_*`, `permission_*`), hiện trên `/admin/audit-log`.
+- Quản trị vai trò: không sửa được quyền của vai trò thư mục (`Folder.*`) qua
+  `POST /api/v1/admin/roles/sync-permissions` (400; nút "Gán quyền" bị tắt cho loại vai trò này),
+  `permission_ids` phải là quyền có thật và không phải quyền thư mục (400), và tạo vai trò kèm quyền
+  chạy trong một transaction, tạo trùng tên cùng lúc trả 400 thay vì 500. Vai trò hệ thống
+  (admin, manager, member) vẫn được gán quyền như trước.
+- Bỏ file `.pyc` của Spec Kit bị commit nhầm và thêm `__pycache__/`, `*.pyc` vào `.gitignore`.
 - Xóa vĩnh viễn một thư mục (kể cả khi dọn thùng rác) xóa tệp trên đúng ổ của từng tệp; trước đây luôn
   xóa theo đường dẫn trên ổ mặc định, nên tệp ở ổ khác bị bỏ lại.
 - Ổ chỉ đọc: xóa vĩnh viễn hoặc chuyển tệp đi không còn xóa tệp gốc, và ghi đè nội dung bị từ chối (503).

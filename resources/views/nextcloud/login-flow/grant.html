@@ -1,0 +1,35 @@
+{% extends "nextcloud.login-flow.layout" %}
+{% block title %}Cho phép truy cập - {{ app_name }}{% endblock %}
+{% block content %}
+    <h1>Cho phép truy cập {{ app_name }}?</h1>
+    <p>
+        Một ứng dụng đang xin kết nối với tài khoản <strong>{{ session_user }}</strong> và sẽ tự
+        đồng bộ tệp của bạn cho đến khi bạn thu hồi quyền truy cập.
+    </p>
+    <p class="muted">
+        Thiết bị: <strong>{{ device }}</strong><br>
+        User-Agent: <code>{{ user_agent }}</code>
+    </p>
+    {% if not same_network %}
+        <p class="warning" role="alert">
+            <strong>Cẩn thận:</strong> yêu cầu này đến từ mạng khác với trình duyệt bạn đang dùng.
+            Nếu ai đó gửi link này cho bạn, hãy bấm "Từ chối": người đó sẽ có quyền vào tệp của bạn.
+        </p>
+    {% else %}
+        <p class="muted">
+            Chỉ bấm "Cho phép" nếu bạn vừa tự đăng nhập từ ứng dụng trên thiết bị của mình.
+        </p>
+    {% endif %}
+    <form method="post" action="/index.php/login/v2/grant">
+        {{ csrf_field() }}
+        <div class="actions">
+            <button type="submit" class="allow">Cho phép</button>
+        </div>
+    </form>
+    <form method="post" action="/index.php/login/v2/decline">
+        {{ csrf_field() }}
+        <div class="actions">
+            <button type="submit" class="deny">Từ chối</button>
+        </div>
+    </form>
+{% endblock %}

@@ -10,7 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
-laravel-rust = { version = "0.5", features = ["ai", "database-postgres", "redis", "s3", "sqs"] }
+laravel-rust = { version = "0.7", features = ["ai", "database-postgres", "redis", "s3", "sqs"] }
 mimalloc = "3.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -32,6 +32,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Text extraction for the optional content index (Req 13.3): docx = zip + XML, pdf = lopdf.
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 quick-xml = "0.43"
+# MIME type theo đuôi tên file cho WebDAV của lớp tương thích Nextcloud.
+mime_guess = "2.0"
 lopdf = { version = "0.48", default-features = false }
 fs4 = { version = "1.1.1", features = ["sync"] }
 # Remote storage disks (SFTP, WebDAV; FTP follows), proxied through a local cache disk.
@@ -55,9 +57,9 @@ spatie-laravel-csp = "0.1.2"
 [dev-dependencies]
 # Property tests; SQLite is enabled for tests only (the app itself targets Postgres).
 proptest = "1"
-laravel-rust = { version = "0.5", features = ["database-sqlite"] }
+laravel-rust = { version = "0.7", features = ["database-sqlite"] }
 # Same crate laravel-rust re-exports, needed for the (non re-exported) `Migrator`.
-laravel_database = { package = "laravel-rust-database", version = "=0.5.0" }
+laravel_database = { package = "laravel-rust-database", version = "=0.7.0" }
 # SFTP server running inside `tests/sftp_disks.rs`; the versions `opendal` already uses for its client.
 russh = "0.65"
 russh-sftp = { version = "4", features = ["raw-string"] }

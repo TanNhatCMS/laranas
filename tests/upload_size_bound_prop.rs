@@ -129,7 +129,7 @@ async fn check_case(c: &Case) -> Result<(), String> {
     QuotaService::adjust(user_id, c.used).await.map_err(e)?;
 
     let remaining = c.quota - c.used;
-    let result = UploadSessionService::init(user_id, folder_id, "big.bin", c.size).await;
+    let result = UploadSessionService::init(user_id, folder_id, "big.bin", c.size, None).await;
     let sessions = session_count(user_id).await.map_err(e)?;
 
     if c.size <= remaining {

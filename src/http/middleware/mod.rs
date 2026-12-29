@@ -1,4 +1,6 @@
 mod bearer_skips_forgery;
+#[path = "dav_methods.rs"]
+mod dav_methods_module;
 mod force_json_accept;
 mod handle_inertia_requests;
 #[path = "require_admin.rs"]
@@ -7,6 +9,7 @@ mod require_admin_module;
 mod require_manager_or_admin_module;
 
 pub use bearer_skips_forgery::BearerSkipsForgery;
+pub use dav_methods_module::{DAV_PREFIX, DavMethod, dav_methods, is_dav_path};
 pub use force_json_accept::ForceJsonAccept;
 pub use handle_inertia_requests::HandleInertiaRequests;
 // Ten module va ten fn giong nhau (`require_admin`) gay xung dot E0255

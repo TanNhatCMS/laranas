@@ -2,7 +2,9 @@
 //!
 //! - `init`: tao `upload_sessions` (kiem tra quota, Req 11.1); tra id + part size.
 //!   Kich thuoc toi da cua mot lan upload chia manh chi bi chan boi quota con
-//!   lai cua user, KHONG phu thuoc `UPLOAD_MAX_SIZE_MB` (Req 11.7).
+//!   lai cua user, KHONG phu thuoc `UPLOAD_MAX_SIZE_MB` (Req 11.7). `dav_key`
+//!   gan phien voi URL `uploads/{user}/{key}` cua WebDAV kieu Nextcloud
+//!   (docs/spec-nextcloud-compat.md NC-7); phien cua API LaraNAS truyen `None`.
 //! - `put_part`: moi chi so manh co dung mot object co dinh
 //!   `uploads/{session}/{index}` (ghi de) va dung mot hang
 //!   `upload_session_parts` (upsert theo unique (session, index)), nen gui lai
@@ -12,6 +14,8 @@
 //!   `declared_size`, tao file, xoa manh tam (Req 11.3). Thieu manh hoac lech
 //!   kich thuoc -> loi co chi tiet (handler tra 422) va GIU nguyen phien
 //!   (Req 11.4).
+//! - `cancel`: huy phien dang chay theo yeu cau (DELETE uploads/{user}/{key});
+//!   phien da xong hoac da het han la khong co gi de huy.
 //! - `expire_inactive`: phien khong hoat dong 24 gio bi danh dau `expired` va
 //!   xoa manh tam (Req 11.6); chay boi `UploadSessionExpiryJob`.
 //!
@@ -207,11 +211,13 @@ pub struct UploadSessionService;
 impl UploadSessionService {
     /// Tao phien (Req 11.1). `declared_size` phai > 0, folder dich phai con
     /// song, quota con lai phai du (khong ghi gi truoc khi qua kiem tra).
+    /// `dav_key` la khoa `uploads/{user}/{key}` cua WebDAV kieu Nextcloud.
     pub async fn init(
         user_id: u64,
         folder_id: u64,
         file_name: &str,
         declared_size: i64,
+        dav_key: Option<&str>,
     ) -> Result<InitializedSession, UploadError> {
         let file_name = file_name.trim();
         if file_name.is_empty() {
@@ -236,6 +242,7 @@ impl UploadSessionService {
             part_size: part_size,
             status: STATUS_IN_PROGRESS.to_string(),
             last_activity_at: now_ts(),
+            dav_key: dav_key.map(str::to_string),
         })
         .await?;
         Ok(InitializedSession {
@@ -253,7 +260,8 @@ impl UploadSessionService {
             .await
     }
 
-    async fn received_indexes(session_id: u64) -> laravel::Result<Vec<i64>> {
+    /// Chi so manh da nhan cua phien (tang dan), dung cho PROPFIND `uploads`.
+    pub async fn received_indexes(session_id: u64) -> laravel::Result<Vec<i64>> {
         let rows = db::query!(
             "SELECT part_index FROM upload_session_parts WHERE upload_session_id = {session_id} ORDER BY part_index"
         )
@@ -509,6 +517,19 @@ impl UploadSessionService {
         let count = part_count(session.declared_size, session.part_size);
         Self::delete_parts(session.id, count).await;
         Self::set_status(session.id, STATUS_EXPIRED).await
+    }
+
+    /// Huy phien theo yeu cau cua client (`DELETE uploads/{user}/{key}`, NC-7):
+    /// xoa manh tam va danh dau `expired`. Phien da `completed`/`expired` khong
+    /// co gi de huy — coi nhu da huy (idempotent).
+    pub async fn cancel(session_id: u64, user_id: u64) -> Result<(), UploadError> {
+        let session = Self::find_owned(session_id, user_id)
+            .await?
+            .ok_or(UploadError::NotFound)?;
+        if session.status == STATUS_IN_PROGRESS {
+            Self::expire_session(&session).await?;
+        }
+        Ok(())
     }
 
     /// Het han moi phien `in_progress` khong hoat dong qua 24 gio tinh tu

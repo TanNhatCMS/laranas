@@ -151,7 +151,7 @@ pub async fn init(Authenticated(user): Authenticated<User>, request: Request) ->
     if let Some(err) = check_upload_permission(&user, folder_id, file_name).await? {
         return Ok(err);
     }
-    match UploadSessionService::init(user.id, folder_id, file_name, size).await {
+    match UploadSessionService::init(user.id, folder_id, file_name, size, None).await {
         Ok(session) => Ok(respond::ok(json!({
             "session_id": session.session_id,
             "part_size": session.part_size,

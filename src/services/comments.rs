@@ -200,4 +200,51 @@ impl CommentService {
             })
             .collect()
     }
+
+    /// Đánh dấu `user_id` đã đọc hết bình luận của `file_id` (mốc = bây giờ).
+    pub async fn mark_read(user_id: u64, file_id: u64) -> laravel::Result<()> {
+        let now: Timestamp = laravel::now().into();
+        db::query!(
+            "INSERT INTO comment_read_markers (user_id, file_id, read_at, created_at, updated_at)              VALUES ({user_id}, {file_id}, {now}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)              ON CONFLICT (user_id, file_id) DO UPDATE SET read_at = excluded.read_at, updated_at = CURRENT_TIMESTAMP"
+        )
+        .insert()
+        .await?;
+        Ok(())
+    }
+
+    /// Số bình luận của mỗi file mới hơn dấu đọc của `user_id` (`file_id -> count`);
+    /// file chưa có dấu đọc thì tính tất cả bình luận.
+    pub async fn unread_counts(user_id: u64, file_ids: &[u64]) -> laravel::Result<std::collections::HashMap<u64, i64>> {
+        if file_ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let rows = db::query!(
+            "SELECT c.file_id AS file_id, COUNT(*) AS unread FROM comments c              LEFT JOIN comment_read_markers m ON m.file_id = c.file_id AND m.user_id = {user_id}              WHERE c.file_id IN ({...file_ids}) AND (m.read_at IS NULL OR c.created_at > m.read_at)              GROUP BY c.file_id"
+        )
+        .select()
+        .await?;
+        let mut out = std::collections::HashMap::new();
+        for row in &rows {
+            out.insert(row.try_get::<u64>("file_id")?, row.try_get::<i64>("unread")?);
+        }
+        Ok(out)
+    }
+
+    /// Xóa một bình luận: chỉ tác giả hoặc admin toàn cục. `false` khi không có bình luận
+    /// đó (hoặc không phải của tác giả). Gọi sau khi đã kiểm quyền đọc file.
+    pub async fn delete(actor: &User, comment_id: u64, is_admin: bool) -> Result<bool, CommentError> {
+        let owner = db::query!("SELECT user_id FROM comments WHERE id = {comment_id}")
+            .scalar::<u64>()
+            .await?;
+        let Some(owner_id) = owner else {
+            return Ok(false);
+        };
+        if owner_id != actor.id && !is_admin {
+            return Ok(false);
+        }
+        let deleted = db::query!("DELETE FROM comments WHERE id = {comment_id}")
+            .update()
+            .await?;
+        Ok(deleted > 0)
+    }
 }

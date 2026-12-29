@@ -30,10 +30,19 @@ pub const SUBJECT_TYPE_FOLDER: &str = "App\\Models\\Folder";
 
 pub const SUBJECT_TYPE_USER: &str = "App\\Models\\User";
 pub const SUBJECT_TYPE_STORAGE_DISK: &str = "App\\Models\\StorageDisk";
+pub const SUBJECT_TYPE_ROLE: &str = "Spatie\\Permission\\Models\\Role";
+pub const SUBJECT_TYPE_PERMISSION: &str = "Spatie\\Permission\\Models\\Permission";
 
 pub const ACTION_ROLE_CHANGED: &str = "role_changed";
 pub const ACTION_USER_LOCKED: &str = "user_locked";
 pub const ACTION_USER_UNLOCKED: &str = "user_unlocked";
+pub const ACTION_ROLE_CREATED: &str = "role_created";
+pub const ACTION_ROLE_RENAMED: &str = "role_renamed";
+pub const ACTION_ROLE_PERMISSIONS_SYNCED: &str = "role_permissions_synced";
+pub const ACTION_ROLE_DELETED: &str = "role_deleted";
+pub const ACTION_PERMISSION_CREATED: &str = "permission_created";
+pub const ACTION_PERMISSION_RENAMED: &str = "permission_renamed";
+pub const ACTION_PERMISSION_DELETED: &str = "permission_deleted";
 pub const ACTION_ACCOUNT_CREATED: &str = "account_created";
 pub const ACTION_ACCOUNT_UPDATED: &str = "account_updated";
 pub const ACTION_DRIVE_CREATED: &str = "drive_created";
@@ -120,6 +129,8 @@ pub struct ActivityFilter {
     /// Chi muc nam trong cay cua cac drive nay. `None` = KHONG gioi han: duong doc cua manager
     /// bat buoc phai dat truong nay.
     pub team: Option<TeamScope>,
+    /// Chi lay hanh dong co id nho hon (phan trang `since` cua client Nextcloud).
+    pub before_id: Option<i64>,
 }
 
 /// Mot trang ket qua (`has_more` khi con trang sau).
@@ -230,6 +241,7 @@ impl ActivityLogService {
         let team = filter.team.clone().unwrap_or(TeamScope::All);
         let all = team.is_all();
         let drive_ids = team.drive_ids_for_sql();
+        let before_id = filter.before_id.unwrap_or(i64::MAX);
 
         let rows = db::query!(
             "WITH RECURSIVE tree(id) AS ( \
@@ -247,7 +259,7 @@ impl ActivityLogService {
                OR (a.subject_type = {SUBJECT_TYPE_FOLDER} AND a.subject_id IN (SELECT CAST(id AS TEXT) FROM tree)) \
                OR (a.subject_type = {SUBJECT_TYPE_FILE} AND a.subject_id IN \
                  (SELECT CAST(f.id AS TEXT) FROM files f JOIN tree ON tree.id = f.folder_id))) \
-             AND a.created_at >= {from} AND a.created_at <= {to} \
+             AND a.created_at >= {from} AND a.created_at <= {to}              AND a.id < {before_id} \
              ORDER BY a.created_at DESC, a.id DESC LIMIT {fetch} OFFSET {offset}"
         )
         .select()

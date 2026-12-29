@@ -851,3 +851,16 @@ disk`, chỉ ở máy dev.** Test chuyển file vào disk mặc định, tức t
 của dự án; object còn sót từ những lần chạy trước nằm sẵn ở đường dẫn `versions/<id>/<n>`. CI luôn
 bắt đầu từ thư mục trống nên không gặp. Xóa các object đó sau khi chắc DB dev không còn tham chiếu
 (bảng `file_versions`).
+
+## Kết nối app Nextcloud (WebDAV)
+
+Lớp tương thích Nextcloud bật sẵn (`NEXTCLOUD_COMPAT=true`): app Nextcloud Android/desktop đăng
+nhập bằng Login Flow v2 hoặc app password, rồi làm việc qua `/remote.php/dav`, `/status.php`,
+`/ocs/v2.php/cloud/*`. Không cần cấu hình thêm ngoài HTTPS ở triển khai thật (app password đi
+trong header Basic). Hợp đồng từng endpoint: `docs/spec-nextcloud-compat.md`; điểm lệch có chủ ý:
+`docs/spec-nextcloud-compat.md` §7.1. Tắt bằng `NEXTCLOUD_COMPAT=false` (không route nào được đăng
+ký, app password đã cấp cũng hết hiệu lực).
+
+**Proxy ngược phải chuyển tiếp nguyên vẹn** các tiền tố `/status.php`, `/remote.php/`, `/ocs/`,
+`/index.php/` (kể cả method WebDAV `PROPFIND`/`MKCOL`/…, header `Authorization`, `Destination`,
+`Depth`, `X-OC-Mtime`, `Overwrite`) — không Rewrite/sanitize gì trên các tiền tố đó.

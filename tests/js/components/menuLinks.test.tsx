@@ -34,6 +34,8 @@ const ADMIN = [
     ...MANAGER,
     '/admin/disks',
     '/admin/users',
+    '/admin/roles',
+    '/admin/permissions',
     '/admin/shared-drives',
     '/admin/audit-log',
     '/admin/login-attempts',

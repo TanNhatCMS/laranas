@@ -1,0 +1,9 @@
+{% extends "nextcloud.login-flow.layout" %}
+{% block title %}Đã cho phép - {{ app_name }}{% endblock %}
+{% block content %}
+    <h1>Đã cho phép truy cập</h1>
+    <p>
+        <strong>{{ device }}</strong> có thể đồng bộ với tài khoản <strong>{{ session_user }}</strong> từ bây giờ.
+    </p>
+    <p class="muted">Bạn có thể đóng trang này và quay lại ứng dụng.</p>
+{% endblock %}

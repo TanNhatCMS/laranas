@@ -1,10 +1,13 @@
+use base64::Engine;
 use laravel::auth::RequestGuard;
 use laravel::config::Section;
 use laravel::container::singleton;
 use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
 
 use crate::config::JwtConfig;
 use crate::models::User;
+use crate::services::nextcloud::{app_tokens::AppTokenService, errors::CompatError};
 use crate::services::{jwt, messages};
 
 /// Ly do xac thuc that bai o guard — mang ra khoi guard de renderer
@@ -127,4 +130,56 @@ impl RequestGuard for JwtAuth {
             None => Err(laravel::Error::new(401, AuthFailure::Invalid)),
         }
     }
+}
+
+/// Basic `loginName:appPassword` của client Nextcloud (docs/spec-nextcloud-compat.md §3.1).
+///
+/// Luôn trả lỗi 401 kèm thử thách Basic, không bao giờ `Ok(None)`: với request không xin JSON
+/// framework redirect khách về `/login`, mà client Nextcloud chỉ hiểu 401. Token đã xác thực
+/// được đưa vào request extension (`AppToken`) cho handler cần thu hồi nó.
+#[singleton]
+pub struct AppPasswordGuard;
+
+impl RequestGuard for AppPasswordGuard {
+    type User = User;
+
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
+        let Some((login_name, password)) = basic_credentials(request) else {
+            return Err(unauthorized());
+        };
+        // App password dài 72 ký tự nên dò mật khẩu không khả thi; giới hạn này chặn việc thử
+        // liên tục từ một mạng và làm lần thử đó lộ ra (429) thay vì chìm trong các 401.
+        let key = format!("nc-basic-failures:{}", request.ip_network());
+        let limit = Limit::per_minute(BASIC_FAILURES_PER_MINUTE);
+        if rate_limit::check(&key, limit).await?.is_err() {
+            return Err(laravel::Error::new(429, CompatError::TooManyRequests));
+        }
+        let Some((user, token)) = AppTokenService::verify(&login_name, &password).await? else {
+            rate_limit::hit(&key, limit).await?;
+            return Err(unauthorized());
+        };
+        request.extensions_mut().insert(token.clone());
+        // `last_used_at` chỉ để thống kê: lỗi ghi nó không được làm hỏng request.
+        if let Err(error) = AppTokenService::touch(&token).await {
+            tracing::warn!(%error, token_id = token.id, "cannot record app token use");
+        }
+        Ok(Some(user))
+    }
+}
+
+/// Số lần Basic sai mỗi phút cho một mạng client trước khi trả 429.
+const BASIC_FAILURES_PER_MINUTE: u32 = 30;
+
+fn unauthorized() -> laravel::Error {
+    laravel::Error::new(401, CompatError::Unauthorized)
+}
+
+/// Cặp `loginName:appPassword` của header `Authorization: Basic`.
+fn basic_credentials(request: &Request) -> Option<(String, String)> {
+    let value = request.header("authorization")?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(value.strip_prefix("Basic ")?)
+        .ok()?;
+    let (login_name, password) = std::str::from_utf8(&decoded).ok()?.split_once(':')?;
+    Some((login_name.to_string(), password.to_string()))
 }

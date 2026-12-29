@@ -194,7 +194,7 @@ impl DriveViews {
     }
 
     /// Cac muc user da gan sao: `(loai, id)`.
-    async fn starred_keys(user_id: u64) -> laravel::Result<HashSet<(String, u64)>> {
+    pub async fn starred_keys(user_id: u64) -> laravel::Result<HashSet<(String, u64)>> {
         let rows = db::query!("SELECT starrable_type, starrable_id FROM file_stars WHERE user_id = {user_id}")
             .select()
             .await?;
