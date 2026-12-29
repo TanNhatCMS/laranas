@@ -5,6 +5,10 @@ use serde_json::{Value, json};
 
 use crate::http::{respond, validate};
 use crate::models::User;
+use crate::services::activity_log::{
+    ACTION_ROLE_CREATED, ACTION_ROLE_DELETED, ACTION_ROLE_PERMISSIONS_SYNCED, ACTION_ROLE_RENAMED, ActivityLogService,
+    SUBJECT_TYPE_ROLE,
+};
 use crate::services::{messages, permissions};
 
 fn is_protected_role(name: &str) -> bool {
@@ -90,7 +94,7 @@ pub async fn index(Authenticated(_admin): Authenticated<User>, request: Request)
 }
 
 /// POST /api/v1/admin/roles/create — tạo vai trò mới.
-pub async fn store(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+pub async fn store(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let name = match validate_role_name(validate::as_str(&body, "name")) {
         Ok(name) => name,
@@ -125,6 +129,14 @@ pub async fn store(Authenticated(_admin): Authenticated<User>, request: Request)
         }
         Err(error) => return Err(error),
     };
+    ActivityLogService::record_subject(
+        Some(admin.id),
+        ACTION_ROLE_CREATED,
+        SUBJECT_TYPE_ROLE,
+        id,
+        Some(json!({ "name": name, "permission_ids": permission_ids })),
+    )
+    .await;
 
     Ok(respond::ok_msg(
         "Đã tạo vai trò mới.",
@@ -133,7 +145,7 @@ pub async fn store(Authenticated(_admin): Authenticated<User>, request: Request)
 }
 
 /// POST /api/v1/admin/roles/update — đổi tên vai trò tùy chỉnh.
-pub async fn update(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+pub async fn update(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = validate::as_u64(&body, "id") else {
         return Ok(respond::bad_request(messages::required("ID")));
@@ -157,6 +169,14 @@ pub async fn update(Authenticated(_admin): Authenticated<User>, request: Request
     }
 
     permissions::rename_role(id, &name).await?;
+    ActivityLogService::record_subject(
+        Some(admin.id),
+        ACTION_ROLE_RENAMED,
+        SUBJECT_TYPE_ROLE,
+        id,
+        Some(json!({ "from": current_name, "to": name })),
+    )
+    .await;
     Ok(respond::ok_msg(
         messages::updated("Vai trò"),
         json!({ "id": id, "name": name }),
@@ -164,7 +184,7 @@ pub async fn update(Authenticated(_admin): Authenticated<User>, request: Request
 }
 
 /// POST /api/v1/admin/roles/sync-permissions — đồng bộ danh sách quyền của vai trò.
-pub async fn sync_permissions(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+pub async fn sync_permissions(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = validate::as_u64(&body, "id") else {
         return Ok(respond::bad_request(messages::required("ID")));
@@ -192,6 +212,14 @@ pub async fn sync_permissions(Authenticated(_admin): Authenticated<User>, reques
     };
 
     permissions::sync_role_permissions(id, &permission_ids).await?;
+    ActivityLogService::record_subject(
+        Some(admin.id),
+        ACTION_ROLE_PERMISSIONS_SYNCED,
+        SUBJECT_TYPE_ROLE,
+        id,
+        Some(json!({ "name": current_name, "permission_ids": permission_ids })),
+    )
+    .await;
     Ok(respond::ok_msg(
         messages::updated("Quyền của vai trò"),
         json!({ "id": id, "permission_ids": permission_ids }),
@@ -199,7 +227,7 @@ pub async fn sync_permissions(Authenticated(_admin): Authenticated<User>, reques
 }
 
 /// POST /api/v1/admin/roles/delete — xóa vai trò tùy chỉnh.
-pub async fn destroy(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+pub async fn destroy(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = validate::as_u64(&body, "id") else {
         return Ok(respond::bad_request(messages::required("ID")));
@@ -214,5 +242,13 @@ pub async fn destroy(Authenticated(_admin): Authenticated<User>, request: Reques
     }
 
     permissions::delete_role(id).await?;
+    ActivityLogService::record_subject(
+        Some(admin.id),
+        ACTION_ROLE_DELETED,
+        SUBJECT_TYPE_ROLE,
+        id,
+        Some(json!({ "name": current_name })),
+    )
+    .await;
     Ok(respond::ok_msg(messages::deleted("Vai trò"), json!({ "id": id })))
 }

@@ -1158,3 +1158,92 @@ async fn activity_feed_lists_the_user_s_own_actions(app: Application) -> laravel
     assert_eq!(entries[0]["object_id"], json!("11"));
     Ok(())
 }
+
+#[laravel::test]
+async fn the_consent_page_warns_when_the_request_came_from_another_network(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let init = app.post(FLOW).with_ip([203, 0, 113, 50]).header("user-agent", UA).await;
+    init.assert_ok();
+    let login = init.json()["login"].as_str().expect("login url").to_string();
+    let path = login.strip_prefix("http://localhost").expect("same origin").to_string();
+
+    app.get(&path)
+        .with_ip([198, 51, 100, 7])
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_view_is("nextcloud.login-flow.grant")
+        .assert_see("Cẩn thận");
+    app.get(&path)
+        .with_ip([203, 0, 113, 50])
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_dont_see("Cẩn thận");
+    Ok(())
+}
+
+#[laravel::test]
+async fn repeated_wrong_basic_credentials_from_one_network_get_429(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let wrong = basic(&user.username, "not-a-real-password");
+    for _ in 0..30 {
+        app.get("/ocs/v2.php/cloud/user")
+            .with_ip([198, 51, 100, 60])
+            .header("authorization", &wrong)
+            .await
+            .assert_unauthorized();
+    }
+    app.get("/ocs/v2.php/cloud/user")
+        .with_ip([198, 51, 100, 60])
+        .header("authorization", &auth_of(&user).await?)
+        .await
+        .assert_status(429);
+    // Another network is not affected.
+    app.get("/ocs/v2.php/cloud/user")
+        .with_ip([198, 51, 100, 61])
+        .header("authorization", &auth_of(&user).await?)
+        .await
+        .assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn unauthorized_bodies_follow_the_compat_format(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let wrong = basic(&user.username, "not-a-real-password");
+
+    let dav_response = dav(&app, "PROPFIND", format!("{DAV}/files/{}/", user.username))
+        .header("authorization", &wrong)
+        .await;
+    dav_response
+        .assert_unauthorized()
+        .assert_header("www-authenticate", "Basic realm=\"LaraNAS\"")
+        .assert_header_contains("content-type", "application/xml");
+    assert!(dav_response.text().contains("<d:error"));
+
+    let ocs_response = app
+        .get("/ocs/v2.php/cloud/user?format=json")
+        .header("authorization", &wrong)
+        .await;
+    ocs_response
+        .assert_unauthorized()
+        .assert_header("www-authenticate", "Basic realm=\"LaraNAS\"");
+    assert_eq!(ocs_response.json()["ocs"]["meta"]["status"], "failure");
+    assert_eq!(ocs_response.json()["ocs"]["meta"]["statuscode"], 401);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_plain_post_under_the_dav_prefix_is_405_except_for_comments(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let auth = auth_of(&user).await?;
+    for uri in [
+        format!("{DAV}/files/{}/", user.username),
+        format!("{DAV}/uploads/{}/some-key", user.username),
+        format!("{DAV}/trashbin/{}/trash", user.username),
+    ] {
+        app.post(&uri).header("authorization", &auth).await.assert_status(405);
+    }
+    Ok(())
+}

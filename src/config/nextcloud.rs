@@ -10,7 +10,7 @@ pub struct NextcloudConfig {
     pub enabled: bool,
     /// Luồng đăng nhập Login Flow v2 hết hạn sau số phút này, kể cả khi đã được
     /// duyệt nhưng client chưa lấy app password.
-    #[env("NEXTCLOUD_LOGIN_FLOW_TTL_MINUTES", default = 30)]
+    #[env("NEXTCLOUD_LOGIN_FLOW_TTL_MINUTES", default = 20)]
     pub login_flow_ttl_minutes: i64,
 }
 

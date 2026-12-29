@@ -11,9 +11,13 @@
         User-Agent: <code>{{ user_agent }}</code>
     </p>
     {% if not same_network %}
+        <p class="warning" role="alert">
+            <strong>Cẩn thận:</strong> yêu cầu này đến từ mạng khác với trình duyệt bạn đang dùng.
+            Nếu ai đó gửi link này cho bạn, hãy bấm "Từ chối": người đó sẽ có quyền vào tệp của bạn.
+        </p>
+    {% else %}
         <p class="muted">
-            Yêu cầu này đến từ mạng khác với trình duyệt bạn đang dùng. Chỉ cho phép nếu đây là
-            thiết bị của bạn.
+            Chỉ bấm "Cho phép" nếu bạn vừa tự đăng nhập từ ứng dụng trên thiết bị của mình.
         </p>
     {% endif %}
     <form method="post" action="/index.php/login/v2/grant">
