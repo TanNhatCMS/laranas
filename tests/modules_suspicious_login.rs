@@ -109,10 +109,15 @@ async fn refresh_token_count(user: &User) -> laravel::Result<u64> {
 
 /// One familiar login, five rejected passwords from `rejected_ip`, then the next login is at
 /// `rejected_ip` without a device cookie (new device + new IP + failed attempts = 65).
-async fn history_with_failures(app: &Application, user: &User, rejected_ip: [u8; 4]) {
+/// Five rejected logins for `user`, then the caller logs in from `next_ip`.
+/// laravel-rust (>= 0.6) allows five password checks per minute for each login and IPv4 address,
+/// so the failures come from a neighbouring address; the library counts them per user anyway.
+async fn history_with_failures(app: &Application, user: &User, next_ip: [u8; 4]) {
     login(app, &user.username, PASSWORD, [198, 51, 100, 10], BROWSER, None)
         .await
         .assert_ok();
+    let [a, b, c, d] = next_ip;
+    let rejected_ip = [a, b, c, d.wrapping_add(100)];
     for _ in 0..5 {
         login(app, &user.username, "wrong-password", rejected_ip, BROWSER, None)
             .await
@@ -222,6 +227,28 @@ async fn too_many_rejected_logins_return_429(app: Application) -> laravel::Resul
     assert_eq!(statuses.first(), Some(&401), "statuses: {statuses:?}");
     assert_eq!(statuses.last(), Some(&429), "statuses: {statuses:?}");
     assert!(statuses[..statuses.len() - 1].iter().all(|status| *status == 401));
+    Ok(())
+}
+
+#[laravel::test(app = application)]
+async fn framework_login_throttle_answers_429_even_with_a_higher_configured_limit(
+    app: Application,
+) -> laravel::Result<()> {
+    // `application()` allows 100 failures, but laravel-rust stops the sixth password check.
+    let user = account("sl-framework-throttle").await?;
+    let ip = [198, 51, 100, 14];
+    for _ in 0..5 {
+        login(&app, &user.username, "wrong-password", ip, BROWSER, None)
+            .await
+            .assert_unauthorized();
+    }
+
+    let response = login(&app, &user.username, PASSWORD, ip, BROWSER, None).await;
+
+    response.assert_status(429).assert_guest();
+    let body: Value = response.json();
+    assert_eq!(body["success"], false);
+    assert!(!body.to_string().contains("access_token"));
     Ok(())
 }
 

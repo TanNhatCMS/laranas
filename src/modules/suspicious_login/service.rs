@@ -110,6 +110,9 @@ pub enum LoginFailure {
     Blocked,
     /// Too many failed attempts for this identifier and IP (429).
     TooManyAttempts(TooManyAttempts),
+    /// laravel-rust (>= 0.6) throttled the password check itself: five attempts per minute for
+    /// each login and client network, which the library's `attempt` cannot raise (429).
+    Throttled,
     /// Anything else (500).
     Other(laravel::Error),
 }
@@ -118,6 +121,8 @@ impl From<laravel::Error> for LoginFailure {
     fn from(error: laravel::Error) -> Self {
         if error.is::<LoginBlocked>() {
             Self::Blocked
+        } else if error.is::<InvalidInput>() && error.status() == 429 {
+            Self::Throttled
         } else if error.is::<InvalidInput>() {
             Self::Rejected
         } else {
