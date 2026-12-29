@@ -166,3 +166,64 @@ async fn admin_can_crud_roles_and_sync_permissions(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn folder_roles_keep_their_permissions(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let role_id = permissions::ensure_role("Folder.91.viewer").await?;
+    let perm = permissions::ensure_permission("audit.read").await?;
+
+    app.post("/api/v1/admin/roles/sync-permissions")
+        .acting_as(&admin)
+        .json(json!({ "id": role_id, "permission_ids": [perm] }))
+        .await
+        .assert_status(400);
+    Ok(())
+}
+
+#[laravel::test]
+async fn system_roles_can_still_be_given_permissions(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let role_id = permissions::ensure_role("manager").await?;
+    let perm = permissions::ensure_permission("audit.read").await?;
+
+    app.post("/api/v1/admin/roles/sync-permissions")
+        .acting_as(&admin)
+        .json(json!({ "id": role_id, "permission_ids": [perm, perm] }))
+        .await
+        .assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn role_permission_ids_must_exist_and_not_be_folder_permissions(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let folder_perm = permissions::ensure_permission("Folder.91.read").await?;
+    let perm = permissions::ensure_permission("audit.read").await?;
+    let missing = perm + folder_perm + 1_000_000;
+
+    for ids in [json!([missing]), json!([perm, folder_perm])] {
+        app.post("/api/v1/admin/roles/create")
+            .acting_as(&admin)
+            .json(json!({ "name": "auditor", "permission_ids": ids }))
+            .await
+            .assert_status(400);
+    }
+    // A rejected create leaves no role behind.
+    assert!(permissions::role_id_by_name("auditor").await?.is_none());
+
+    let created = app
+        .post("/api/v1/admin/roles/create")
+        .acting_as(&admin)
+        .json(json!({ "name": "auditor", "permission_ids": [perm] }))
+        .await;
+    created.assert_ok();
+    let role_id = created.json()["data"]["id"].as_u64().expect("role id");
+
+    app.post("/api/v1/admin/roles/sync-permissions")
+        .acting_as(&admin)
+        .json(json!({ "id": role_id, "permission_ids": [folder_perm] }))
+        .await
+        .assert_status(400);
+    Ok(())
+}

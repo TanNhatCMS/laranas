@@ -115,6 +115,12 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Sửa lỗi
 
+- Quản trị vai trò: không sửa được quyền của vai trò thư mục (`Folder.*`) qua
+  `POST /api/v1/admin/roles/sync-permissions` (400; nút "Gán quyền" bị tắt cho loại vai trò này),
+  `permission_ids` phải là quyền có thật và không phải quyền thư mục (400), và tạo vai trò kèm quyền
+  chạy trong một transaction, tạo trùng tên cùng lúc trả 400 thay vì 500. Vai trò hệ thống
+  (admin, manager, member) vẫn được gán quyền như trước.
+- Bỏ file `.pyc` của Spec Kit bị commit nhầm và thêm `__pycache__/`, `*.pyc` vào `.gitignore`.
 - Xóa vĩnh viễn một thư mục (kể cả khi dọn thùng rác) xóa tệp trên đúng ổ của từng tệp; trước đây luôn
   xóa theo đường dẫn trên ổ mặc định, nên tệp ở ổ khác bị bỏ lại.
 - Ổ chỉ đọc: xóa vĩnh viễn hoặc chuyển tệp đi không còn xóa tệp gốc, và ghi đè nội dung bị từ chối (503).

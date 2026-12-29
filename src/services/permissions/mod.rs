@@ -170,6 +170,11 @@ pub async fn find_permission_name(id: u64) -> laravel::Result<Option<String>> {
     library::find_permission_name(id).await
 }
 
+/// Ten cua cac permission (guard `api`) theo id; id khong ton tai thi khong co trong ket qua.
+pub async fn permission_names(ids: &[u64]) -> laravel::Result<HashMap<u64, String>> {
+    library::permission_names(ids).await
+}
+
 pub async fn create_role(name: &str) -> laravel::Result<u64> {
     library::create_role(name).await
 }

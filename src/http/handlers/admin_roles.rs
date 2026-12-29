@@ -1,4 +1,5 @@
 use laravel::auth::Authenticated;
+use laravel::db;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
@@ -42,6 +43,27 @@ fn parse_u64_array(body: &Value, key: &str) -> Result<Vec<u64>, Response> {
     Ok(ids)
 }
 
+/// Bỏ id trùng; mọi id phải là quyền có thật và không phải quyền thư mục (`Folder.*`), vốn chỉ
+/// được gán qua vai trò thư mục.
+async fn checked_permission_ids(ids: Vec<u64>) -> laravel::Result<Result<Vec<u64>, Response>> {
+    let mut unique = ids;
+    unique.sort_unstable();
+    unique.dedup();
+    let names = permissions::permission_names(&unique).await?;
+    for id in &unique {
+        match names.get(id) {
+            None => return Ok(Err(respond::bad_request(messages::not_found("Quyền")))),
+            Some(name) if name.starts_with("Folder.") => {
+                return Ok(Err(respond::bad_request(
+                    "Không thể gán quyền thư mục cho vai trò.".to_string(),
+                )));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(Ok(unique))
+}
+
 /// POST /api/v1/admin/roles — danh sách vai trò kèm quyền và số người dùng.
 pub async fn index(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
@@ -81,11 +103,28 @@ pub async fn store(Authenticated(_admin): Authenticated<User>, request: Request)
         Ok(ids) => ids,
         Err(resp) => return Ok(resp),
     };
+    let permission_ids = match checked_permission_ids(permission_ids).await? {
+        Ok(ids) => ids,
+        Err(resp) => return Ok(resp),
+    };
 
-    let id = permissions::create_role(&name).await?;
-    if !permission_ids.is_empty() {
-        permissions::sync_role_permissions(id, &permission_ids).await?;
-    }
+    // Một transaction: không để lại vai trò thiếu quyền khi bước gán quyền lỗi. Tạo trùng tên
+    // cùng lúc thì lần sau vướng unique index (name, guard_name) và trả 400 như kiểm tra ở trên.
+    let created = db::transaction(async |_tx| {
+        let id = permissions::create_role(&name).await?;
+        if !permission_ids.is_empty() {
+            permissions::sync_role_permissions(id, &permission_ids).await?;
+        }
+        Ok(id)
+    })
+    .await;
+    let id = match created {
+        Ok(id) => id,
+        Err(error) if db::is_unique_violation(&error) => {
+            return Ok(respond::bad_request(messages::unique("Vai trò")));
+        }
+        Err(error) => return Err(error),
+    };
 
     Ok(respond::ok_msg(
         "Đã tạo vai trò mới.",
@@ -137,9 +176,20 @@ pub async fn sync_permissions(Authenticated(_admin): Authenticated<User>, reques
         Ok(ids) => ids,
         Err(resp) => return Ok(resp),
     };
-    if permissions::find_role_name(id).await?.is_none() {
+    let Some(current_name) = permissions::find_role_name(id).await? else {
         return Ok(respond::bad_request(messages::not_found("Vai trò")));
+    };
+    // Vai trò thư mục quyết định quyền trên từng thư mục (`check_folder_permission`), nên chỉ đổi
+    // qua chia sẻ thư mục. Vai trò hệ thống (admin/manager/member) vẫn được gán quyền ở đây.
+    if current_name.starts_with("Folder.") {
+        return Ok(respond::bad_request(
+            "Không thể sửa quyền của vai trò thư mục.".to_string(),
+        ));
     }
+    let permission_ids = match checked_permission_ids(permission_ids).await? {
+        Ok(ids) => ids,
+        Err(resp) => return Ok(resp),
+    };
 
     permissions::sync_role_permissions(id, &permission_ids).await?;
     Ok(respond::ok_msg(
