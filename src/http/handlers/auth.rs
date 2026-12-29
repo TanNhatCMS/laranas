@@ -101,7 +101,7 @@ pub async fn login(
         Ok(user) => user,
         Err(LoginFailure::Rejected) => return Ok(respond::fail(401, messages::credentials())),
         Err(LoginFailure::Blocked) => return Ok(respond::fail(403, messages::login_blocked())),
-        Err(LoginFailure::TooManyAttempts(_)) => {
+        Err(LoginFailure::TooManyAttempts(_) | LoginFailure::Throttled) => {
             return Ok(respond::fail(429, messages::too_many_login_attempts()));
         }
         Err(LoginFailure::Other(error)) => return Err(error),

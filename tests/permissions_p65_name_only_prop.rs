@@ -40,6 +40,8 @@ const LOOKUP_INDEXES: &str = "2026_12_24_000200_add_lookup_indexes";
 const FILES_DISK_ID: &str = "2026_12_10_000300_add_disk_id_to_files_table";
 const USERS: &str = "0001_01_01_000000_create_users_table";
 const USERS_DISABLED_AT: &str = "2026_12_25_000100_add_disabled_at_to_users_table";
+const UPLOAD_SESSIONS: &str = "2026_12_05_000700_create_upload_sessions_table";
+const UPLOAD_SESSIONS_DAV_KEY: &str = "2026_12_26_000300_add_dav_key_to_upload_sessions_table";
 
 const PERMISSION_TABLES: &[&str] = &[
     "roles",
@@ -115,6 +117,9 @@ async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], c
     }
     if recorded[index(USERS)].0 {
         recorded[index(USERS_DISABLED_AT)].0 = true;
+    }
+    if recorded[index(UPLOAD_SESSIONS)].0 {
+        recorded[index(UPLOAD_SESSIONS_DAV_KEY)].0 = true;
     }
     if recorded[index(STORAGE_DISKS)].0 {
         recorded[index(SEED_DISK)].0 = true;
@@ -250,6 +255,8 @@ async fn run_cases() {
         LOOKUP_INDEXES,
         USERS,
         USERS_DISABLED_AT,
+        UPLOAD_SESSIONS,
+        UPLOAD_SESSIONS_DAV_KEY,
     ] {
         assert!(names.contains(&required), "`{required}` must be registered");
     }

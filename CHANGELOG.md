@@ -83,6 +83,11 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thay đổi
 
+- Nâng `laravel-rust` (và `laravel-rust-database`) từ 0.5 lên 0.7, cùng các crate Spatie
+  (permission 0.1.9, query-builder 0.1.4, responsecache 0.1.6, suspicious-login 0.1.9,
+  missing-page-redirector 0.1.4). Từ 0.6 framework tự giới hạn 5 lần kiểm tra mật khẩu mỗi phút cho
+  mỗi login và mạng client: lần thứ sáu `POST /api/v1/auth/login` trả 429 (trước đây trả nhầm 401),
+  và `LOGIN_MAX_FAILED_ATTEMPTS_PER_MINUTE` lớn hơn 5 không còn tác dụng.
 - Gộp 10 migration sửa bảng vào migration tạo bảng tương ứng (bỏ luôn bảng `personal_access_tokens`
   không dùng tới). Database đã có sẵn không bị ảnh hưởng: chỉ cần chạy `migrate` như thường.
 - Tối ưu database: `files.size` và `file_versions.size` đổi từ chuỗi sang `BIGINT` (giá trị không phải
