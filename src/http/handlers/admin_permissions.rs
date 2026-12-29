@@ -4,6 +4,10 @@ use serde_json::{Value, json};
 
 use crate::http::{respond, validate};
 use crate::models::User;
+use crate::services::activity_log::{
+    ACTION_PERMISSION_CREATED, ACTION_PERMISSION_DELETED, ACTION_PERMISSION_RENAMED, ActivityLogService,
+    SUBJECT_TYPE_PERMISSION,
+};
 use crate::services::{messages, permissions};
 
 fn is_protected_permission(name: &str) -> bool {
@@ -50,7 +54,7 @@ pub async fn index(Authenticated(_admin): Authenticated<User>, request: Request)
 }
 
 /// POST /api/v1/admin/permissions/create — tạo quyền mới.
-pub async fn store(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+pub async fn store(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let name = match validate_permission_name(validate::as_str(&body, "name")) {
         Ok(name) => name,
@@ -61,11 +65,19 @@ pub async fn store(Authenticated(_admin): Authenticated<User>, request: Request)
     }
 
     let id = permissions::create_permission(&name).await?;
+    ActivityLogService::record_subject(
+        Some(admin.id),
+        ACTION_PERMISSION_CREATED,
+        SUBJECT_TYPE_PERMISSION,
+        id,
+        Some(json!({ "name": name })),
+    )
+    .await;
     Ok(respond::ok_msg("Đã tạo quyền mới.", json!({ "id": id, "name": name })))
 }
 
 /// POST /api/v1/admin/permissions/update — đổi tên quyền tùy chỉnh.
-pub async fn update(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+pub async fn update(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = validate::as_u64(&body, "id") else {
         return Ok(respond::bad_request(messages::required("ID")));
@@ -89,6 +101,14 @@ pub async fn update(Authenticated(_admin): Authenticated<User>, request: Request
     }
 
     permissions::rename_permission(id, &name).await?;
+    ActivityLogService::record_subject(
+        Some(admin.id),
+        ACTION_PERMISSION_RENAMED,
+        SUBJECT_TYPE_PERMISSION,
+        id,
+        Some(json!({ "from": current_name, "to": name })),
+    )
+    .await;
     Ok(respond::ok_msg(
         messages::updated("Quyền"),
         json!({ "id": id, "name": name }),
@@ -96,7 +116,7 @@ pub async fn update(Authenticated(_admin): Authenticated<User>, request: Request
 }
 
 /// POST /api/v1/admin/permissions/delete — xóa quyền tùy chỉnh.
-pub async fn destroy(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
+pub async fn destroy(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(id) = validate::as_u64(&body, "id") else {
         return Ok(respond::bad_request(messages::required("ID")));
@@ -109,5 +129,13 @@ pub async fn destroy(Authenticated(_admin): Authenticated<User>, request: Reques
     }
 
     permissions::delete_permission(id).await?;
+    ActivityLogService::record_subject(
+        Some(admin.id),
+        ACTION_PERMISSION_DELETED,
+        SUBJECT_TYPE_PERMISSION,
+        id,
+        Some(json!({ "name": current_name })),
+    )
+    .await;
     Ok(respond::ok_msg(messages::deleted("Quyền"), json!({ "id": id })))
 }

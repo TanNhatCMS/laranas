@@ -36,6 +36,9 @@ pub enum CompatError {
     #[error("Mục đang bị khóa.")]
     #[status(423)]
     Locked,
+    #[error("Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau.")]
+    #[status(429)]
+    TooManyRequests,
     #[error("Ổ lưu trữ tạm thời không truy cập được.")]
     #[status(503)]
     ServiceUnavailable,

@@ -3,6 +3,7 @@ use laravel::auth::RequestGuard;
 use laravel::config::Section;
 use laravel::container::singleton;
 use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
 
 use crate::config::JwtConfig;
 use crate::models::User;
@@ -146,7 +147,15 @@ impl RequestGuard for AppPasswordGuard {
         let Some((login_name, password)) = basic_credentials(request) else {
             return Err(unauthorized());
         };
+        // App password dài 72 ký tự nên dò mật khẩu không khả thi; giới hạn này chặn việc thử
+        // liên tục từ một mạng và làm lần thử đó lộ ra (429) thay vì chìm trong các 401.
+        let key = format!("nc-basic-failures:{}", request.ip_network());
+        let limit = Limit::per_minute(BASIC_FAILURES_PER_MINUTE);
+        if rate_limit::check(&key, limit).await?.is_err() {
+            return Err(laravel::Error::new(429, CompatError::TooManyRequests));
+        }
         let Some((user, token)) = AppTokenService::verify(&login_name, &password).await? else {
+            rate_limit::hit(&key, limit).await?;
             return Err(unauthorized());
         };
         request.extensions_mut().insert(token.clone());
@@ -157,6 +166,9 @@ impl RequestGuard for AppPasswordGuard {
         Ok(Some(user))
     }
 }
+
+/// Số lần Basic sai mỗi phút cho một mạng client trước khi trả 429.
+const BASIC_FAILURES_PER_MINUTE: u32 = 30;
 
 fn unauthorized() -> laravel::Error {
     laravel::Error::new(401, CompatError::Unauthorized)

@@ -68,7 +68,7 @@ App token chỉ dùng cho các endpoint trong tài liệu này, không dùng cho
 | 4' | `POST /index.php/login/v2/decline` (`stateToken`) | Trạng thái `declined`. Hiện trang "Đã từ chối". |
 | 5 | `POST {poll.endpoint}` (`token=<pollToken>`), client gọi mỗi 30 giây | `pending` → 404 và body `[]`. `granted` → tạo app token, đánh dấu luồng `consumed`, trả 200 `{server, loginName, appPassword}` (một lần duy nhất). `declined`/`consumed`/hết hạn → 404. |
 
-Luồng hết hạn sau `NEXTCLOUD_LOGIN_FLOW_TTL_MINUTES` (mặc định 30). Giá trị `server` là URL
+Luồng hết hạn sau `NEXTCLOUD_LOGIN_FLOW_TTL_MINUTES` (mặc định 20). Giá trị `server` là URL
 gốc tuyệt đối (scheme + host, không có `/index.php`), lấy từ origin của request.
 
 Các trang ở bước 2–4 thuộc nhóm `web` (có session và CSRF); form dùng `csrf_field()` của view.
@@ -428,7 +428,7 @@ mang hậu số), không phải tên thô trong DB.
 | `POST /index.php/login/v2` | 10 request/phút/IP |
 | `POST /index.php/login/v2/poll` | 120 request/phút/IP |
 | Xác thực Basic sai | 60 lần/phút/IP |
-| Luồng đăng nhập | hết hạn sau 30 phút; dọn hàng cũ mỗi ngày |
+| Luồng đăng nhập | hết hạn sau 20 phút; dọn hàng cũ mỗi ngày |
 | Href DAV | dùng origin của request (tôn trọng proxy tin cậy) |
 
 App token đi trong header Basic trên kết nối thường, nên triển khai thật phải dùng HTTPS.

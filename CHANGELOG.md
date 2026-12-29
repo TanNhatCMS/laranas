@@ -115,6 +115,11 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Sửa lỗi
 
+- Lớp tương thích Nextcloud: trang đồng ý của Login Flow v2 cảnh báo rõ khi yêu cầu đến từ mạng
+  khác (chống bị lừa bấm "Cho phép" qua link người khác gửi), luồng hết hạn sau 20 phút thay vì 30
+  (`NEXTCLOUD_LOGIN_FLOW_TTL_MINUTES`), và Basic auth sai quá 30 lần mỗi phút từ một mạng thì trả 429.
+- Nhật ký kiểm toán ghi thêm việc tạo, đổi tên, gán quyền, xóa vai trò và tạo, đổi tên, xóa quyền
+  (`role_*`, `permission_*`), hiện trên `/admin/audit-log`.
 - Quản trị vai trò: không sửa được quyền của vai trò thư mục (`Folder.*`) qua
   `POST /api/v1/admin/roles/sync-permissions` (400; nút "Gán quyền" bị tắt cho loại vai trò này),
   `permission_ids` phải là quyền có thật và không phải quyền thư mục (400), và tạo vai trò kèm quyền

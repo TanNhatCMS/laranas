@@ -227,3 +227,68 @@ async fn role_permission_ids_must_exist_and_not_be_folder_permissions(app: Appli
         .assert_status(400);
     Ok(())
 }
+
+#[laravel::test]
+async fn role_and_permission_changes_are_written_to_the_audit_log(app: Application) -> laravel::Result<()> {
+    use app::services::activity_log::{ActivityFilter, ActivityLogService};
+
+    let admin = User::factory().admin().create().await?;
+    let created = app
+        .post("/api/v1/admin/permissions/create")
+        .acting_as(&admin)
+        .json(json!({ "name": "audit.read" }))
+        .await;
+    created.assert_ok();
+    let perm = created.json()["data"]["id"].as_u64().expect("permission id");
+
+    let role = app
+        .post("/api/v1/admin/roles/create")
+        .acting_as(&admin)
+        .json(json!({ "name": "auditor", "permission_ids": [perm] }))
+        .await;
+    role.assert_ok();
+    let role_id = role.json()["data"]["id"].as_u64().expect("role id");
+    for (path, body) in [
+        (
+            "/api/v1/admin/roles/sync-permissions",
+            json!({ "id": role_id, "permission_ids": [] }),
+        ),
+        (
+            "/api/v1/admin/roles/update",
+            json!({ "id": role_id, "name": "reviewer" }),
+        ),
+        ("/api/v1/admin/roles/delete", json!({ "id": role_id })),
+        (
+            "/api/v1/admin/permissions/update",
+            json!({ "id": perm, "name": "audit.view" }),
+        ),
+        ("/api/v1/admin/permissions/delete", json!({ "id": perm })),
+    ] {
+        app.post(path).acting_as(&admin).json(body).await.assert_ok();
+    }
+
+    let filter = ActivityFilter {
+        actor_id: Some(admin.id),
+        ..ActivityFilter::default()
+    };
+    let mut actions: Vec<String> = ActivityLogService::query(&filter, 1, 50)
+        .await?
+        .entries
+        .into_iter()
+        .map(|entry| entry.action)
+        .collect();
+    actions.sort();
+    assert_eq!(
+        actions,
+        [
+            "permission_created",
+            "permission_deleted",
+            "permission_renamed",
+            "role_created",
+            "role_deleted",
+            "role_permissions_synced",
+            "role_renamed",
+        ]
+    );
+    Ok(())
+}
