@@ -475,6 +475,26 @@ pub async fn find_permission_name(id: u64) -> laravel::Result<Option<String>> {
     Ok(row.map(|r| r.name))
 }
 
+pub async fn permission_names(ids: &[u64]) -> laravel::Result<HashMap<u64, String>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut db_ids = Vec::with_capacity(ids.len());
+    for &id in ids {
+        db_ids.push(to_db_id(id)?);
+    }
+    let perms = SpatiePermission::query()
+        .filter(SpatiePermission::guard_name.eq(GUARD))
+        .filter(SpatiePermission::id.is_in(db_ids))
+        .get()
+        .await?;
+    let mut names = HashMap::with_capacity(perms.len());
+    for perm in perms {
+        names.insert(from_db_id(perm.id)?, perm.name);
+    }
+    Ok(names)
+}
+
 pub async fn create_role(name: &str) -> laravel::Result<u64> {
     let role = registrar().await?.create_role(name, GUARD, None).await?;
     from_db_id(role.id)

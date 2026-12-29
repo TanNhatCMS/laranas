@@ -46,3 +46,7 @@ Thumbs.db
 .v2c/plugin_root
 /.omc
 /reference
+
+# Python bytecode (Spec Kit scripts)
+__pycache__/
+*.pyc

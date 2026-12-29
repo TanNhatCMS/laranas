@@ -265,6 +265,7 @@ export default function Roles() {
                                     <Button
                                         size="small"
                                         icon={<KeyOutlined />}
+                                        disabled={row.is_folder}
                                         onClick={() => openPermissionsModal(row)}
                                     >
                                         Gán quyền
