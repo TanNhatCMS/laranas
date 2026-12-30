@@ -14,6 +14,13 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thêm mới
 
+- Vai trò và quyền hệ thống, tách khỏi quyền thư mục: `/admin/permissions` liệt kê danh mục quyền cố
+  định (người dùng, drive dùng chung, ổ đĩa, giám sát, vận hành), `/admin/roles` gom quyền thành vai
+  trò tùy chỉnh, `/admin/users` gán vai trò và quyền thêm cho từng người
+  (`POST /api/v1/admin/users/access`, `.../access/update`). Người có quyền thấy đúng các mục quản trị
+  tương ứng và API kiểm tra lại quyền đó; đường dẫn quản trị chưa được ánh xạ thì chỉ admin gọi được.
+  Hai trang không còn hiện `Folder.*`. Bỏ `POST /api/v1/admin/permissions/{create,update}` vì quyền
+  tự đặt tên không có tác dụng; quyền cũ như vậy chỉ còn xóa được. Không cần migration.
 - Khu quản trị bổ sung các tính năng còn thiếu:
   - Khóa và mở khóa tài khoản trên `/admin/users` (`POST /api/v1/admin/users/lock`, `{user_id, locked}`).
     Khóa thì thu hồi mọi refresh token, xóa session của người đó, access token còn hạn bị từ chối;
