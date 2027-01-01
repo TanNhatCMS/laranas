@@ -72,9 +72,6 @@ async fn missing_roles_and_permissions_are_not_errors(_app: Application) -> lara
     permissions::remove_role(user.id, "real").await?;
     assert_eq!(count(user.id).await?, 0);
 
-    let folder = permissions::folder_permissions(user.id, 99).await?;
-    assert!(!folder.create && !folder.read && !folder.update && !folder.delete);
-
     // A missing role cannot receive a permission.
     let permission = permissions::ensure_permission("Folder.99.read").await?;
     assert!(
@@ -139,10 +136,6 @@ async fn dotted_names_match_literally_with_wildcard_off(_app: Application) -> la
     assert!(permissions::has_permission(user.id, "Folder.3.read").await?);
     assert!(!permissions::has_permission(user.id, "Folder.3.*").await?);
     assert!(!permissions::has_permission(user.id, "Folder.3").await?);
-    let folder = permissions::folder_permissions(user.id, 3).await?;
-    assert!(folder.create && folder.read && folder.update && folder.delete);
-    let none = permissions::folder_permissions(other.id, 3).await?;
-    assert!(!none.read);
     Ok(())
 }
 
@@ -171,11 +164,6 @@ async fn direct_permissions_and_permissions_via_role(_app: Application) -> larav
     assert!(permissions::has_permission(via_role.id, "Folder.7.read").await?);
     assert!(!permissions::has_permission(via_role.id, "Folder.7.update").await?);
     assert!(!permissions::has_permission(nobody.id, "Folder.7.read").await?);
-
-    let folder = permissions::folder_permissions(direct.id, 7).await?;
-    assert!(folder.update && !folder.read && !folder.create && !folder.delete);
-    let folder = permissions::folder_permissions(via_role.id, 7).await?;
-    assert!(folder.read && !folder.update);
     Ok(())
 }
 

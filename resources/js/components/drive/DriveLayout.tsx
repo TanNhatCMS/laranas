@@ -220,8 +220,8 @@ function Sidebar({
 
 /** Management pages (dashboards, admin) the user's role may open, behind the apps button. */
 function AppsMenu() {
-    const role = usePage<SharedProps>().props.auth.role ?? 'member';
-    const items: MenuProps['items'] = navGroups(role)
+    const { role, permissions } = usePage<SharedProps>().props.auth;
+    const items: MenuProps['items'] = navGroups(role ?? 'member', permissions)
         .filter((group) => !['files'].includes(group.key))
         .map((group) =>
             group.href

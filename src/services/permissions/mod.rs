@@ -1,4 +1,5 @@
-//! Phan quyen (Requirement 21): moi ham goi thang `library` (spatie_permission).
+//! Vai tro va quyen he thong (Requirement 21): moi ham goi thang `library` (spatie_permission).
+//! Quyen tren thu muc va tep khong nam o day ma o `services::access_grants`.
 
 #[doc(hidden)]
 pub mod library;
@@ -8,43 +9,14 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use crate::models::User;
+
 /// Gia tri `model_type` spatie luu cho User (giong het ban PHP goc de du
 /// lieu cu van khop: `App\Models\User`).
 pub const MODEL_TYPE: &str = "App\\Models\\User";
 /// Guard spatie dung trong DB goc (JWT guard `api`).
 pub const GUARD: &str = "api";
 
-/// Bo 4 quyen cua mot folder, tinh cho mot user cu the.
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct FolderPermissions {
-    pub create: bool,
-    pub read: bool,
-    pub update: bool,
-    pub delete: bool,
-}
-
-impl FolderPermissions {
-    pub fn all_true() -> Self {
-        Self {
-            create: true,
-            read: true,
-            update: true,
-            delete: true,
-        }
-    }
-
-    pub fn from_csv(csv: &str) -> Self {
-        let parts: Vec<&str> = csv.split(',').map(str::trim).collect();
-        Self {
-            create: parts.contains(&"create"),
-            read: parts.contains(&"read"),
-            update: parts.contains(&"update"),
-            delete: parts.contains(&"delete"),
-        }
-    }
-}
-
-/// Tat ca ten role cua user (vd `admin`, `Folder.3.admin`).
+/// Tat ca ten role toan cuc cua user (vd `admin`). Quyen thu muc va tep: `services::access_grants`.
 pub async fn role_names(user_id: u64) -> laravel::Result<Vec<String>> {
     library::role_names(user_id).await
 }
@@ -61,17 +33,6 @@ pub async fn has_role(user_id: u64, role: &str) -> laravel::Result<bool> {
 /// Spatie `can()`: quyen truc tiep hoac qua bat ky role nao cua user.
 pub async fn has_permission(user_id: u64, permission: &str) -> laravel::Result<bool> {
     library::has_permission(user_id, permission).await
-}
-
-/// Bo 4 quyen cua user tren mot folder (admin toan cuc luon pass het).
-pub async fn folder_permissions(user_id: u64, folder_id: u64) -> laravel::Result<FolderPermissions> {
-    library::folder_permissions(user_id, folder_id).await
-}
-
-/// Quyen tren MOI folder ma user duoc cap (khong gom admin toan cuc), mot truy van —
-/// xem `library::all_folder_permissions`.
-pub async fn all_folder_permissions(user_id: u64) -> laravel::Result<HashMap<u64, FolderPermissions>> {
-    library::all_folder_permissions(user_id).await
 }
 
 pub async fn role_id_by_name(name: &str) -> laravel::Result<Option<u64>> {
@@ -154,10 +115,12 @@ pub struct PermissionSummary {
     pub created_at: Option<laravel::time::Timestamp>,
 }
 
+/// Vai tro he thong va tuy chinh; khong gom role thu muc (`Folder.*`).
 pub async fn list_roles(search: Option<&str>) -> laravel::Result<Vec<RoleSummary>> {
     library::list_roles(search).await
 }
 
+/// Quyen he thong; khong gom quyen thu muc (`Folder.*`).
 pub async fn list_permissions(search: Option<&str>) -> laravel::Result<Vec<PermissionSummary>> {
     library::list_permissions(search).await
 }
@@ -191,14 +154,41 @@ pub async fn sync_role_permissions(role_id: u64, permission_ids: &[u64]) -> lara
     library::sync_role_permissions(role_id, permission_ids).await
 }
 
-pub async fn create_permission(name: &str) -> laravel::Result<u64> {
-    library::create_permission(name).await
-}
-
-pub async fn rename_permission(id: u64, name: &str) -> laravel::Result<()> {
-    library::rename_permission(id, name).await
-}
-
 pub async fn delete_permission(id: u64) -> laravel::Result<()> {
     library::delete_permission(id).await
+}
+
+/// Tên các vai trò và quyền theo id, cho nhật ký: `{roles, permissions}`.
+pub async fn access_names(role_ids: &[u64], permission_ids: &[u64]) -> laravel::Result<serde_json::Value> {
+    library::access_names(role_ids, permission_ids).await
+}
+
+/// Phần thay đổi vai trò tùy chỉnh và quyền gán thêm của một user (id role, id permission).
+#[derive(Debug, Default)]
+pub struct UserAccessChange {
+    pub add_roles: Vec<u64>,
+    pub remove_roles: Vec<u64>,
+    pub add_permissions: Vec<u64>,
+    pub remove_permissions: Vec<u64>,
+}
+
+/// Cac quyen trong `names` ma user co, truc tiep hoac qua role; bo phan da het han
+/// (`services::access_expirations`).
+pub async fn granted_among(user_id: u64, names: &[String]) -> laravel::Result<Vec<String>> {
+    library::granted_among(user_id, names).await
+}
+
+/// Vai tro tuy chinh con han cua tung user (bo admin/manager/member va `Folder.*`).
+pub async fn custom_roles_of(user_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<PermissionRef>>> {
+    library::custom_roles_of(user_ids).await
+}
+
+/// Quyen gan thang cho user, khong gom quyen qua role.
+pub async fn direct_permissions(user_id: u64) -> laravel::Result<Vec<PermissionRef>> {
+    library::direct_permissions(user_id).await
+}
+
+/// Them/go dung cac role va permission duoc neu, trong mot transaction.
+pub async fn change_user_access(user_id: u64, change: &UserAccessChange) -> laravel::Result<()> {
+    library::change_user_access(user_id, change).await
 }

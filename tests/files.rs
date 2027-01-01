@@ -36,8 +36,7 @@ async fn make_file(folder_id: u64, user_id: u64, name: &str) -> laravel::Result<
     .await
 }
 
-/// Tao folder qua API (de chay `init_authored_folder` + gan role admin
-/// cho nguoi tao, nhu luong that).
+/// Tao folder qua API de nguoi tao duoc cap quyen admin nhu luong that.
 async fn create_folder_via_api(app: &Application, admin: &User, parent_id: u64, name: &str) -> u64 {
     let res = app
         .post("/api/v1/folders/create")

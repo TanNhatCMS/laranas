@@ -1,6 +1,6 @@
 //! Du lieu ma mot nguoi duoc xem tren cac trang Quan ly (docs/ke-hoach-nhom-quan-ly.md).
 //!
-//! Nhom = cac shared drive ma Manager giu `Folder.{root}.admin`. Mot muc thuoc nhom khi thu muc
+//! Nhom = cac shared drive ma Manager la `admin` cua folder goc. Mot muc thuoc nhom khi thu muc
 //! cua no nam trong cay cua folder goc, khong dua vao role tung folder con: di chuyen thu muc
 //! khong gan lai role.
 use std::collections::BTreeSet;
@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use laravel::db;
 use sha2::{Digest, Sha256};
 
-use crate::models::ROLES;
+use crate::services::access_grants::{self, Relation};
 use crate::services::permissions;
 use crate::services::role_policy::{GlobalRole, RolePolicy};
 use crate::services::shared_drives::SharedDriveService;
@@ -67,19 +67,20 @@ impl TeamScope {
     /// (role tren folder goc). Khong ai o day duoc dung toi tai khoan co quyen quan tri, ke ca quan
     /// tri mot drive khac: dat lai mat khau cua ho la co luon quyen do.
     pub async fn account_access(&self, user_id: u64) -> laravel::Result<AccountAccess> {
-        let held: BTreeSet<String> = permissions::role_names(user_id).await?.into_iter().collect();
+        let role = RolePolicy::role_of(user_id).await?;
+        let held = access_grants::folder_relations(user_id).await?;
         let drives = SharedDriveService::list().await?;
-        let holds = |root: u64, role: &str| held.contains(&format!("Folder.{root}.{role}"));
         let in_scope = drives
             .iter()
             .filter(|drive| self.contains_drive(drive.id))
-            .any(|drive| ROLES.iter().any(|role| holds(drive.root_folder_id, role)));
+            .any(|drive| held.contains_key(&drive.root_folder_id));
         if !in_scope {
             return Ok(AccountAccess::Hidden);
         }
-        let protected = held.contains("admin")
-            || held.contains("manager")
-            || drives.iter().any(|drive| holds(drive.root_folder_id, "admin"));
+        let protected = role != GlobalRole::Member
+            || drives
+                .iter()
+                .any(|drive| held.get(&drive.root_folder_id) == Some(&Relation::Admin));
         Ok(if protected {
             AccountAccess::Protected
         } else {
@@ -113,15 +114,18 @@ impl TeamScope {
             return Ok(None);
         }
         let drive_ids = self.drive_ids_for_sql();
-        let mut roles = Vec::new();
+        let mut roots = Vec::new();
         for row in db::query!("SELECT root_folder_id FROM shared_drives WHERE id IN ({...drive_ids})")
             .select()
             .await?
         {
-            let root: u64 = row.try_get("root_folder_id")?;
-            roles.extend(ROLES.map(|role| format!("Folder.{root}.{role}")));
+            roots.push(row.try_get::<u64>("root_folder_id")?);
         }
-        let mut members: BTreeSet<u64> = permissions::user_ids_with_any_role(&roles).await?.into_iter().collect();
+        let mut members: BTreeSet<u64> =
+            access_grants::user_ids_on_folders(&roots, &[Relation::Viewer, Relation::Editor, Relation::Admin])
+                .await?
+                .into_iter()
+                .collect();
         for admin in permissions::user_ids_with_role("admin").await? {
             members.remove(&admin);
         }

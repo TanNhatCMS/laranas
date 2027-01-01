@@ -20,7 +20,6 @@ const PERMISSIONS: &[&str] = &[
     "Folder.2.read",
     "Folder.2.delete",
 ];
-const FOLDERS: &[u64] = &[1, 2, 3];
 
 #[derive(Debug, Clone)]
 enum Op {
@@ -217,16 +216,6 @@ async fn run_case(ops: &[Op]) -> Result<(), String> {
             check(
                 format!("user{u} has_permission {permission} = {actual}"),
                 actual == model.has_permission(u, permission),
-            )?;
-        }
-        for &folder in FOLDERS {
-            let actual = permissions::folder_permissions(id, folder).await.map_err(e)?;
-            let admin = model.has_role(u, "admin");
-            let expect = |action: &str| admin || model.has_permission(u, &format!("Folder.{folder}.{action}"));
-            check(
-                format!("user{u} folder_permissions {folder} = {actual:?}"),
-                (actual.create, actual.read, actual.update, actual.delete)
-                    == (expect("create"), expect("read"), expect("update"), expect("delete")),
             )?;
         }
     }

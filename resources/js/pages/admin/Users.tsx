@@ -1,8 +1,11 @@
 import { FolderOutlined } from '@ant-design/icons';
 import { Alert, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Tag } from 'antd';
-import { useState } from 'react';
+import { usePage } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
 import AreaListing, { formatTime, type Column } from '../../components/AreaListing';
+import UserAccessModal, { type AssignableRole } from '../../components/access/UserAccessModal';
 import Spinner from '../../components/Spinner';
+import { useAccess } from '../../lib/access';
 import { apiPost, convertBytes } from '../../lib/api';
 import type { Folder, GlobalRole } from '../../types/models';
 
@@ -11,6 +14,8 @@ interface UserRow {
     name: string;
     username: string;
     role?: GlobalRole;
+    /** Vai trò tùy chỉnh đang có. */
+    extra_roles?: { id: number; name: string }[];
     disabled_at?: string | null;
     created_at?: string | null;
 }
@@ -45,8 +50,14 @@ const ROLE_OPTIONS: { value: GlobalRole; label: string }[] = [
 
 const required = (message: string) => [{ required: true, message }];
 
-/** Danh sách người dùng: lọc, sắp xếp, tạo mới, phân quyền, hạn mức, khóa, sửa, xóa và xem thư mục (chỉ admin). */
+/** Danh sách người dùng: lọc, sắp xếp, tạo mới, phân quyền, hạn mức, khóa, sửa, xóa và xem thư mục. Phân quyền chỉ admin làm được. */
 export default function Users() {
+    const { isAdmin, can } = useAccess();
+    const canManage = can('users.manage');
+    const { url } = usePage();
+    const [roleId, setRoleId] = useState(() => new URLSearchParams(url.split('?')[1]).get('role') ?? undefined);
+    const [roles, setRoles] = useState<AssignableRole[]>([]);
+    const [accessUser, setAccessUser] = useState<UserRow | null>(null);
     const [name, setName] = useState('');
     const [sort, setSort] = useState('-created_at');
     const [refreshKey, setRefreshKey] = useState(0);
@@ -73,6 +84,23 @@ export default function Users() {
     const [quotaGib, setQuotaGib] = useState<number | null>(null);
     const [quotaError, setQuotaError] = useState('');
     const [savingQuota, setSavingQuota] = useState(false);
+
+    // Danh sách vai trò chỉ admin đọc được; lỗi ở đây chỉ làm bộ lọc trống nên báo rồi thôi.
+    useEffect(() => {
+        if (!isAdmin) return;
+        apiPost<{ roles: AssignableRole[] }>('/api/v1/admin/roles')
+            .then((res) => {
+                if (res.success) setRoles(res.data?.roles ?? []);
+                else setPageError(res.message ?? 'Không tải được danh sách vai trò.');
+            })
+            .catch((err: unknown) => {
+                setPageError(err instanceof Error ? err.message : 'Không tải được danh sách vai trò.');
+            });
+    }, [isAdmin]);
+
+    /** Máy chủ chỉ cho admin sửa tài khoản có vai trò hệ thống. */
+    const isProtected = (user: UserRow) =>
+        !isAdmin && ((user.role ?? 'member') !== 'member' || (user.extra_roles?.length ?? 0) > 0);
 
     function closeCreateModal() {
         setCreateOpen(false);
@@ -285,14 +313,22 @@ export default function Users() {
         {
             header: 'Vai trò',
             cell: (r) => (
-                <Select<GlobalRole>
-                    size="small"
-                    aria-label={`Vai trò của ${r.username}`}
-                    value={r.role ?? 'member'}
-                    options={ROLE_OPTIONS}
-                    onChange={(role) => void changeRole(r, role)}
-                    style={{ minWidth: 120 }}
-                />
+                <Space size="small" wrap>
+                    <Select<GlobalRole>
+                        size="small"
+                        aria-label={`Vai trò của ${r.username}`}
+                        value={r.role ?? 'member'}
+                        options={ROLE_OPTIONS}
+                        disabled={!isAdmin}
+                        onChange={(role) => void changeRole(r, role)}
+                        style={{ minWidth: 120 }}
+                    />
+                    {(r.extra_roles ?? []).map((role) => (
+                        <Tag key={role.id} color="green">
+                            {role.name}
+                        </Tag>
+                    ))}
+                </Space>
             ),
         },
         {
@@ -317,33 +353,51 @@ export default function Users() {
                     <Button size="small" onClick={() => void openQuota(r)}>
                         Dung lượng
                     </Button>
-                    <Button size="small" onClick={() => openEditModal(r)}>
-                        Sửa
-                    </Button>
-                    <Popconfirm
-                        title={
-                            r.disabled_at
-                                ? `Mở khóa tài khoản "${r.username}"?`
-                                : `Khóa "${r.username}"? Người này bị đăng xuất khỏi mọi thiết bị và không đăng nhập được nữa.`
-                        }
-                        okText={r.disabled_at ? 'Mở khóa' : 'Khóa'}
-                        cancelText="Hủy"
-                        okButtonProps={{ danger: !r.disabled_at }}
-                        onConfirm={() => void toggleLock(r)}
-                    >
-                        <Button size="small">{r.disabled_at ? 'Mở khóa' : 'Khóa'}</Button>
-                    </Popconfirm>
-                    <Popconfirm
-                        title={`Xóa người dùng "${r.name}" (${r.username})?`}
-                        okText="Xóa"
-                        cancelText="Hủy"
-                        okButtonProps={{ danger: true }}
-                        onConfirm={() => void deleteUser(r)}
-                    >
-                        <Button size="small" danger>
-                            Xóa
+                    {isAdmin && (
+                        <Button
+                            size="small"
+                            disabled={r.role === 'admin'}
+                            title={r.role === 'admin' ? 'Admin luôn có đủ quyền' : undefined}
+                            onClick={() => setAccessUser(r)}
+                        >
+                            Quyền
                         </Button>
-                    </Popconfirm>
+                    )}
+                    {canManage && (
+                        <>
+                            <Button size="small" disabled={isProtected(r)} onClick={() => openEditModal(r)}>
+                                Sửa
+                            </Button>
+                            <Popconfirm
+                                disabled={isProtected(r)}
+                                title={
+                                    r.disabled_at
+                                        ? `Mở khóa tài khoản "${r.username}"?`
+                                        : `Khóa "${r.username}"? Người này bị đăng xuất khỏi mọi thiết bị và không đăng nhập được nữa.`
+                                }
+                                okText={r.disabled_at ? 'Mở khóa' : 'Khóa'}
+                                cancelText="Hủy"
+                                okButtonProps={{ danger: !r.disabled_at }}
+                                onConfirm={() => void toggleLock(r)}
+                            >
+                                <Button size="small" disabled={isProtected(r)}>
+                                    {r.disabled_at ? 'Mở khóa' : 'Khóa'}
+                                </Button>
+                            </Popconfirm>
+                            <Popconfirm
+                                disabled={isProtected(r)}
+                                title={`Xóa người dùng "${r.name}" (${r.username})?`}
+                                okText="Xóa"
+                                cancelText="Hủy"
+                                okButtonProps={{ danger: true }}
+                                onConfirm={() => void deleteUser(r)}
+                            >
+                                <Button size="small" danger disabled={isProtected(r)}>
+                                    Xóa
+                                </Button>
+                            </Popconfirm>
+                        </>
+                    )}
                 </Space>
             ),
         },
@@ -357,7 +411,7 @@ export default function Users() {
                 endpoint="/api/v1/admin/users"
                 dataKey="users"
                 columns={columns}
-                params={{ 'filter[name]': name.trim() || undefined, sort }}
+                params={{ 'filter[name]': name.trim() || undefined, sort, role_id: roleId }}
                 refreshKey={refreshKey}
                 toolbar={
                     <>
@@ -380,17 +434,32 @@ export default function Users() {
                                 { value: '-name', label: 'Tên Z-A' },
                             ]}
                         />
-                        <Button
-                            type="primary"
-                            onClick={() => {
-                                setNotice('');
-                                setPageError('');
-                                setCreateOpen(true);
-                            }}
-                        >
-                            Tạo người dùng
-                        </Button>
-                        <Button onClick={() => void recalculateAll()}>Tính lại dung lượng</Button>
+                        {isAdmin && (
+                            <Select
+                                aria-label="Lọc theo vai trò"
+                                allowClear
+                                placeholder="Mọi vai trò"
+                                value={roleId}
+                                onChange={(value) => setRoleId(value)}
+                                style={{ width: 170 }}
+                                options={roles.map((role) => ({ value: String(role.id), label: role.name }))}
+                            />
+                        )}
+                        {canManage && (
+                            <>
+                                <Button
+                                    type="primary"
+                                    onClick={() => {
+                                        setNotice('');
+                                        setPageError('');
+                                        setCreateOpen(true);
+                                    }}
+                                >
+                                    Tạo người dùng
+                                </Button>
+                                <Button onClick={() => void recalculateAll()}>Tính lại dung lượng</Button>
+                            </>
+                        )}
                         {notice && (
                             <span role="status" className="notice" data-tone="success">
                                 {notice}
@@ -405,6 +474,20 @@ export default function Users() {
                 }
                 emptyText="Không có người dùng nào."
             />
+
+            {accessUser && (
+                <UserAccessModal
+                    user={accessUser}
+                    roles={roles}
+                    onClose={() => setAccessUser(null)}
+                    onSaved={() => {
+                        setAccessUser(null);
+                        setPageError('');
+                        setNotice('Đã cập nhật vai trò và quyền.');
+                        setRefreshKey((k) => k + 1);
+                    }}
+                />
+            )}
 
             <Modal
                 open={createOpen}
@@ -469,7 +552,10 @@ export default function Users() {
                 okText="Lưu hạn mức"
                 cancelText="Đóng"
                 confirmLoading={savingQuota}
-                okButtonProps={{ disabled: usage === null || quotaGib === null }}
+                okButtonProps={{
+                    disabled: usage === null || quotaGib === null || (quotaUser !== null && isProtected(quotaUser)),
+                    hidden: !canManage,
+                }}
                 onOk={() => void saveQuota()}
                 onCancel={() => setQuotaUser(null)}
                 destroyOnHidden
@@ -483,20 +569,24 @@ export default function Users() {
                             Đã dùng {convertBytes(usage.used_bytes)} / {convertBytes(usage.quota_bytes)} (
                             {usage.file_count} tệp)
                         </p>
-                        <label className="text-sm" htmlFor="quota-gib">
-                            Hạn mức mới (GiB)
-                        </label>
-                        <InputNumber
-                            id="quota-gib"
-                            min={0}
-                            step={1}
-                            value={quotaGib}
-                            onChange={(value) => setQuotaGib(value)}
-                            style={{ width: '100%' }}
-                        />
-                        <Button size="small" onClick={() => void recalculateQuota()}>
-                            Tính lại dung lượng đã dùng
-                        </Button>
+                        {canManage && (
+                            <>
+                                <label className="text-sm" htmlFor="quota-gib">
+                                    Hạn mức mới (GiB)
+                                </label>
+                                <InputNumber
+                                    id="quota-gib"
+                                    min={0}
+                                    step={1}
+                                    value={quotaGib}
+                                    onChange={(value) => setQuotaGib(value)}
+                                    style={{ width: '100%' }}
+                                />
+                                <Button size="small" onClick={() => void recalculateQuota()}>
+                                    Tính lại dung lượng đã dùng
+                                </Button>
+                            </>
+                        )}
                     </div>
                 )}
             </Modal>

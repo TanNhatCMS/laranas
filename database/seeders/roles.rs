@@ -1,7 +1,8 @@
 //! Baseline reference data every test relies on: the global roles `admin` and
 //! `manager`. `member` is not stored: a user with neither role is a member
-//! (`RolePolicy`). The app has no global permissions; `Folder.{id}.*` roles and
-//! permissions are created per folder by `Folder::init_authored_folder`.
+//! (`RolePolicy`). System permissions are created when an admin opens the list
+//! (`system_permissions::ensure_catalog`); `Folder.{id}.*` roles and permissions
+//! are created per folder by `Folder::init_authored_folder`.
 //!
 //! Goes through the `permissions` service, the single writer of the Spatie tables.
 use laravel::db::seeder;

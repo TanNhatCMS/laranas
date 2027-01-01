@@ -17,9 +17,11 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 use spatie_activitylog::{ActivityLog, ModelRef};
 
+use crate::http::middleware::CLIENT_IP;
 use crate::models::{File, Folder, User};
+use crate::services::access_grants::{file_permissions, folder_permissions};
 use crate::services::permissions;
-use crate::services::share_links::{ShareableKind, file_permissions};
+use crate::services::share_links::ShareableKind;
 use crate::services::team_scope::TeamScope;
 
 pub const LOG_NAME: &str = "drive";
@@ -36,12 +38,14 @@ pub const SUBJECT_TYPE_PERMISSION: &str = "Spatie\\Permission\\Models\\Permissio
 pub const ACTION_ROLE_CHANGED: &str = "role_changed";
 pub const ACTION_USER_LOCKED: &str = "user_locked";
 pub const ACTION_USER_UNLOCKED: &str = "user_unlocked";
+pub const ACTION_USER_ACCESS_CHANGED: &str = "user_access_changed";
+pub const ACTION_USER_ACCESS_EXPIRED: &str = "user_access_expired";
+/// Bat hoac tat "Gioi han truy cap" cua mot thu muc.
+pub const ACTION_ACCESS_RESTRICTED: &str = "access_restricted";
 pub const ACTION_ROLE_CREATED: &str = "role_created";
 pub const ACTION_ROLE_RENAMED: &str = "role_renamed";
 pub const ACTION_ROLE_PERMISSIONS_SYNCED: &str = "role_permissions_synced";
 pub const ACTION_ROLE_DELETED: &str = "role_deleted";
-pub const ACTION_PERMISSION_CREATED: &str = "permission_created";
-pub const ACTION_PERMISSION_RENAMED: &str = "permission_renamed";
 pub const ACTION_PERMISSION_DELETED: &str = "permission_deleted";
 pub const ACTION_ACCOUNT_CREATED: &str = "account_created";
 pub const ACTION_ACCOUNT_UPDATED: &str = "account_updated";
@@ -59,6 +63,30 @@ pub const ACTION_SHARE_REVOKED: &str = "share_revoked";
 pub const ACTION_DOWNLOADED: &str = "downloaded";
 /// Ghi de noi dung file (tao File_Version) — ngoai danh sach Req 12.3.
 pub const ACTION_UPDATED: &str = "updated";
+
+/// Hanh dong doi quyen cua ai do: dong nhat ky giu them dia chi IP cua nguoi lam.
+const ACCESS_ACTIONS: &[&str] = &[
+    ACTION_ROLE_CHANGED,
+    ACTION_USER_LOCKED,
+    ACTION_USER_UNLOCKED,
+    ACTION_USER_ACCESS_CHANGED,
+    ACTION_ROLE_CREATED,
+    ACTION_ROLE_RENAMED,
+    ACTION_ROLE_PERMISSIONS_SYNCED,
+    ACTION_ROLE_DELETED,
+    ACTION_PERMISSION_DELETED,
+    ACTION_ACCOUNT_CREATED,
+    ACTION_ACCOUNT_UPDATED,
+    ACTION_DRIVE_CREATED,
+    ACTION_DRIVE_MEMBER_ADDED,
+    ACTION_DRIVE_MEMBER_ROLE_CHANGED,
+    ACTION_DRIVE_MEMBER_REMOVED,
+    ACTION_ACCESS_RESTRICTED,
+    ACTION_SHARED,
+    ACTION_SHARE_REVOKED,
+];
+/// Khoa giu IP trong `properties`; luc doc duoc tach ra `ActivityEntry::ip` nen khong lo o noi khac.
+const IP_KEY: &str = "_ip";
 
 /// So muc toi da moi trang va mac dinh.
 pub const DEFAULT_PER_PAGE: i64 = 50;
@@ -92,6 +120,8 @@ pub struct ActivityEntry {
     pub causer_name: Option<String>,
     pub causer_username: Option<String>,
     pub properties: Option<Value>,
+    /// Chi `to_audit_json` tra ra; feed cua muc va trang quan ly khong bao gio co.
+    pub ip: Option<String>,
     pub created_at: Timestamp,
 }
 
@@ -113,6 +143,13 @@ impl ActivityEntry {
             "properties": self.properties,
             "created_at": self.created_at,
         })
+    }
+
+    /// Nhu `to_json`, them dia chi IP: chi cho nhat ky kiem toan.
+    pub fn to_audit_json(&self) -> Value {
+        let mut value = self.to_json();
+        value["ip"] = json!(self.ip);
+        value
     }
 }
 
@@ -198,11 +235,16 @@ impl ActivityLogService {
         properties: Option<Value>,
     ) -> laravel::Result<()> {
         let logger = laravel::resolve::<ActivityLog>().await?;
-        let properties = match properties {
+        let mut properties = match properties {
             Some(Value::Object(map)) => map,
             Some(other) => serde_json::Map::from_iter([("value".to_string(), other)]),
             None => serde_json::Map::new(),
         };
+        if ACCESS_ACTIONS.contains(&action)
+            && let Some(ip) = laravel::context::get_hidden::<String>(CLIENT_IP)
+        {
+            properties.insert(IP_KEY.to_string(), json!(ip));
+        }
         let pending = logger
             .activity()
             .in_log(LOG_NAME)
@@ -268,6 +310,12 @@ impl ActivityLogService {
         let mut entries = Vec::with_capacity(rows.len());
         for row in &rows {
             let causer_id: Option<String> = row.try_get("causer_id")?;
+            let mut properties: Option<Value> = row.try_get("properties")?;
+            let ip = properties
+                .as_mut()
+                .and_then(Value::as_object_mut)
+                .and_then(|map| map.remove(IP_KEY))
+                .and_then(|ip| ip.as_str().map(str::to_owned));
             entries.push(ActivityEntry {
                 id: row.try_get("id")?,
                 action: row.try_get("description")?,
@@ -276,7 +324,8 @@ impl ActivityLogService {
                 causer_id: causer_id.and_then(|s| s.parse::<u64>().ok()),
                 causer_name: row.try_get("causer_name")?,
                 causer_username: row.try_get("causer_username")?,
-                properties: row.try_get("properties")?,
+                properties,
+                ip,
                 created_at: row.try_get("created_at")?,
             });
         }
@@ -321,7 +370,7 @@ impl ActivityLogService {
                 if Folder::find_with_trashed(subject_id).await?.is_none() {
                     return Ok(FeedAccess::NotFound);
                 }
-                Ok(if permissions::folder_permissions(user.id, subject_id).await?.read {
+                Ok(if folder_permissions(user.id, subject_id).await?.read {
                     FeedAccess::Allowed
                 } else {
                     FeedAccess::Forbidden

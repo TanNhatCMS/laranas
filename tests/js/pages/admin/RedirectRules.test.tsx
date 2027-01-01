@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import RedirectRules from '@/pages/admin/RedirectRules';
 import { stubAntdBrowserApis } from '../../antdEnv';
 
+// `auth` mặc định là admin; test quyền đổi nó trước khi render.
+const page = vi.hoisted(() => ({ auth: { role: 'admin', permissions: [] as string[] } }));
+vi.mock('@inertiajs/react', () => ({ usePage: () => ({ props: { auth: page.auth }, url: '/admin/redirect-rules' }) }));
 vi.mock('@/components/AdminShell', () => ({
     default: ({ children, actions }: { children: ReactNode; actions?: ReactNode }) => (
         <>
@@ -35,6 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    page.auth = { role: 'admin', permissions: [] };
     cleanup();
     vi.unstubAllGlobals();
 });
@@ -107,3 +111,11 @@ it('creates, edits and deletes redirect rules', async () => {
     fireEvent.click(buttons[buttons.length - 1]);
     await waitFor(() => expect(calls.find((call) => call.path.endsWith('/delete'))?.body).toEqual({ id: 7 }));
 }, 15_000);
+
+it('redirect rules is read-only without redirects.manage', async () => {
+    page.auth = { role: 'member', permissions: ['redirects.view'] };
+    responses['/api/v1/admin/redirect-rules'] = { rules: [{ id: 1, from: '/cu', to: '/moi', status: 301 }] };
+    render(<RedirectRules />);
+    expect(await screen.findByText('/cu')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+});

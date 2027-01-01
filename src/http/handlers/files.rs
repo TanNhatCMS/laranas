@@ -10,7 +10,9 @@ use laravel::stream::TryStreamExt;
 use serde_json::json;
 
 use crate::config::UploadConfig;
-use crate::http::handlers::common::{base_version, check_folder_permission, claim_file, required_id};
+use crate::http::handlers::common::{
+    base_version, check_file_permission, check_folder_permission, claim_file, required_id,
+};
 use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
 use crate::models::{File, FileShortcut, Folder, User};
@@ -55,7 +57,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
     let Some(file) = File::find_alive(id).await? else {
         return Ok(respond::not_found("Không tìm thấy tập tin"));
     };
-    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+    if let Some(err) = check_file_permission(&user, &file, "read").await? {
         return Ok(err);
     }
     let perms = file.file_permissions(&user).await?;
@@ -95,7 +97,7 @@ pub async fn thumbnail(Authenticated(user): Authenticated<User>, request: Reques
     let Some(file) = File::find_alive(id).await? else {
         return Ok(respond::not_found("Không tìm thấy tập tin"));
     };
-    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+    if let Some(err) = check_file_permission(&user, &file, "read").await? {
         return Ok(err);
     }
     Ok(thumbnail_response(ThumbnailService::load_or_placeholder(&file).await))
@@ -148,9 +150,6 @@ pub async fn store(
     if let Some(err) = check_folder_permission(&user, folder_id, "create", false).await? {
         return Ok(err);
     }
-    if !user.has_role("admin").await? && !user.has_permission_to(&format!("Folder.{folder_id}.create")).await? {
-        return Ok(respond::forbidden(messages::permission_denied()));
-    }
 
     let has_files = !input.files.is_empty();
     let has_path = input.path.as_deref().is_some_and(|p| !p.is_empty() && p != "_");
@@ -195,11 +194,6 @@ pub async fn store(
             {
                 if let Some(err) = check_folder_permission(&user, folder_id, "update", false).await? {
                     return Ok(err);
-                }
-                if !user.has_role("admin").await?
-                    && !user.has_permission_to(&format!("Folder.{folder_id}.update")).await?
-                {
-                    return Ok(respond::forbidden(messages::permission_denied()));
                 }
                 if let Err(conflict) = claim_file(existing.id, input.base_version).await? {
                     return Ok(conflict);
@@ -423,7 +417,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     let Some(file) = File::find_alive(id).await? else {
         return Ok(respond::bad_request(messages::exists("File")));
     };
-    if let Some(err) = check_folder_permission(&user, file.folder_id, "update", false).await? {
+    if let Some(err) = check_file_permission(&user, &file, "update").await? {
         return Ok(err);
     }
 
@@ -432,15 +426,12 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
     // Chuyen sang folder khac: check quyen `update` tren ca folder moi.
     let target_folder = validate::as_u64(&body, "folder_id").unwrap_or(file.folder_id);
     if target_folder != file.folder_id {
-        if let Some(err) = check_folder_permission(&user, target_folder, "update", false).await? {
+        // Duoc chia se rieng file thi sua duoc noi dung, khong lay file ra khoi thu muc cua nguoi khac.
+        if let Some(err) = check_folder_permission(&user, file.folder_id, "update", false).await? {
             return Ok(err);
         }
-        if !user.has_role("admin").await?
-            && !user
-                .has_permission_to(&format!("Folder.{target_folder}.update"))
-                .await?
-        {
-            return Ok(respond::forbidden(messages::permission_denied()));
+        if let Some(err) = check_folder_permission(&user, target_folder, "update", false).await? {
+            return Ok(err);
         }
     }
 
@@ -563,13 +554,6 @@ pub async fn restore(Authenticated(user): Authenticated<User>, request: Request)
     if let Some(err) = check_folder_permission(&user, file.folder_id, "delete", false).await? {
         return Ok(err);
     }
-    if !user.has_role("admin").await?
-        && !user
-            .has_permission_to(&format!("Folder.{}.delete", file.folder_id))
-            .await?
-    {
-        return Ok(respond::forbidden(messages::permission_denied()));
-    }
     file.version = match claim_file(file.id, base_version(&body)).await? {
         Ok(version) => version,
         Err(conflict) => return Ok(conflict),
@@ -663,31 +647,9 @@ pub async fn get_file_url(Authenticated(user): Authenticated<User>, request: Req
     Ok(respond::ok(json!({ "url": url })))
 }
 
-/// Quyen doc noi dung file (`getfile`, xem truoc Office): quyen `read` tren folder, va user
-/// khong phai admin con phai co role tren chinh folder chua file. `None` = duoc doc.
+/// Quyen doc noi dung file (`getfile`, xem truoc Office). `None` = duoc doc.
 pub async fn content_access_denied(user: &User, file: &File) -> laravel::Result<Option<Response>> {
-    if let Some(err) = check_folder_permission(user, file.folder_id, "read", false).await? {
-        return Ok(Some(err));
-    }
-    if !user.has_role("admin").await? {
-        let role_folder_ids: Vec<u64> = user
-            .role_names()
-            .await?
-            .iter()
-            .filter_map(|role| {
-                let parts: Vec<&str> = role.split('.').collect();
-                if parts.len() >= 2 {
-                    parts[1].parse::<u64>().ok()
-                } else {
-                    None
-                }
-            })
-            .collect();
-        if !role_folder_ids.contains(&file.folder_id) {
-            return Ok(Some(respond::forbidden(messages::permission_denied())));
-        }
-    }
-    Ok(None)
+    check_file_permission(user, file, "read").await
 }
 
 /// Hai o dia co the cung co mot duong dan: file cu nhat thang, o ca `getfile` lan `/view`.
@@ -865,7 +827,7 @@ pub async fn versions(Authenticated(user): Authenticated<User>, request: Request
     let Some(file) = File::find_alive(id).await? else {
         return Ok(respond::not_found("Không tìm thấy tập tin"));
     };
-    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+    if let Some(err) = check_file_permission(&user, &file, "read").await? {
         return Ok(err);
     }
     let mut items = Vec::new();
@@ -892,7 +854,7 @@ pub async fn restore_version(
     let Some(file) = File::find_alive(id).await? else {
         return Ok(respond::not_found("Không tìm thấy tập tin"));
     };
-    if let Some(err) = check_folder_permission(&user, file.folder_id, "update", false).await? {
+    if let Some(err) = check_file_permission(&user, &file, "update").await? {
         return Ok(err);
     }
     if let Err(conflict) = claim_file(file.id, base_version(&body)).await? {

@@ -672,8 +672,6 @@ export default function MyDrive({ onShare }: MyDriveProps = {}) {
                 ) : view === 'permissions' && manageFolder ? (
                     <PermissionDialog
                         folder={manageFolder}
-                        currentUserId={user?.id}
-                        isSystemAdmin={isAdmin}
                         onBack={() => setView('main')}
                         onChanged={() => void refresh()}
                     />

@@ -11,6 +11,7 @@ use spatie_health::{Check, CheckResult, Context, Health, Snapshot};
 use super::config::HealthSettings;
 use crate::config::redis_enabled;
 use crate::models::StorageDisk;
+use crate::services::access_denials;
 
 pub fn factory() -> HealthFactory {
     HealthFactory(Arc::new(build_health))
@@ -35,6 +36,14 @@ fn build_health() -> spatie_health::Result<Health> {
         checks.push(RedisCheck::new(Arc::new(LaravelRedisProbe)).registered());
     }
     checks.push(StorageDisksCheck.registered());
+    if settings.access_denials_warn_per_hour > 0 {
+        checks.push(
+            AccessDenialsCheck {
+                threshold: settings.access_denials_warn_per_hour,
+            }
+            .registered(),
+        );
+    }
     health.checks(checks)?;
     Ok(health)
 }
@@ -85,6 +94,32 @@ impl Check for StorageDisksCheck {
             result
                 .short_summary(format!("{} offline", names.len()))
                 .failed(format!("Storage disks offline: {}", names.join(", ")))
+        })
+    }
+}
+
+/// Warns when somebody is refused far more often than normal use explains, which usually means probing
+/// for items that are not theirs. `/health/json` is read by outside monitors, so only the count is
+/// reported; who and from where is on `/admin/health`, for holders of `audit.view`.
+pub struct AccessDenialsCheck {
+    pub threshold: u32,
+}
+
+impl Check for AccessDenialsCheck {
+    fn default_name(&self) -> &'static str {
+        "AccessDenials"
+    }
+
+    fn run(&self, _: &Context<'_>) -> spatie_health::Result<CheckResult> {
+        let sources = tokio::runtime::Handle::current().block_on(access_denials::spikes(i64::from(self.threshold)))?;
+        let result = CheckResult::make().meta(json!({ "sources": sources }));
+        Ok(if sources == 0 {
+            result
+        } else {
+            result.short_summary(format!("{sources} source(s)")).warning(format!(
+                "{sources} user(s) or network(s) were refused access at least {} times within an hour",
+                self.threshold
+            ))
         })
     }
 }

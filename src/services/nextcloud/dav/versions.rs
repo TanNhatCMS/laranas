@@ -42,11 +42,8 @@ pub async fn handle(
     let Some(file) = File::find_alive(file_id).await? else {
         return Err(paths::not_found().into());
     };
-    // Đọc được phiên bản ⇔ đọc được file ⇔ đi vào được thư mục chứa nó (§6: role + read).
-    let Some(parent) = Folder::find_alive(file.folder_id).await? else {
-        return Err(paths::not_found().into());
-    };
-    if !access.can_enter(&parent) {
+    // Đọc được phiên bản ⇔ đọc được file, từ thư mục chứa nó hoặc được chia sẻ thẳng.
+    if Folder::find_alive(file.folder_id).await?.is_none() || !access.may_file(&file, |perms| perms.read) {
         return Err(paths::not_found().into());
     }
 
@@ -187,7 +184,7 @@ fn fill_from_available(response: &mut DavResponse, available: &[(PropName, PropV
 /// `FileVersionService::content`, gồm cả phiên bản đã vào chunk store) kèm header như tải
 /// file thường; `HEAD` chỉ trả header với `content-length` từ `file_versions.size`.
 async fn content(access: &Access, file: &File, version: &FileVersion, head: bool) -> laravel::Result<Response> {
-    if !access.may(file.folder_id, |perms| perms.read) {
+    if !access.may_file(file, |perms| perms.read) {
         return Err(CompatError::Forbidden(messages::permission_denied()).into());
     }
     let name = file.name.clone().unwrap_or_default();
@@ -240,7 +237,7 @@ fn attachment(name: &str) -> String {
 /// mới — như `restore_version` của web (cần `update`). 201.
 async fn restore(access: &Access, file: &File, number: i64) -> laravel::Result<Response> {
     let user = &access.user;
-    if !access.may(file.folder_id, |perms| perms.update) {
+    if !access.may_file(file, |perms| perms.update) {
         return Err(CompatError::Forbidden(messages::permission_denied()).into());
     }
     let _ = Changes::claim_file(file.id, None)

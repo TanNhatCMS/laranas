@@ -14,7 +14,7 @@ use crate::models::{File, Folder, ShareLink, User};
 use crate::services::activity_log::{ACTION_DOWNLOADED, ACTION_SHARE_REVOKED, ACTION_SHARED, ActivityLogService};
 use crate::services::share_links::{CreateError, ResolvedShareLink, ShareLinkService, ShareableKind};
 use crate::services::thumbnails::ThumbnailService;
-use crate::services::{file_disk, messages, permissions::FolderPermissions};
+use crate::services::{access_grants::FolderPermissions, file_disk, messages};
 
 /// Thong diep chung cho moi token khong dung duoc (khong ton tai, het han,
 /// da thu hoi, dich da xoa): khong lo metadata (Req 6.3).
@@ -36,7 +36,7 @@ pub(crate) fn parse_expiry(body: &Value) -> Result<Option<Timestamp>, ()> {
     }
 }
 
-fn parse_target(body: &Value) -> Option<(ShareableKind, u64)> {
+pub(crate) fn parse_target(body: &Value) -> Option<(ShareableKind, u64)> {
     let kind = ShareableKind::parse(validate::as_str(body, "shareable_type")?)?;
     let id = validate::as_u64(body, "shareable_id")?;
     Some((kind, id))

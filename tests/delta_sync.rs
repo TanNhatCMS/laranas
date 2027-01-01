@@ -5,8 +5,8 @@
 mod support;
 
 use app::models::{File, Folder, User};
+use app::services::access_grants;
 use app::services::file_versions::{FileVersionService, hash_content};
-use app::services::permissions;
 use laravel::db;
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -14,7 +14,6 @@ use serde_json::Value;
 
 async fn folder_with_roles() -> laravel::Result<Folder> {
     let folder = support::root_folder().await?;
-    folder.init_authored_folder().await?;
     Ok(folder)
 }
 
@@ -169,8 +168,18 @@ async fn another_user_cannot_learn_that_a_chunk_exists(app: Application) -> lara
     let bob = support::user_with_role("member").await?;
     let alices = folder_with_roles().await?;
     let bobs = folder_with_roles().await?;
-    permissions::assign_role(alice.id, &format!("Folder.{}.admin", alices.id)).await?;
-    permissions::assign_role(bob.id, &format!("Folder.{}.admin", bobs.id)).await?;
+    access_grants::add(
+        access_grants::Object::Folder(alices.id),
+        alice.id,
+        access_grants::Relation::Admin,
+    )
+    .await?;
+    access_grants::add(
+        access_grants::Object::Folder(bobs.id),
+        bob.id,
+        access_grants::Relation::Admin,
+    )
+    .await?;
     upload_new(&app, &alice, &alices, "secret.txt", &["top-secret"]).await;
     let hash = hash_content(b"top-secret");
 
@@ -403,34 +412,33 @@ async fn uploading_a_taken_name_replaces_that_file(app: Application) -> laravel:
 }
 
 #[laravel::test]
-async fn replacing_by_name_needs_update_permission(app: Application) -> laravel::Result<()> {
+async fn uploading_and_replacing_need_the_editor_relation(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let admin = support::user_with_role("admin").await?;
-    let creator = support::user_with_role("member").await?;
+    let member = support::user_with_role("member").await?;
     let folder = folder_with_roles().await?;
-    // A role that may create in the folder but not update.
-    let role = permissions::ensure_role(&format!("creator-only-{}", folder.id)).await?;
-    let create = permissions::ensure_permission(&format!("Folder.{}.create", folder.id)).await?;
-    permissions::give_permission_to_role(role, create).await?;
-    permissions::assign_role(creator.id, &format!("creator-only-{}", folder.id)).await?;
     upload_new(&app, &admin, &folder, "locked.txt", &["original"]).await;
 
-    app.post("/api/v1/chunk-negotiations")
-        .acting_as(&creator)
-        .json(with(
-            manifest(&["mine"]),
-            json!({ "folder_id": folder.id, "name": "locked.txt" }),
-        ))
-        .await
-        .assert_forbidden();
-    app.post("/api/v1/chunk-negotiations")
-        .acting_as(&creator)
-        .json(with(
-            manifest(&["mine"]),
-            json!({ "folder_id": folder.id, "name": "fresh.txt" }),
-        ))
-        .await
-        .assert_ok();
+    let object = access_grants::Object::Folder(folder.id);
+    for (relation, allowed) in [
+        (access_grants::Relation::Viewer, false),
+        (access_grants::Relation::Editor, true),
+    ] {
+        access_grants::add(object, member.id, relation).await?;
+        for name in ["locked.txt", "fresh.txt"] {
+            let status = app
+                .post("/api/v1/chunk-negotiations")
+                .acting_as(&member)
+                .json(with(
+                    manifest(&["mine"]),
+                    json!({ "folder_id": folder.id, "name": name }),
+                ))
+                .await
+                .status()
+                .as_u16();
+            assert_eq!(status, if allowed { 200 } else { 403 }, "{relation:?} {name}");
+        }
+    }
     Ok(())
 }
 

@@ -2,7 +2,7 @@ use laravel::prelude::*;
 use std::future::Future;
 
 use crate::http::{respond, validate};
-use crate::models::{Folder, User};
+use crate::models::{File, Folder, User};
 use crate::services::changes::Changes;
 use crate::services::messages;
 
@@ -21,7 +21,7 @@ pub fn base_version(body: &serde_json::Value) -> Option<i64> {
 
 /// Port `BaseAPIController::checkPermissionFolder` (goc):
 /// admin toan cuc pass; folder khong ton tai -> 404; folder admin pass;
-/// nguoc lai check permission `Folder.{id}.{perm}`; thieu -> 403.
+/// nguoc lai can quan he (cap thang hoac ke thua) co quyen do; thieu -> 403.
 /// Tra `Some(response-loi)` khi phai dung lai, `None` khi duoc phep.
 pub async fn check_folder_permission(
     user: &User,
@@ -40,10 +40,22 @@ pub async fn check_folder_permission(
     let Some(folder) = folder else {
         return Ok(Some(respond::not_found(messages::not_found("Thư mục"))));
     };
-    if folder.has_role(user, "admin").await? {
+    if folder.has_permission(user, permission).await? {
         return Ok(None);
     }
-    if folder.has_permission(user, permission).await? {
+    Ok(Some(respond::forbidden(messages::permission_denied())))
+}
+
+/// Nhu `check_folder_permission` nhung cho mot file: tinh ca quan he cap thang tren file. Tao, xoa va
+/// di chuyen la quyen tren thu muc chua file, khong dung ham nay.
+pub async fn check_file_permission(user: &User, file: &File, permission: &str) -> laravel::Result<Option<Response>> {
+    if user.has_role("admin").await? {
+        return Ok(None);
+    }
+    if Folder::find_alive(file.folder_id).await?.is_none() {
+        return Ok(Some(respond::not_found(messages::not_found("Thư mục"))));
+    }
+    if file.has_permission(user, permission).await? {
         return Ok(None);
     }
     Ok(Some(respond::forbidden(messages::permission_denied())))

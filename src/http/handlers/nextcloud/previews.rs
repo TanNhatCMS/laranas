@@ -30,7 +30,7 @@ pub async fn preview(Authenticated(user): Authenticated<User>, request: Request)
     };
     // Mục không đọc được: 404, không lộ sự tồn tại.
     let access = Access::load(&user).await?;
-    if !access.may(file.folder_id, |perms| perms.read) {
+    if !access.may_file(&file, |perms| perms.read) {
         return Ok(not_found());
     }
     let image = ThumbnailService::load_or_placeholder(&file).await;

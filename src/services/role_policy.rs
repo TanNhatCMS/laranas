@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use laravel::db;
 use serde::Serialize;
 
+use crate::services::access_grants::{self, Relation};
 use crate::services::permissions;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -53,7 +54,7 @@ impl RolePolicy {
         }
     }
 
-    /// Shared drive ma user giu `Folder.{root}.admin` tren folder goc (bo drive co goc trong thung rac).
+    /// Shared drive ma user la `admin` cua folder goc (bo drive co goc trong thung rac).
     pub async fn managed_drive_ids(user_id: u64) -> laravel::Result<HashSet<u64>> {
         let admin_folders = admin_folder_ids(user_id).await?;
         if admin_folders.is_empty() {
@@ -75,8 +76,7 @@ impl RolePolicy {
         Ok(ids)
     }
 
-    /// Manager_Scope cho Disk_Assignment: drive quan ly + folder user giu
-    /// `Folder.{id}.admin` truc tiep.
+    /// Manager_Scope cho Disk_Assignment: drive quan ly + folder user la `admin`.
     pub async fn managed_assignment_ids(user_id: u64) -> laravel::Result<HashSet<u64>> {
         let mut ids = Self::managed_drive_ids(user_id).await?;
         ids.extend(admin_folder_ids(user_id).await?);
@@ -84,17 +84,12 @@ impl RolePolicy {
     }
 }
 
-/// Folder id tu cac role `Folder.{id}.admin` (cung cach tach nhu `folder_role_ids`).
+/// Thu muc user la `admin`, cap thang hoac ke thua.
 async fn admin_folder_ids(user_id: u64) -> laravel::Result<HashSet<u64>> {
-    let names = permissions::role_names(user_id).await?;
-    Ok(names
-        .iter()
-        .filter_map(|role| {
-            let parts: Vec<&str> = role.split('.').collect();
-            if parts.len() < 3 || parts[0] != "Folder" || parts[2] != "admin" {
-                return None;
-            }
-            parts[1].parse::<u64>().ok()
-        })
+    Ok(access_grants::folder_relations(user_id)
+        .await?
+        .into_iter()
+        .filter(|(_, relation)| *relation == Relation::Admin)
+        .map(|(folder_id, _)| folder_id)
         .collect())
 }

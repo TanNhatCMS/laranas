@@ -10,7 +10,7 @@
 //! migration runs). Each case applies a random sequence of `ensure_role`,
 //! `assign_role`, `remove_role`, `give_permission_to_role` and direct grants
 //! (through the library registrar) and compares `has_role`, `has_permission`,
-//! `role_names`, `folder_permissions`, `users_with_role` and
+//! `role_names`, `users_with_role` and
 //! `roles_with_created_at` with an in-memory model on the same database. Never uses `laranas_test`. No SQL writes to the
 //! permission tables: all data goes through `permissions::*` or the registrar.
 
@@ -33,6 +33,11 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 const PERMISSION_MIGRATION: &str = "2024_07_18_205049_create_permission_tables";
 const CREATED_AT_MIGRATION: &str = "2026_12_06_000200_add_created_at_to_model_has_roles_table";
+/// Later migrations that read or reference the permission tables: an old database runs them with the new code.
+const NEEDS_PERMISSION_TABLES: [&str; 2] = [
+    "2026_12_30_000200_convert_folder_roles_to_access_grants",
+    "2026_12_30_000300_create_access_expirations_table",
+];
 
 const CASES: u32 = 15;
 const USERS: usize = 3;
@@ -45,8 +50,6 @@ const PERMS: [&str; 6] = [
     "Folder.2.read",
     "Folder.2.update",
 ];
-const FOLDERS: u64 = 3;
-const ACTIONS: [&str; 4] = ["create", "read", "update", "delete"];
 
 /// The old hand-written DDL of the five permission tables (copied from
 /// `tests/permissions_old_schema.rs`).
@@ -213,10 +216,6 @@ async fn apply(op: &Op, users: &[u64], model: &mut Model) -> Result<(), String> 
     Ok(())
 }
 
-fn flat(p: &app::services::permissions::FolderPermissions) -> [bool; 4] {
-    [p.create, p.read, p.update, p.delete]
-}
-
 async fn verify(users: &[u64], model: &Model) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let mut by_role: BTreeMap<usize, Vec<u64>> = BTreeMap::new();
@@ -272,18 +271,6 @@ async fn verify(users: &[u64], model: &Model) -> Result<(), String> {
             return Err(format!(
                 "roles_with_created_at(user {user}) names {dated_names:?} != model {expected_roles:?}"
             ));
-        }
-
-        for folder in 1..=FOLDERS {
-            let actual = flat(&library::folder_permissions(*user, folder).await.map_err(e)?);
-            let expected: [bool; 4] = std::array::from_fn(|a| {
-                model.has_role(u, 0) || model.has_permission(u, &format!("Folder.{folder}.{}", ACTIONS[a]))
-            });
-            if actual != expected {
-                return Err(format!(
-                    "folder_permissions(user {user}, folder {folder}): library={actual:?} model={expected:?}"
-                ));
-            }
         }
     }
 
@@ -351,7 +338,9 @@ async fn build_old_database(url: &str) -> Result<(), String> {
     let old = all
         .by_name()
         .into_iter()
-        .filter(|(name, _)| *name != CREATED_AT_MIGRATION && *name != PERMISSION_MIGRATION)
+        .filter(|(name, _)| {
+            *name != CREATED_AT_MIGRATION && *name != PERMISSION_MIGRATION && !NEEDS_PERMISSION_TABLES.contains(name)
+        })
         .map(|(_, migration)| *migration)
         .collect();
     let old = Migrations::__new(1, false, old);
@@ -378,8 +367,10 @@ async fn build_old_database(url: &str) -> Result<(), String> {
     .migrate(|_| {})
     .await
     .map_err(|e| format!("new migrations: {e:?}"))?;
-    if ran != 1 {
-        return Err(format!("expected only the created_at migration to run, ran {ran}"));
+    if ran != 1 + NEEDS_PERMISSION_TABLES.len() {
+        return Err(format!(
+            "expected only the created_at migration and the later ones that need the tables, ran {ran}"
+        ));
     }
     Ok(())
 }

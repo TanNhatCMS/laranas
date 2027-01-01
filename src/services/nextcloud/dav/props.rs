@@ -6,7 +6,7 @@ use laravel::db;
 use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
-use super::access::{Access, RootEntry};
+use super::access::{Access, RootEntry, RootFile};
 use super::xml::{NS_DAV, NS_NC, NS_OC, PropName, PropValue, Requested};
 use crate::models::{File, Folder, User};
 use crate::services::drive_views::DriveViews;
@@ -22,6 +22,7 @@ pub enum Item {
     Root {
         home_id: Option<u64>,
         entries: Vec<RootEntry>,
+        files: Vec<RootFile>,
     },
     Folder(Folder),
     File(File),
@@ -79,7 +80,7 @@ impl Listing {
         let mut file_ids = Vec::new();
         for item in items {
             match item {
-                Item::Root { home_id, entries } => {
+                Item::Root { home_id, entries, .. } => {
                     folder_ids.extend(home_id.iter().copied());
                     folder_ids.extend(entries.iter().map(|entry| entry.folder.id));
                 }
@@ -199,9 +200,10 @@ impl Listing {
     fn latest_root(&self, item: &Item) -> Option<Timestamp> {
         match item {
             Item::Root { home_id: Some(id), .. } => self.stats.get(id).and_then(|stat| stat.latest),
-            Item::Root { entries, .. } => entries
+            Item::Root { entries, files, .. } => entries
                 .iter()
                 .filter_map(|entry| self.stats.get(&entry.folder.id).and_then(|stat| stat.latest))
+                .chain(files.iter().map(|entry| entry.file.updated_at))
                 .max(),
             _ => None,
         }
@@ -210,10 +212,11 @@ impl Listing {
     fn size(&self, item: &Item) -> i64 {
         match item {
             Item::Root { home_id: Some(id), .. } => self.stats.get(id).map_or(0, |stat| stat.size),
-            Item::Root { entries, .. } => entries
+            Item::Root { entries, files, .. } => entries
                 .iter()
                 .filter_map(|entry| self.stats.get(&entry.folder.id))
                 .map(|stat| stat.size)
+                .chain(files.iter().map(|entry| entry.file.size))
                 .sum(),
             Item::Folder(folder) => self.stats.get(&folder.id).map_or(0, |stat| stat.size),
             Item::File(file) => file.size,
@@ -238,7 +241,7 @@ impl Listing {
             Item::Root { home_id: Some(id), .. } => {
                 format!("{id}h{}", digest(&format!("{:?}", self.stats.get(id))))
             }
-            Item::Root { entries, .. } => {
+            Item::Root { entries, files, .. } => {
                 let mut hashes = Vec::new();
                 for entry in entries {
                     if let Some(stat) = self.stats.get(&entry.folder.id) {
@@ -249,6 +252,11 @@ impl Listing {
                         ));
                     }
                 }
+                hashes.extend(
+                    files
+                        .iter()
+                        .map(|entry| format!("f{}v{}", entry.file.id, entry.file.version)),
+                );
                 format!("root{}", digest(&hashes.join("|")))
             }
         };
@@ -272,7 +280,11 @@ impl Listing {
             Item::Folder(folder) => (folder.id, false, false),
             Item::File(file) => (file.folder_id, true, false),
         };
-        let perms = self.access.permissions(folder_id);
+        let folder_perms = self.access.permissions(folder_id);
+        let perms = match item {
+            Item::File(file) => self.access.file_permissions(file),
+            _ => folder_perms,
+        };
         let mut text = String::new();
         if !is_root && self.access.is_folder_admin(folder_id) {
             text.push('R');
@@ -280,10 +292,11 @@ impl Listing {
         if perms.read || is_root {
             text.push('G');
         }
-        if perms.delete {
+        // Xóa, đổi tên và di chuyển là việc của folder chứa mục: chia sẻ thẳng một file không cho.
+        if folder_perms.delete {
             text.push('D');
         }
-        if perms.update {
+        if folder_perms.update {
             text.push_str("NV");
         }
         if is_file {

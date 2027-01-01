@@ -21,6 +21,8 @@ import StorageMeter from './StorageMeter';
 export interface NavLink {
     href: string;
     label: string;
+    /** Quyền hệ thống mở mục này cho người chưa đủ `minRole` của nhóm. */
+    permission?: string;
 }
 
 export interface NavGroup {
@@ -78,27 +80,33 @@ export const NAV_GROUPS: NavGroup[] = [
         minRole: 'admin',
         children: [
             { href: '/admin/dashboard', label: 'Quản trị hệ thống' },
-            { href: '/admin/users', label: 'Người dùng' },
+            { href: '/admin/users', label: 'Người dùng', permission: 'users.view' },
             { href: '/admin/roles', label: 'Vai trò' },
             { href: '/admin/permissions', label: 'Quyền hạn' },
-            { href: '/admin/shared-drives', label: 'Drive dùng chung' },
-            { href: '/admin/disks', label: 'Ổ đĩa' },
-            { href: '/admin/audit-log', label: 'Nhật ký kiểm toán' },
-            { href: '/admin/login-attempts', label: 'Lượt đăng nhập' },
-            { href: '/admin/maintenance', label: 'Bảo trì dữ liệu' },
-            { href: '/admin/redirect-rules', label: 'Quy tắc chuyển hướng' },
-            { href: '/admin/health', label: 'Sức khỏe hệ thống' },
+            { href: '/admin/shared-drives', label: 'Drive dùng chung', permission: 'drives.view' },
+            { href: '/admin/disks', label: 'Ổ đĩa', permission: 'disks.view' },
+            { href: '/admin/audit-log', label: 'Nhật ký kiểm toán', permission: 'audit.view' },
+            { href: '/admin/login-attempts', label: 'Lượt đăng nhập', permission: 'logins.view' },
+            { href: '/admin/maintenance', label: 'Bảo trì dữ liệu', permission: 'maintenance.view' },
+            { href: '/admin/redirect-rules', label: 'Quy tắc chuyển hướng', permission: 'redirects.view' },
+            { href: '/admin/health', label: 'Sức khỏe hệ thống', permission: 'health.view' },
         ],
     },
 ];
 
-export function navGroups(role: GlobalRole): NavGroup[] {
-    return NAV_GROUPS.filter((group) => canSee(role, group.minRole));
+export function navGroups(role: GlobalRole, permissions: string[] = []): NavGroup[] {
+    return NAV_GROUPS.flatMap((group) => {
+        if (canSee(role, group.minRole)) return [group];
+        const children = (group.children ?? []).filter((l) => l.permission && permissions.includes(l.permission));
+        return children.length > 0 ? [{ ...group, children }] : [];
+    });
 }
 
-/** Every href the header offers to `role`, in menu order. */
-export function navHrefs(role: GlobalRole): string[] {
-    return navGroups(role).flatMap((group) => (group.href ? [group.href] : (group.children ?? []).map((l) => l.href)));
+/** Every href the header offers to `role` with `permissions`, in menu order. */
+export function navHrefs(role: GlobalRole, permissions: string[] = []): string[] {
+    return navGroups(role, permissions).flatMap((group) =>
+        group.href ? [group.href] : (group.children ?? []).map((l) => l.href),
+    );
 }
 
 const ROLE_TAG: Record<GlobalRole, { text: string; color: string }> = {
@@ -107,8 +115,8 @@ const ROLE_TAG: Record<GlobalRole, { text: string; color: string }> = {
     member: { text: 'Thành viên', color: 'blue' },
 };
 
-function menuItems(role: GlobalRole): MenuProps['items'] {
-    return navGroups(role).map((group) =>
+function menuItems(role: GlobalRole, permissions?: string[]): MenuProps['items'] {
+    return navGroups(role, permissions).map((group) =>
         group.href
             ? { key: group.href, icon: group.icon, label: <Link href={group.href}>{group.label}</Link> }
             : {
@@ -124,9 +132,9 @@ function menuItems(role: GlobalRole): MenuProps['items'] {
 }
 
 /** The menu key matching the current URL: the longest href that prefixes the path (`/` only matches itself). */
-export function selectedKey(role: GlobalRole, url: string | undefined): string[] {
+export function selectedKey(role: GlobalRole, url: string | undefined, permissions?: string[]): string[] {
     const path = (url ?? '').split('?')[0] || '/';
-    const match = navHrefs(role)
+    const match = navHrefs(role, permissions)
         .filter((href) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`)))
         .sort((a, b) => b.length - a.length)[0];
     if (match) return [match];
@@ -218,8 +226,8 @@ export default function TopMenu() {
                         <nav aria-label="Điều hướng" className="min-w-0 flex-1">
                             <Menu
                                 mode="horizontal"
-                                items={menuItems(role)}
-                                selectedKeys={selectedKey(role, url)}
+                                items={menuItems(role, props.auth.permissions)}
+                                selectedKeys={selectedKey(role, url, props.auth.permissions)}
                                 style={{ borderBottom: 'none', lineHeight: '62px' }}
                             />
                         </nav>

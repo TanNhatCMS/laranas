@@ -408,7 +408,6 @@ async fn a_member_without_the_right_permission_is_refused(app: Application) -> l
     let member = User::factory().create().await?;
     let home = support::root_folder().await?;
     let documents = folder(Some(&home), "Docs").await?;
-    documents.init_authored_folder().await?;
     documents.assign_roles_to_user(&owner, "admin").await?;
     documents.assign_roles_to_user(&member, "viewer").await?;
     let stored = file(&documents, &owner, "a.txt", 12).await?;

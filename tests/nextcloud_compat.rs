@@ -46,10 +46,9 @@ async fn folder(parent: Option<&Folder>, name: &str) -> laravel::Result<Folder> 
     .await
 }
 
-/// Folder như tạo qua API: có role `Folder.{id}.*`, `admin` là folder admin.
+/// Folder như tạo qua API: `admin` là folder admin.
 async fn authored(parent: Option<&Folder>, name: &str, admin: &User) -> laravel::Result<Folder> {
     let folder = folder(parent, name).await?;
-    folder.init_authored_folder().await?;
     folder.assign_roles_to_user(admin, "admin").await?;
     Ok(folder)
 }

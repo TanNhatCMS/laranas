@@ -8,7 +8,7 @@
 //! - the foreign keys cascade on delete and `(name, guard_name)` is unique on
 //!   `roles` and `permissions`; every table has a primary key, whatever its name;
 //! - for generated scenarios, `assign_role`, `has_role`, `role_names` and
-//!   `folder_permissions` behave correctly. These go through `permissions::*`
+//!   `has_permission` behave correctly. These go through `permissions::*`
 //!   only, so they work with whatever index and primary-key names the library
 //!   generated.
 //!
@@ -337,14 +337,14 @@ async fn check_behavior(n: usize, c: &Case) -> Result<(), String> {
         return Err(format!("role_names {names:?}, expected {expected:?}"));
     }
 
-    let got = permissions::folder_permissions(user, folder).await.map_err(e)?;
-    let want = if c.admin { [true; 4] } else { c.grants };
-    if [got.create, got.read, got.update, got.delete] != want {
-        return Err(format!("folder_permissions {got:?}, expected {want:?}"));
-    }
-    let none = permissions::folder_permissions(other, folder).await.map_err(e)?;
-    if [none.create, none.read, none.update, none.delete] != [false; 4] {
-        return Err(format!("a user without roles got folder permissions: {none:?}"));
+    for (i, granted) in c.grants.iter().enumerate() {
+        let name = format!("Folder.{folder}.{}", NAMES[i]);
+        if permissions::has_permission(user, &name).await.map_err(e)? != *granted {
+            return Err(format!("has_permission {name} should be {granted}"));
+        }
+        if permissions::has_permission(other, &name).await.map_err(e)? {
+            return Err(format!("a user without roles got {name}"));
+        }
     }
 
     permissions::remove_role(user, &role).await.map_err(e)?;

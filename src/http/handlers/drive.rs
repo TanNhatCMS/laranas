@@ -4,7 +4,7 @@ use laravel::pagination::{self, Paginator};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::common::check_folder_permission;
+use crate::http::handlers::common::{check_file_permission, check_folder_permission};
 use crate::http::{respond, validate};
 use crate::models::{File, User};
 use crate::services::drive_views::{DriveViews, RECENT_PAGE_SIZE};
@@ -28,14 +28,14 @@ pub async fn set_star(Authenticated(user): Authenticated<User>, request: Request
     };
 
     if starred {
-        let folder_id = match kind {
+        let denied = match kind {
             ShareableKind::File => match File::find_alive(id).await? {
-                Some(file) => file.folder_id,
+                Some(file) => check_file_permission(&user, &file, "read").await?,
                 None => return Ok(respond::not_found(messages::not_found("Tập tin"))),
             },
-            ShareableKind::Folder => id,
+            ShareableKind::Folder => check_folder_permission(&user, id, "read", false).await?,
         };
-        if let Some(err) = check_folder_permission(&user, folder_id, "read", false).await? {
+        if let Some(err) = denied {
             return Ok(err);
         }
         DriveViews::star(user.id, kind, id).await?;

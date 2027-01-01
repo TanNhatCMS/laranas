@@ -382,7 +382,7 @@ Nhật ký hoạt động của user trên file và folder (`ActivityLogService`
 | Thùng rác | `deleted_at` của `files` và `folders` |
 | Phiên bản | `file_versions` |
 | Thumbnail | `ThumbnailService` |
-| Chia sẻ với user | vai trò `Folder.{id}.{admin\|editor\|viewer}` |
+| Chia sẻ với user | quan hệ `admin` / `editor` / `viewer` trong `access_grants` |
 | Chia sẻ bằng link | `share_links` |
 | Bình luận | `services::comments` |
 | Thông báo | `services`/handler `notifications` hiện có |
@@ -394,9 +394,9 @@ Quyền giữ nguyên ngữ nghĩa của API hiện có (`check_folder_permissio
 chỉ đổi hình thức trả lỗi:
 
 - Admin toàn cầu: thấy và làm được mọi thứ.
-- Folder admin (`Folder.{id}.admin`): đủ 4 quyền trên folder đó.
-- User khác: đủ 4 quyền theo permission `Folder.{id}.{create\|read\|update\|delete}`; **không
-  có vai trò nào trên folder thì không thấy folder**, kể cả khi được gán permission rời.
+- Folder admin (quan hệ `admin`, cấp thẳng hoặc kế thừa): đủ 4 quyền trên folder đó.
+- User khác: quyền theo quan hệ (`viewer` đọc; `editor` thêm tạo và sửa); **không có quan hệ nào
+  trên folder thì không thấy folder**. Tệp được chia sẻ riêng nằm ở gốc DAV của người nhận.
 - Mục không đọc được: 404 (không lộ sự tồn tại).
 - Thiếu quyền với mục đọc được: 403.
 

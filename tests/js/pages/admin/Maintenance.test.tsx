@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import Maintenance, { reportText } from '@/pages/admin/Maintenance';
 import { stubAntdBrowserApis } from '../../antdEnv';
 
+// `auth` mặc định là admin; test quyền đổi nó trước khi render.
+const page = vi.hoisted(() => ({ auth: { role: 'admin', permissions: [] as string[] } }));
+vi.mock('@inertiajs/react', () => ({ usePage: () => ({ props: { auth: page.auth }, url: '/admin/maintenance' }) }));
 vi.mock('@/components/AdminShell', () => ({
     default: ({ children, actions }: { children: ReactNode; actions?: ReactNode }) => (
         <>
@@ -35,6 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    page.auth = { role: 'admin', permissions: [] };
     cleanup();
     vi.unstubAllGlobals();
 });
@@ -67,4 +71,12 @@ it('maintenance summarises runs and queues a task', async () => {
             task: 'chunks:gc',
         }),
     );
+});
+
+it('maintenance hides the run button without maintenance.run', async () => {
+    page.auth = { role: 'member', permissions: ['maintenance.view'] };
+    responses['/api/v1/admin/maintenance/runs'] = { tasks: ['chunks:gc'], latest: {}, runs: [] };
+    render(<Maintenance />);
+    expect(await screen.findByText('Dọn chunk mồ côi')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Chạy ngay' })).toBeNull();
 });

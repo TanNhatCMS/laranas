@@ -6,7 +6,7 @@ use laravel::{Application, inertia, model};
 
 use crate::config::{NextcloudConfig, UploadConfig};
 use crate::http::guards::AuthFailure;
-use crate::http::middleware::{BearerSkipsForgery, HandleInertiaRequests, dav_methods};
+use crate::http::middleware::{BearerSkipsForgery, HandleInertiaRequests, dav_methods, watch_access};
 use crate::http::respond;
 use crate::models::User;
 use crate::routes;
@@ -118,6 +118,8 @@ pub fn configure() -> ApplicationBuilder {
             if config.section::<NextcloudConfig>().enabled {
                 middleware.append(dav_methods);
             }
+            // Ngoài mọi guard: 403 của route nào cũng được đếm, và nhật ký biết IP của request.
+            middleware.append(watch_access);
             crate::modules::csp::install(middleware, config);
             crate::modules::missing_pages::install(middleware, config);
             middleware.web(|web| {

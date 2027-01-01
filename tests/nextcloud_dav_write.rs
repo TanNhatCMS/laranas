@@ -6,6 +6,7 @@ mod support;
 
 use app::jobs::ThumbnailJob;
 use app::models::{File, Folder, UploadSession, User};
+use app::services::access_grants;
 use app::services::file_versions::FileVersionService;
 use app::services::nextcloud::{INSTANCE_ID, app_tokens::AppTokenService};
 use app::services::quota::QuotaService;
@@ -129,11 +130,9 @@ async fn mkcol_creates_a_folder_with_the_web_apis_side_effects(app: Application)
         .await
         .assert_status(201);
     let sub = alive_folder_named(shared.id, "Sub").await?.expect("Sub vừa tạo");
-    assert!(
-        member
-            .role_names()
-            .await?
-            .contains(&format!("Folder.{}.editor", sub.id)),
+    assert_eq!(
+        access_grants::folder_relation(member.id, sub.id).await?,
+        Some(access_grants::Relation::Editor),
         "member phải kế thừa editor trên thư mục con"
     );
 

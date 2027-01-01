@@ -14,7 +14,8 @@
 //! - actors without read access get 403 and no entries;
 //! - a nonexistent item gives 404 to non-admins.
 
-use app::models::{Folder, User};
+use app::models::User;
+use app::services::access_grants;
 use app::services::permissions;
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -128,11 +129,6 @@ async fn insert_folder(name: &str) -> laravel::Result<u64> {
         .scalar::<u64>()
         .await?
         .expect("folder id");
-    Folder::find_alive(id)
-        .await?
-        .expect("folder")
-        .init_authored_folder()
-        .await?;
     Ok(id)
 }
 
@@ -195,18 +191,34 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     match c.actor {
         Actor::Nobody => {}
         Actor::GlobalAdmin => permissions::assign_role(actor.id, "admin").await.map_err(e)?,
-        Actor::FolderAdmin => permissions::assign_role(actor.id, &format!("Folder.{folder}.admin"))
-            .await
-            .map_err(e)?,
-        Actor::FolderEditor => permissions::assign_role(actor.id, &format!("Folder.{folder}.editor"))
-            .await
-            .map_err(e)?,
-        Actor::FolderViewer => permissions::assign_role(actor.id, &format!("Folder.{folder}.viewer"))
-            .await
-            .map_err(e)?,
-        Actor::OtherFolderAdmin => permissions::assign_role(actor.id, &format!("Folder.{unrelated}.admin"))
-            .await
-            .map_err(e)?,
+        Actor::FolderAdmin => access_grants::add(
+            access_grants::Object::Folder(folder),
+            actor.id,
+            access_grants::Relation::Admin,
+        )
+        .await
+        .map_err(e)?,
+        Actor::FolderEditor => access_grants::add(
+            access_grants::Object::Folder(folder),
+            actor.id,
+            access_grants::Relation::Editor,
+        )
+        .await
+        .map_err(e)?,
+        Actor::FolderViewer => access_grants::add(
+            access_grants::Object::Folder(folder),
+            actor.id,
+            access_grants::Relation::Viewer,
+        )
+        .await
+        .map_err(e)?,
+        Actor::OtherFolderAdmin => access_grants::add(
+            access_grants::Object::Folder(unrelated),
+            actor.id,
+            access_grants::Relation::Admin,
+        )
+        .await
+        .map_err(e)?,
     }
 
     let (kind, model, real_id) = if c.file_subject {

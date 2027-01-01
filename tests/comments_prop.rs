@@ -9,7 +9,8 @@
 //! The stored comment must carry the author's id, the file's id, the trimmed
 //! body and a creation timestamp, and must appear in the file's comment list.
 
-use app::models::{Folder, User};
+use app::models::User;
+use app::services::access_grants::{self, Object, Relation};
 use app::services::permissions;
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -109,11 +110,6 @@ async fn insert_folder(name: &str) -> laravel::Result<u64> {
         .scalar::<u64>()
         .await?
         .expect("folder id");
-    Folder::find_alive(id)
-        .await?
-        .expect("folder")
-        .init_authored_folder()
-        .await?;
     Ok(id)
 }
 
@@ -143,13 +139,17 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let author = insert_user().await.map_err(e)?;
     let folder = insert_folder(&format!("folder-{tag}")).await.map_err(e)?;
     let file = insert_file(&format!("file-{tag}"), folder, owner.id).await.map_err(e)?;
-    let role = match c.actor {
-        Actor::GlobalAdmin => "admin".to_string(),
-        Actor::FolderAdmin => format!("Folder.{folder}.admin"),
-        Actor::FolderEditor => format!("Folder.{folder}.editor"),
-        Actor::FolderViewer => format!("Folder.{folder}.viewer"),
+    let relation = match c.actor {
+        Actor::GlobalAdmin => None,
+        Actor::FolderAdmin => Some(Relation::Admin),
+        Actor::FolderEditor => Some(Relation::Editor),
+        Actor::FolderViewer => Some(Relation::Viewer),
     };
-    permissions::assign_role(author.id, &role).await.map_err(e)?;
+    match relation {
+        None => permissions::assign_role(author.id, "admin").await,
+        Some(relation) => access_grants::add(Object::Folder(folder), author.id, relation).await,
+    }
+    .map_err(e)?;
 
     let sent = format!("{}{}{}", c.lead, c.core, c.trail);
     let (status, json) = post(

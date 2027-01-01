@@ -33,8 +33,6 @@ pub async fn seed_base(console: &mut Console, username: &str, password: &str) ->
         None => create_folder_with_id(console, 1, Folder::HOME_NAME, None).await?,
     };
 
-    // 4 permission + 3 role cua folder goc, gan admin cho user admin.
-    root.init_authored_folder().await?;
     root.assign_roles_to_user(&admin, "admin").await?;
     console.info("Da gan quyen admin tren folder goc cho user admin.");
     Ok((admin, root))
@@ -47,27 +45,28 @@ pub async fn seed_demo(console: &mut Console, password: &str, admin: &User, root
         let id = 2 + i;
         let name = format!("Demo {}", i + 1);
         let folder = create_folder_with_id(console, id, &name, Some(root.id)).await?;
-        // Folder vua insert hay tai dung deu can du `Folder.{id}.*`.
-        folder.init_authored_folder().await?;
+        // Home khong truyen quyen xuong: admin demo duoc cap tren tung folder.
+        folder.assign_roles_to_user(admin, "admin").await?;
     }
 
-    // Goi lai SAU khi folder demo da ton tai: `assign_roles_to_user`
-    // de quy xuong cac folder con dang ton tai luc goi, nen chi goi
-    // trong `seed_base` thi admin se thieu `Folder.2..11.admin`.
-    // Goi lai an toan vi `assign_role` bo qua role da co.
-    root.assign_roles_to_user(admin, "admin").await?;
     console.info("Da gan quyen admin tren cac folder demo cho user admin.");
 
-    // user1 -> Folder.2.admin, user2 -> Folder.3.editor,
-    // user3 -> Folder.4.viewer (theo DatabaseSeeder.php goc).
-    for (username, name, role) in [
-        ("user1", "Demo User 1", "Folder.2.admin"),
-        ("user2", "Demo User 2", "Folder.3.editor"),
-        ("user3", "Demo User 3", "Folder.4.viewer"),
+    // user1: admin cua Demo 1, user2: editor cua Demo 2, user3: viewer cua Demo 3
+    // (theo DatabaseSeeder.php goc).
+    for (username, name, folder_id, role) in [
+        ("user1", "Demo User 1", 2, "admin"),
+        ("user2", "Demo User 2", 3, "editor"),
+        ("user3", "Demo User 3", 4, "viewer"),
     ] {
         let user = ensure_user(console, username, name, password).await?;
-        user.assign_role(role).await?;
-        console.info(format!("Da gan role `{role}` cho user `{username}` (id={}).", user.id));
+        let Some(folder) = Folder::find_with_trashed(folder_id).await? else {
+            continue;
+        };
+        folder.assign_roles_to_user(&user, role).await?;
+        console.info(format!(
+            "Da gan role `{role}` tren folder {folder_id} cho user `{username}` (id={}).",
+            user.id
+        ));
     }
     Ok(())
 }

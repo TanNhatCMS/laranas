@@ -56,9 +56,20 @@ pub async fn propfind(
                 .iter()
                 .map(|entry| (Item::Folder(entry.folder.clone()), vec![entry.name.clone()], true))
                 .collect();
-            items.push((Item::Root { home_id, entries }, Vec::new(), true));
+            let files = access.root_files().await?;
+            let shared: Vec<_> = files
+                .iter()
+                .map(|entry| (Item::File(entry.file.clone()), vec![entry.name.clone()], false))
+                .collect();
+            let root = Item::Root {
+                home_id,
+                entries,
+                files,
+            };
+            items.push((root, Vec::new(), true));
             if depth == Depth::One {
                 items.extend(listed);
+                items.extend(shared);
             }
         }
         Target::Folder(folder) => {

@@ -13,6 +13,7 @@
 //! authorized actors must not get 403.
 
 use app::models::User;
+use app::services::access_grants;
 use app::services::permissions;
 use app::services::share_links::{ShareLinkService, ShareableKind};
 use laravel::db;
@@ -175,15 +176,27 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         Actor::Owner | Actor::Nobody => {}
         Actor::GlobalAdmin => permissions::assign_role(actor.id, "admin").await.map_err(e)?,
         // The file's parent folder is `sub`, which is also the folder target.
-        Actor::FolderAdmin => permissions::assign_role(actor.id, &format!("Folder.{sub}.admin"))
-            .await
-            .map_err(e)?,
-        Actor::FolderNonAdminRole => permissions::assign_role(actor.id, &format!("Folder.{sub}.editor"))
-            .await
-            .map_err(e)?,
-        Actor::OtherFolderAdmin => permissions::assign_role(actor.id, &format!("Folder.{unrelated}.admin"))
-            .await
-            .map_err(e)?,
+        Actor::FolderAdmin => access_grants::add(
+            access_grants::Object::Folder(sub),
+            actor.id,
+            access_grants::Relation::Admin,
+        )
+        .await
+        .map_err(e)?,
+        Actor::FolderNonAdminRole => access_grants::add(
+            access_grants::Object::Folder(sub),
+            actor.id,
+            access_grants::Relation::Editor,
+        )
+        .await
+        .map_err(e)?,
+        Actor::OtherFolderAdmin => access_grants::add(
+            access_grants::Object::Folder(unrelated),
+            actor.id,
+            access_grants::Relation::Admin,
+        )
+        .await
+        .map_err(e)?,
     }
 
     let authorized = match c.actor {

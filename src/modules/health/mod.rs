@@ -5,7 +5,7 @@ pub mod routes;
 mod service;
 
 pub use config::{HealthSettings, configure};
-pub use service::{LaravelRedisProbe, StorageDisksCheck, factory, latest_snapshot, should_notify};
+pub use service::{AccessDenialsCheck, LaravelRedisProbe, StorageDisksCheck, factory, latest_snapshot, should_notify};
 
 use laravel::config::Config;
 use laravel::schedule::Schedule;

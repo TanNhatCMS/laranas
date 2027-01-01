@@ -19,7 +19,7 @@
 
 use std::collections::BTreeSet;
 
-use app::models::{Folder, User};
+use app::models::User;
 use app::services::permissions;
 use app::services::quota::QuotaService;
 use app::services::upload_paths::parse_relative_path;
@@ -98,11 +98,6 @@ async fn insert_root(name: &str) -> laravel::Result<u64> {
         .scalar::<u64>()
         .await?
         .expect("folder id");
-    Folder::find_alive(id)
-        .await?
-        .expect("folder")
-        .init_authored_folder()
-        .await?;
     Ok(id)
 }
 

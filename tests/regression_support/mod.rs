@@ -6,7 +6,7 @@
 //! the same approach as `share_link_manage_auth_prop.rs`.
 #![allow(dead_code)]
 
-use app::models::{Folder, User};
+use app::models::User;
 use app::services::permissions;
 use laravel::Application;
 use laravel::db;
@@ -67,7 +67,7 @@ pub async fn make_admin(username: &str) -> User {
     user
 }
 
-/// Root folder with the author roles initialised (like `activity_logging_prop`).
+/// Root folder (like `activity_logging_prop`).
 pub async fn make_root(name: &str) -> u64 {
     db::query!(
         "INSERT INTO folders (name, folder_id, created_at, updated_at) \
@@ -76,19 +76,11 @@ pub async fn make_root(name: &str) -> u64 {
     .insert()
     .await
     .expect("insert folder");
-    let id = db::query!("SELECT id FROM folders WHERE name = {name}")
+    db::query!("SELECT id FROM folders WHERE name = {name}")
         .scalar::<u64>()
         .await
         .expect("select folder")
-        .expect("folder id");
-    Folder::find_alive(id)
-        .await
-        .expect("find folder")
-        .expect("folder")
-        .init_authored_folder()
-        .await
-        .expect("init folder");
-    id
+        .expect("folder id")
 }
 
 /// POST as `actor` (session bypass via `acting_as`); returns `(status, body)`.

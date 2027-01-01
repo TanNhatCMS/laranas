@@ -114,7 +114,7 @@ pub async fn copy_item(request: &Request, access: &Access, target: Target, owner
     let overwrite = overwrite(request);
     match target {
         Target::File(file) => {
-            if !access.may(file.folder_id, |perms| perms.read) {
+            if !access.may_file(&file, |perms| perms.read) {
                 return Err(CompatError::Forbidden(messages::permission_denied()).into());
             }
             if !access.may(dest.parent.id, |perms| perms.create) {
@@ -388,19 +388,14 @@ async fn move_folder(access: &Access, folder: Folder, dest: &Destination) -> lar
                 "Không thể di chuyển gốc của một drive dùng chung.".to_string(),
             )));
         }
+        let before = folder.relation_of(user).await?;
         if QuotaService::move_folder_tree(folder.id, dest.parent.id, &dest.name)
             .await?
             .is_some()
         {
             return Ok(Err(CompatError::InsufficientStorage));
         }
-        // Thư mục chuyển đi kế thừa thành viên của cha mới, như đường web.
-        if let Some(old_id) = old_parent
-            && let Some(old) = Folder::find_with_trashed(old_id).await?
-        {
-            folder.drop_inherited_roles(&old, user).await?;
-        }
-        folder.assign_role_after_create(&dest.parent).await?;
+        folder.keep_mover_access(user, before).await?;
         Ok(Ok(()))
     })
     .await?;

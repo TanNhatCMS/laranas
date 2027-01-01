@@ -38,6 +38,11 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 const PERMISSION_MIGRATION: &str = "2024_07_18_205049_create_permission_tables";
 const CREATED_AT_MIGRATION: &str = "2026_12_06_000200_add_created_at_to_model_has_roles_table";
+/// Later migrations that read or reference the permission tables: an old database runs them with the new code.
+const NEEDS_PERMISSION_TABLES: [&str; 2] = [
+    "2026_12_30_000200_convert_folder_roles_to_access_grants",
+    "2026_12_30_000300_create_access_expirations_table",
+];
 
 const TABLES: &[&str] = &[
     "roles",
@@ -264,13 +269,15 @@ async fn migration_names(db: &Connection) -> Vec<String> {
     names
 }
 
-/// Every migration except the `created_at` one is "old" (the permission
+/// Every migration except the `created_at` one and those that need the tables is "old" (the permission
 /// migration is recorded by hand, its tables come from the legacy DDL).
 fn old_migrations(all: &Migrations) -> Migrations {
     let old = all
         .by_name()
         .into_iter()
-        .filter(|(name, _)| *name != CREATED_AT_MIGRATION && *name != PERMISSION_MIGRATION)
+        .filter(|(name, _)| {
+            *name != CREATED_AT_MIGRATION && *name != PERMISSION_MIGRATION && !NEEDS_PERMISSION_TABLES.contains(name)
+        })
         .map(|(_, migration)| *migration)
         .collect();
     Migrations::__new(1, false, old)
@@ -343,8 +350,10 @@ async fn check(db: &Connection, postgres: bool) -> Result<(), String> {
         .await,
         "new migrations",
     )?;
-    if ran != 1 {
-        return Err(format!("expected only the created_at migration to run, ran {ran}"));
+    if ran != 1 + NEEDS_PERMISSION_TABLES.len() {
+        return Err(format!(
+            "expected only the created_at migration and the later ones that need the tables, ran {ran}"
+        ));
     }
 
     let schema_after = schema_snapshot(db, postgres).await;
@@ -370,9 +379,9 @@ async fn check(db: &Connection, postgres: bool) -> Result<(), String> {
     if count(&names_after, CREATED_AT_MIGRATION) != 1 {
         return Err(format!("expected one `{CREATED_AT_MIGRATION}` row: {names_after:?}"));
     }
-    if names_after.len() != names_before.len() + 1 {
+    if names_after.len() != names_before.len() + 1 + NEEDS_PERMISSION_TABLES.len() {
         return Err(format!(
-            "expected exactly one new migrations row: {names_before:?} -> {names_after:?}"
+            "expected one new migrations row per migration that ran: {names_before:?} -> {names_after:?}"
         ));
     }
     Ok(())

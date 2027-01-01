@@ -664,8 +664,6 @@ async fn create_folder(parent: &Folder, name: &str) -> laravel::Result<Folder> {
             permission: parent.permission.clone(),
         })
         .await?;
-        folder.init_authored_folder().await?;
-        folder.assign_role_after_create(parent).await?;
         Changes::record_folder(None, ChangeAction::Created, &folder, None).await?;
         Ok(folder)
     }))

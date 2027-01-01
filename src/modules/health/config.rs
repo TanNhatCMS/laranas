@@ -12,6 +12,9 @@ pub struct HealthSettings {
     pub secret_token: Option<String>,
     #[env("HEALTH_DEBUG_MODE_EXPECTED", default = false)]
     pub debug_mode_expected: bool,
+    /// One user or one network refused (403) this many times within an hour raises a warning; 0 turns it off.
+    #[env("ACCESS_DENIALS_WARN_PER_HOUR", default = 50)]
+    pub access_denials_warn_per_hour: u32,
 }
 
 /// Runs after the provider defaults. The library endpoints would protect every

@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import AdminDisks from '@/pages/AdminDisks';
 import { stubAntdBrowserApis } from '../antdEnv';
 
+// `auth` mặc định là admin; test quyền đổi nó trước khi render.
+const page = vi.hoisted(() => ({ auth: { role: 'admin', permissions: [] as string[] } }));
+vi.mock('@inertiajs/react', () => ({ usePage: () => ({ props: { auth: page.auth }, url: '/admin/disks' }) }));
 vi.mock('@/components/AdminShell', () => ({
     default: ({ actions, children }: { actions?: ReactNode; children: ReactNode }) => (
         <>
@@ -61,6 +64,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    page.auth = { role: 'admin', permissions: [] };
     cleanup();
     vi.unstubAllGlobals();
 });
@@ -308,4 +312,12 @@ describe('AdminDisks tier', () => {
             tier: 'hot',
         });
     });
+});
+
+it('shows disks read-only to a disks.view holder', async () => {
+    page.auth = { role: 'member', permissions: ['disks.view'] };
+    render(<AdminDisks />);
+    expect(await screen.findByText('Archive')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText('Quản lý dữ liệu')).toBeNull();
 });

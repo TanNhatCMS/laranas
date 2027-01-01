@@ -102,12 +102,22 @@ pub async fn resolve(access: &Access, segments: &[String]) -> laravel::Result<Ta
     let Some((first, rest)) = segments.split_first() else {
         return Ok(Target::Root);
     };
-    let entry = access
+    let Some(entry) = access
         .root_entries()
         .await?
         .into_iter()
         .find(|entry| entry.name == *first)
-        .ok_or_else(not_found)?;
+    else {
+        let shared = access
+            .root_files()
+            .await?
+            .into_iter()
+            .find(|entry| entry.name == *first);
+        return match shared {
+            Some(entry) if rest.is_empty() => Ok(Target::File(entry.file)),
+            _ => Err(not_found().into()),
+        };
+    };
     let mut folder = entry.folder;
     let (parents, last) = rest.split_at(rest.len().saturating_sub(1));
     for name in parents {

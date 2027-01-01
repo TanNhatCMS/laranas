@@ -12,18 +12,20 @@ use crate::http::handlers::common::required_id;
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, User};
 use crate::modules::suspicious_login::{self, LoginFailure, Monitor};
+use crate::services::access_grants;
 use crate::services::role_policy::{GlobalRole, RolePolicy};
 use crate::services::search::{ContentIndex, SearchFilters};
+use crate::services::system_permissions::{self as sys, SystemAccess};
 use crate::services::{accents, drive_views, jwt, messages, permissions};
 
-/// POST /api/v1/auth/register — chi admin. Tra 201 envelope
+/// POST /api/v1/auth/register — can quyen `users.manage`. Tra 201 envelope
 /// `respondWithToken` (co `access_token`/`token_type`/`expires_in`).
 pub async fn register(
     Authenticated(admin): Authenticated<User>,
     jwt_config: Section<JwtConfig>,
     request: Request,
 ) -> respond::ApiResult {
-    if !admin.has_role("admin").await? {
+    if !sys::allows(admin.id, sys::USERS_MANAGE).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;
@@ -311,23 +313,13 @@ pub async fn my_folders(Authenticated(user): Authenticated<User>, request: Reque
         return Ok(respond::ok(json!({ "folders": paginator })));
     }
 
-    // Non-admin: parse role `Folder.{id}.{name}`; `count < 3 -> skip`.
-    let roles = user.role_names().await?;
-    let mut list_roles: Vec<(u64, String)> = Vec::new();
-    let mut folder_ids: Vec<u64> = Vec::new();
-    for role in &roles {
-        let parts: Vec<&str> = role.split('.').collect();
-        if parts.len() < 3 {
-            continue;
-        }
-        let Ok(folder_id) = parts[1].parse::<u64>() else {
-            continue;
-        };
-        if !folder_ids.contains(&folder_id) {
-            list_roles.push((folder_id, parts[2].to_string()));
-            folder_ids.push(folder_id);
-        }
-    }
+    let mut list_roles: Vec<(u64, &'static str)> = access_grants::folder_relations(user.id)
+        .await?
+        .into_iter()
+        .map(|(folder_id, relation)| (folder_id, relation.as_str()))
+        .collect();
+    list_roles.sort_unstable();
+    let folder_ids: Vec<u64> = list_roles.iter().map(|(folder_id, _)| *folder_id).collect();
 
     let mut folders_json = Vec::new();
     for (folder_id, role_name) in &list_roles {
@@ -446,18 +438,12 @@ pub async fn trash(Authenticated(user): Authenticated<User>) -> respond::ApiResu
             !matches!(parent, Some(pid) if trashed_ids.contains(&pid))
         });
     } else {
-        let roles = user.role_names().await?;
+        let mut readable: Vec<u64> = access_grants::folder_relations(user.id).await?.into_keys().collect();
+        readable.sort_unstable();
         let mut seen_folder_ids: Vec<u64> = Vec::new();
         let mut seen_file_ids: Vec<u64> = Vec::new();
         let mut trashed_ids: Vec<u64> = Vec::new();
-        for role in &roles {
-            let parts: Vec<&str> = role.split('.').collect();
-            if parts.len() < 2 {
-                continue;
-            }
-            let Ok(folder_id) = parts[1].parse::<u64>() else {
-                continue;
-            };
+        for folder_id in readable {
             let Some(folder) = Folder::find_with_trashed(folder_id).await? else {
                 continue;
             };
@@ -515,10 +501,13 @@ pub(crate) fn user_with_role(user: &User, admins: &HashSet<u64>, managers: &Hash
     value
 }
 
-/// POST /api/v1/admin/list-user — chi admin. `get_all=1` -> tat ca, khong thi
+/// POST /api/v1/admin/list-user — can quyen xem nguoi dung, quan ly drive hoac xem nhat ky. `get_all=1` -> tat ca, khong thi
 /// paginate 10.
 pub async fn list_users(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !admin.has_role("admin").await? {
+    if !SystemAccess::of(admin.id)
+        .await?
+        .allows_any(&[sys::USERS_VIEW, sys::DRIVES_MANAGE, sys::AUDIT_VIEW])
+    {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;
@@ -549,12 +538,12 @@ pub async fn list_users(Authenticated(admin): Authenticated<User>, request: Requ
     ))
 }
 
-/// POST /api/v1/admin/edit-user — chi admin.
+/// POST /api/v1/admin/edit-user — can quyen `users.manage`.
 /// DOI SO VOI GOC: goc `unset($user->username)` khi edit admin (chi lam
 /// response thieu field, khong doi DB); ban nay bo qua field username khi
 /// edit admin va response van du username.
 pub async fn edit_user(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !admin.has_role("admin").await? {
+    if !sys::allows(admin.id, sys::USERS_MANAGE).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;
@@ -564,6 +553,9 @@ pub async fn edit_user(Authenticated(admin): Authenticated<User>, request: Reque
     let Some(mut target) = User::find(id).await? else {
         return Ok(respond::bad_request(messages::not_found("Người dùng")));
     };
+    if !sys::may_manage_account(admin.id, id).await? {
+        return Ok(respond::forbidden(messages::protected_account()));
+    }
 
     let Some(name) = validate::as_str(&body, "name") else {
         return Ok(respond::bad_request(messages::required("Họ và tên")));
@@ -624,9 +616,9 @@ pub async fn edit_user(Authenticated(admin): Authenticated<User>, request: Reque
     ))
 }
 
-/// POST /api/v1/admin/delete-user — chi admin; khong duoc xoa admin.
+/// POST /api/v1/admin/delete-user — can quyen `users.manage`; khong duoc xoa admin.
 pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !admin.has_role("admin").await? {
+    if !sys::allows(admin.id, sys::USERS_MANAGE).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;
@@ -636,6 +628,9 @@ pub async fn delete_user(Authenticated(admin): Authenticated<User>, request: Req
     let Some(target) = User::find(id).await? else {
         return Ok(respond::bad_request(messages::not_found("Người dùng")));
     };
+    if !sys::may_manage_account(admin.id, id).await? {
+        return Ok(respond::forbidden(messages::protected_account()));
+    }
     if target.has_role("admin").await? {
         return Ok(respond::bad_request(messages::cannot_delete("Admin")));
     }
@@ -737,16 +732,10 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
         };
         folders.extend(found);
     } else {
-        let roles = user.role_names().await?;
+        let mut readable: Vec<u64> = access_grants::folder_relations(user.id).await?.into_keys().collect();
+        readable.sort_unstable();
         let wanted = accents::search_key(name);
-        for role in &roles {
-            let parts: Vec<&str> = role.split('.').collect();
-            if parts.len() < 2 {
-                continue;
-            }
-            let Ok(folder_id) = parts[1].parse::<u64>() else {
-                continue;
-            };
+        for folder_id in readable {
             let folder = if is_trashed {
                 Folder::find_with_trashed(folder_id).await?
             } else {
@@ -790,6 +779,25 @@ pub async fn search_file(Authenticated(user): Authenticated<User>, request: Requ
             {
                 seen_folder_ids.push(folder.id);
                 folders.push(folder);
+            }
+        }
+        // Tep duoc chia se thang nam trong thu muc user khong vao duoc.
+        let shared: Vec<u64> = access_grants::file_relations(user.id).await?.into_keys().collect();
+        if !shared.is_empty() && !is_trashed {
+            let found = File::query()
+                .filter(
+                    File::deleted_at.is_null()
+                        & File::id.is_in(&shared)
+                        & (File::name.contains(name) | File::path.contains(name)),
+                )
+                .order_by(File::id)
+                .get()
+                .await?;
+            for file in found {
+                if !seen_file_ids.contains(&file.id) {
+                    seen_file_ids.push(file.id);
+                    files.push(file);
+                }
             }
         }
     }

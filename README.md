@@ -18,7 +18,7 @@ File manager kiểu NAS, dùng qua giao diện web: quản lý file, thư mục,
 - Tìm kiếm không phân biệt dấu tiếng Việt, lọc theo loại, thời gian, chủ sở hữu; chỉ mục nội dung txt/pdf/docx (tùy chọn).
 - Thumbnail và xem trước ảnh, tạo bằng queue và tối ưu PNG.
 - Lưu trữ nhiều ổ đĩa: local, S3 tương thích, SFTP, WebDAV, FTP; quy tắc đặt file, chuyển file giữa các ổ, index dữ liệu có sẵn trên ổ và gán cho user, phân tầng `hot`/`cold`, kiểm tra sức khỏe, quota theo user và theo Drive dùng chung (`/admin/disks`).
-- Phân quyền: vai trò toàn cục `member` / `manager` / `admin` và vai trò theo thư mục (`Folder.{id}.{role}`), kế thừa xuống thư mục con.
+- Phân quyền: vai trò toàn cục `member` / `manager` / `admin` và quan hệ trên từng thư mục và tệp (xem, chỉnh sửa, quản trị; có thể đặt hạn), kế thừa xuống bên dưới trừ khi thư mục con bật "Giới hạn truy cập".
 - Bảo mật: JWT hai token cho API kèm session cho web; CSRF; CSP; phát hiện đăng nhập khả nghi kèm lịch sử đăng nhập; nhật ký hoạt động và audit log; health check `/up` và `/health`.
 - Quản trị: user, ổ đĩa, health, dashboard widget theo vai trò, thông báo trong app.
 

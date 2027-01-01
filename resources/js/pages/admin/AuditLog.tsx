@@ -12,6 +12,8 @@ export interface AuditEntry {
     subject_id: number | null;
     causer: { id: number; name: string | null; username: string | null } | null;
     properties: unknown;
+    /** Chỉ có ở các thay đổi về quyền. */
+    ip?: string | null;
     created_at: string;
 }
 
@@ -38,6 +40,7 @@ export const ACTION_LABELS: Record<string, string> = {
     updated: 'Ghi đè nội dung',
     shared: 'Chia sẻ',
     share_revoked: 'Thu hồi chia sẻ',
+    access_restricted: 'Đổi giới hạn truy cập',
     downloaded: 'Tải xuống',
     role_changed: 'Đổi vai trò',
     account_created: 'Tạo tài khoản',
@@ -52,6 +55,8 @@ export const ACTION_LABELS: Record<string, string> = {
     role_renamed: 'Đổi tên vai trò',
     role_permissions_synced: 'Gán quyền cho vai trò',
     role_deleted: 'Xóa vai trò',
+    user_access_changed: 'Đổi vai trò/quyền hệ thống của người dùng',
+    user_access_expired: 'Vai trò/quyền hệ thống hết hạn',
     permission_created: 'Tạo quyền',
     permission_renamed: 'Đổi tên quyền',
     permission_deleted: 'Xóa quyền',
@@ -75,11 +80,33 @@ export function subjectLabel(entry: AuditEntry): string {
     return `${model} #${entry.subject_id}`;
 }
 
-function propertiesText(value: unknown): string {
+function valueText(value: unknown): string {
+    if (value === null || value === undefined) return '—';
+    if (typeof value === 'boolean') return value ? 'có' : 'không';
+    if (Array.isArray(value)) return value.length === 0 ? '—' : value.map(valueText).join(', ');
+    if (typeof value !== 'object') return typeof value === 'string' ? value : JSON.stringify(value);
+    const parts = Object.entries(value).map(([key, part]) => `${PROPERTY_LABELS[key] ?? key}: ${valueText(part)}`);
+    return parts.length === 0 ? '—' : parts.join('; ');
+}
+
+const PROPERTY_LABELS: Record<string, string> = {
+    roles: 'vai trò',
+    permissions: 'quyền',
+    expires_at: 'hạn',
+};
+
+/** Chi tiết một dòng; thay đổi có `old`/`new` thì hiện dạng "trước → sau". */
+export function propertiesText(value: unknown): string {
     if (value === null || value === undefined) return '';
-    if (Array.isArray(value) && value.length === 0) return '';
-    if (typeof value === 'object' && Object.keys(value as object).length === 0) return '';
-    return JSON.stringify(value);
+    if (typeof value === 'object' && Object.keys(value).length === 0) return '';
+    if (typeof value !== 'object' || Array.isArray(value) || !('old' in value && 'new' in value)) {
+        return JSON.stringify(value);
+    }
+    const { old, new: next, user_id, user_name, ...rest } = value as Record<string, unknown>;
+    const who = user_name ? `${valueText(user_name)}: ` : user_id ? `Người dùng #${valueText(user_id)}: ` : '';
+    const kept = Object.fromEntries(Object.entries(rest).filter(([, part]) => part !== null));
+    const more = Object.keys(kept).length > 0 ? ` (${valueText(kept)})` : '';
+    return `${who}${valueText(old)} → ${valueText(next)}${more}`;
 }
 
 /** Ngày `YYYY-MM-DD` từ ô chọn ngày thành RFC 3339 theo giờ máy; `end` lấy hết ngày đó. */
@@ -229,6 +256,7 @@ export default function AuditLog() {
                         },
                         { title: 'Đối tượng', key: 'subject', render: (_, entry) => subjectLabel(entry) },
                         { title: 'Chi tiết', key: 'details', render: (_, entry) => propertiesText(entry.properties) },
+                        { title: 'Địa chỉ IP', key: 'ip', render: (_, entry) => entry.ip ?? '—' },
                     ]}
                 />
             )}

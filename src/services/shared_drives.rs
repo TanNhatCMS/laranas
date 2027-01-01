@@ -1,8 +1,8 @@
 //! Shared drive (Req 14.1-14.3).
 //!
 //! - Drive co mot folder goc rieng (`shared_drives.root_folder_id`), tao duoi
-//!   folder Home (`Folder::home`). Quyen thanh vien dung quy uoc `Folder.{id}.{role}`
-//!   tren folder goc va lan xuong cay (Folder::assign_roles_to_user).
+//!   folder Home (`Folder::home`). Thanh vien la quan he tren folder goc
+//!   (`services::access_grants`), ca cay ke thua.
 //! - Noi dung thuoc ve drive, khong thuoc thanh vien: go thanh vien chi go
 //!   role (file giu nguyen); xoa user goi `detach_user` truoc de chuyen
 //!   `files.user_id` / `file_versions.created_by` / `shared_drives.created_by`
@@ -15,6 +15,7 @@ use laravel::model::create;
 use serde_json::{Value, json};
 
 use crate::models::{Folder, ROLES, User};
+use crate::services::access_grants::{self, Relation};
 use crate::services::permissions;
 use crate::services::quota::QuotaService;
 
@@ -110,8 +111,7 @@ impl SharedDriveService {
                 permission: "create,read,update,delete".to_string(),
             })
             .await?;
-            root.init_authored_folder().await?;
-            root.assign_roles_to_user(created_by, "admin").await?;
+            root.grant_author(created_by).await?;
             let root_id = root.id;
             db::query!(
                 "INSERT INTO shared_drives (name, root_folder_id, created_by, created_at, updated_at) \
@@ -186,12 +186,7 @@ impl SharedDriveService {
 
     /// Role hien tai cua user tren folder goc drive.
     pub async fn member_role(root: &Folder, user: &User) -> laravel::Result<Option<&'static str>> {
-        for role in ROLES {
-            if root.has_role(user, role).await? {
-                return Ok(Some(role));
-            }
-        }
-        Ok(None)
+        Ok(root.relation_of(user).await?.map(Relation::as_str))
     }
 
     /// Thanh vien `{admin, editors, viewers}` cua folder goc.
@@ -210,15 +205,11 @@ impl SharedDriveService {
 
     /// Nguoi giu role `admin` tren folder goc cua it nhat mot drive.
     pub async fn drive_admin_ids() -> laravel::Result<HashSet<u64>> {
-        let roles: Vec<String> = Self::list()
-            .await?
-            .iter()
-            .map(|drive| format!("Folder.{}.admin", drive.root_folder_id))
-            .collect();
-        permissions::user_ids_with_any_role(&roles).await
+        let roots: Vec<u64> = Self::list().await?.iter().map(|drive| drive.root_folder_id).collect();
+        access_grants::user_ids_on_folders(&roots, &[Relation::Admin]).await
     }
 
-    /// Them thanh vien voi mot role (de quy xuong cay folder cua drive).
+    /// Them thanh vien voi mot role; ca cay cua drive ke thua.
     pub async fn add_member(drive_id: u64, user_id: u64, role: &str) -> Result<(), DriveError> {
         if !ROLES.contains(&role) {
             return Err(DriveError::InvalidRole);
@@ -232,25 +223,15 @@ impl SharedDriveService {
         Ok(())
     }
 
-    /// Doi role thanh vien: go moi role cu, gan role moi (khac role cu thi moi doi).
+    /// Doi role thanh vien; ha quyen thi quan he manh hon cap rieng trong drive cung ha theo.
     pub async fn change_role(drive_id: u64, user_id: u64, role: &str) -> Result<(), DriveError> {
-        if !ROLES.contains(&role) {
-            return Err(DriveError::InvalidRole);
-        }
+        let relation = Relation::parse(role).ok_or(DriveError::InvalidRole)?;
         let (_, root) = Self::root_of(drive_id).await?;
         let user = User::find(user_id).await?.ok_or(DriveError::UserNotFound)?;
         if Self::member_role(&root, &user).await?.is_none() {
             return Err(DriveError::NotMember);
         }
-        db::transaction(async |_tx| {
-            for other in ROLES {
-                if other != role {
-                    root.remove_roles_from_user(&user, other).await?;
-                }
-            }
-            root.assign_roles_to_user(&user, role).await
-        })
-        .await?;
+        access_grants::replace(root.id, user.id, relation, None, None).await?;
         Ok(())
     }
 
@@ -261,13 +242,7 @@ impl SharedDriveService {
         if Self::member_role(&root, &user).await?.is_none() {
             return Err(DriveError::NotMember);
         }
-        db::transaction(async |_tx| {
-            for role in ROLES {
-                root.remove_roles_from_user(&user, role).await?;
-            }
-            Ok(())
-        })
-        .await?;
+        access_grants::revoke_tree(root.id, user.id, None).await?;
         Ok(())
     }
 

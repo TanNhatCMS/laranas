@@ -165,7 +165,6 @@ async fn comments_of_a_hidden_file_or_other_author_are_not_found(app: Applicatio
     let member = User::factory().create().await?;
     let home = support::root_folder().await?;
     let docs = folder(Some(&home), "Docs").await?;
-    docs.init_authored_folder().await?;
     docs.assign_roles_to_user(&owner, "admin").await?;
     docs.assign_roles_to_user(&member, "viewer").await?;
     let stored = file(&docs, &owner, "note.txt").await?;

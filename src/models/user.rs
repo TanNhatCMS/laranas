@@ -50,11 +50,6 @@ impl User {
     pub async fn role_names(&self) -> laravel::Result<Vec<String>> {
         permissions::role_names(self.id).await
     }
-
-    /// Bo 4 quyen cua user tren mot folder.
-    pub async fn folder_permissions(&self, folder_id: u64) -> laravel::Result<permissions::FolderPermissions> {
-        permissions::folder_permissions(self.id, folder_id).await
-    }
 }
 
 #[factory(User)]

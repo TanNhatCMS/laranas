@@ -257,6 +257,9 @@ async fn collect_items(access: &Access) -> laravel::Result<Vec<(Item, Vec<String
         for entry in access.root_entries().await? {
             walk(access, entry.folder, vec![entry.name.clone()], &mut out).await?;
         }
+        for entry in access.root_files().await? {
+            out.push((Item::File(entry.file), vec![entry.name]));
+        }
     }
     Ok(out)
 }

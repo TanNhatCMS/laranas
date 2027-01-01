@@ -8,8 +8,8 @@ use crate::http::{respond, validate};
 use crate::models::User;
 use crate::services::activity_log::{ActivityFilter, ActivityLogService, ActivityPage, DEFAULT_PER_PAGE, FeedAccess};
 use crate::services::messages;
-use crate::services::permissions;
 use crate::services::share_links::ShareableKind;
+use crate::services::system_permissions;
 
 fn page_json(page: &ActivityPage) -> Value {
     json!({
@@ -63,14 +63,14 @@ pub async fn feed(Authenticated(user): Authenticated<User>, request: Request) ->
     Ok(respond::ok(page_json(&result)))
 }
 
-/// POST /api/v1/admin/audit-log — chi admin (403 voi nguoi khac). Bo loc tuy
+/// POST /api/v1/admin/audit-log — can quyen `audit.view` (403 voi nguoi khac). Bo loc tuy
 /// chon: `actor_id`, `action`, `subject_type` (`file`|`folder`), `subject_id`
 /// (can `subject_type`), `from`, `to` (epoch giay hoac RFC 3339, bao gom hai
-/// dau), `page`, `per_page`. Tra cung dang voi `feed`.
+/// dau), `page`, `per_page`. Tra cung dang voi `feed`, them `ip` cua cac hanh dong doi quyen.
 pub async fn audit_log(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
     // Nhom `/admin` da co `require_admin`; kiem tra lai de handler khong phu
     // thuoc cach dang ky route.
-    if !permissions::has_role(user.id, "admin").await? {
+    if !system_permissions::allows(user.id, system_permissions::AUDIT_VIEW).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;
@@ -102,5 +102,7 @@ pub async fn audit_log(Authenticated(user): Authenticated<User>, request: Reques
     filter.to = to;
     let (page, per_page) = paging(&body);
     let result = ActivityLogService::query(&filter, page, per_page).await?;
-    Ok(respond::ok(page_json(&result)))
+    let mut data = page_json(&result);
+    data["activities"] = result.entries.iter().map(|entry| entry.to_audit_json()).collect();
+    Ok(respond::ok(data))
 }

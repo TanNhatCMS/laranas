@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::http::{respond, validate};
 use crate::models::User;
-use crate::services::{messages, quota::QuotaService};
+use crate::services::{messages, quota::QuotaService, system_permissions};
 
 /// POST /api/v1/storage/usage — used bytes, quota bytes, file count cua user
 /// dang dang nhap (Req 8.2).
@@ -36,9 +36,9 @@ pub async fn show(request: Request) -> respond::ApiResult {
     })))
 }
 
-/// POST /api/v1/admin/quota/set — `{user_id, quota_bytes}`; chi admin (nhom
-/// `/admin` da co `require_admin`).
-pub async fn set_quota(request: Request) -> respond::ApiResult {
+/// POST /api/v1/admin/quota/set — `{user_id, quota_bytes}`; can quyen
+/// `users.manage` (kiem tra o `require_admin`); tai khoan co vai tro he thong thi chi admin.
+pub async fn set_quota(Authenticated(actor): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let Some(user_id) = validate::as_u64(&body, "user_id") else {
         return Ok(respond::bad_request(messages::required("user_id")));
@@ -51,6 +51,9 @@ pub async fn set_quota(request: Request) -> respond::ApiResult {
     }
     if User::find(user_id).await?.is_none() {
         return Ok(respond::not_found(messages::not_found("Người dùng")));
+    }
+    if !system_permissions::may_manage_account(actor.id, user_id).await? {
+        return Ok(respond::forbidden(messages::protected_account()));
     }
     QuotaService::set_quota(user_id, quota_bytes).await?;
     let usage = QuotaService::usage(user_id).await?;

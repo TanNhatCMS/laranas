@@ -47,7 +47,7 @@ async fn file_response(access: &Access, file: File, head: bool) -> laravel::Resu
     };
     // Quyền đọc của API hiện có (`content_access_denied`): mục nhìn thấy được mà thiếu
     // quyền `read` là 403; mục không nhìn thấy đã bị `resolve` trả 404 trước đó.
-    if !access.may(file.folder_id, |perms| perms.read) {
+    if !access.may_file(&file, |perms| perms.read) {
         return Err(CompatError::Forbidden(messages::permission_denied()).into());
     }
 
@@ -139,7 +139,16 @@ async fn root_head(access: &Access) -> laravel::Result<Response> {
     } else {
         None
     };
-    collection_head(access, &Item::Root { home_id, entries }).await
+    let files = access.root_files().await?;
+    collection_head(
+        access,
+        &Item::Root {
+            home_id,
+            entries,
+            files,
+        },
+    )
+    .await
 }
 
 fn item_id(item: &Item) -> Option<u64> {

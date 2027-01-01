@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import ShareDialog, { expiryToIso, shareUrl } from '@/components/ShareDialog';
+import ShareDialog, { shareUrl } from '@/components/ShareDialog';
+import { expiryToIso, isoToInput } from '@/lib/expiry';
 import { makeFile, makeFolder } from './shellTestFixtures';
 
 afterEach(() => {
@@ -85,6 +86,8 @@ describe('ShareDialog', () => {
     it('expiryToIso maps empty and invalid values to null', () => {
         expect(expiryToIso('')).toBeNull();
         expect(expiryToIso('nope')).toBeNull();
+        expect(isoToInput(null)).toBe('');
+        expect(isoToInput(expiryToIso('2030-01-01T10:00'))).toBe('2030-01-01T10:00');
         expect(expiryToIso('2030-01-01T10:00')).toMatch(/^2030-01-01T|^2030-01-0\dT/);
     });
 });

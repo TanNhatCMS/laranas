@@ -4,8 +4,8 @@
 //! database migrated with the application's migrations (Postgres is not used),
 //! the same approach as `share_link_manage_auth_prop.rs`.
 //!
-//! Each case creates folders the actor can read (via a `Folder.{id}.admin`
-//! role, or a global admin), folders the actor cannot access, soft-deleted
+//! Each case creates folders the actor can read (through an `admin`
+//! relation, or a global admin), folders the actor cannot access, soft-deleted
 //! folders and files, and files with `updated_at` values drawn from a small
 //! range so ties occur. The expected set is computed independently from the
 //! generated data (for a global admin: every live item created so far, since
@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 
 use app::models::User;
+use app::services::access_grants;
 use app::services::permissions;
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -156,15 +157,13 @@ async fn check_case(app: &Application, c: &Case, world: &mut HashMap<(&'static s
             .await
             .map_err(e)?;
         if f.readable {
-            let role = format!("Folder.{folder}.admin");
-            permissions::assign_role(actor.id, &role).await.map_err(e)?;
-            let role_id = permissions::ensure_role(&role).await.map_err(e)?;
-            let perm_id = permissions::ensure_permission(&format!("Folder.{folder}.read"))
-                .await
-                .map_err(e)?;
-            permissions::give_permission_to_role(role_id, perm_id)
-                .await
-                .map_err(e)?;
+            access_grants::add(
+                access_grants::Object::Folder(folder),
+                actor.id,
+                access_grants::Relation::Admin,
+            )
+            .await
+            .map_err(e)?;
         }
         // A global admin sees every live folder in the shared database,
         // including those created by earlier cases (kept in `world`).

@@ -22,6 +22,7 @@ import PlacementRules from '../components/disks/PlacementRules';
 import StoragePicker from '../components/disks/StoragePicker';
 import Spinner from '../components/Spinner';
 import AdminShell from '../components/AdminShell';
+import { useAccess } from '../lib/access';
 import { apiPost, convertBytes } from '../lib/api';
 import type {
     DiskDriver,
@@ -823,7 +824,9 @@ function ConnectionFields({ form, set, reportedCert }: { form: DiskForm; set: Se
     );
 }
 
+/** Ổ đĩa. Người có quyền `disks.view` chỉ xem; mọi thao tác quản lý thuộc admin. */
 export default function AdminDisks() {
+    const { isAdmin } = useAccess();
     const [disks, setDisks] = useState<StorageDisk[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [loaded, setLoaded] = useState(false);
@@ -968,9 +971,11 @@ export default function AdminDisks() {
             title="Quản lý ổ đĩa"
             description="Ổ lưu trữ, quy tắc phân bổ và di chuyển dữ liệu."
             actions={
-                <Button onClick={() => void openCreate()} type="primary" icon={<PlusOutlined aria-hidden="true" />}>
-                    Thêm ổ đĩa
-                </Button>
+                isAdmin && (
+                    <Button onClick={() => void openCreate()} type="primary" icon={<PlusOutlined aria-hidden="true" />}>
+                        Thêm ổ đĩa
+                    </Button>
+                )
             }
         >
             <div className="disks-page">
@@ -1148,43 +1153,49 @@ export default function AdminDisks() {
                                             <UsageBar disk={disk} />
                                             <QuotaLine disk={disk} />
                                         </div>
-                                        <div className="row-actions disk-card-actions">
-                                            <Button
-                                                onClick={() => setFolderDisk(folderDisk?.id === disk.id ? null : disk)}
-                                                aria-pressed={folderDisk?.id === disk.id}
-                                                size="small"
-                                            >
-                                                Thư mục
-                                            </Button>
-                                            <Button
-                                                onClick={() => setIndexDiskId(indexDiskId === disk.id ? null : disk.id)}
-                                                aria-pressed={indexDiskId === disk.id}
-                                                size="small"
-                                            >
-                                                Index dữ liệu
-                                            </Button>
-                                            <Button onClick={() => startEdit(disk)} size="small">
-                                                Sửa
-                                            </Button>
-                                            {!disk.is_default && (
-                                                <Button onClick={() => void makeDefault(disk)} size="small">
-                                                    Đặt mặc định
+                                        {isAdmin && (
+                                            <div className="row-actions disk-card-actions">
+                                                <Button
+                                                    onClick={() =>
+                                                        setFolderDisk(folderDisk?.id === disk.id ? null : disk)
+                                                    }
+                                                    aria-pressed={folderDisk?.id === disk.id}
+                                                    size="small"
+                                                >
+                                                    Thư mục
                                                 </Button>
-                                            )}
-                                            {!disk.is_default && (
-                                                <Button onClick={() => void toggleTier(disk)} size="small">
-                                                    {tierOf(disk) === 'cold'
-                                                        ? 'Chuyển sang tầng nóng'
-                                                        : 'Dùng làm tầng lạnh'}
+                                                <Button
+                                                    onClick={() =>
+                                                        setIndexDiskId(indexDiskId === disk.id ? null : disk.id)
+                                                    }
+                                                    aria-pressed={indexDiskId === disk.id}
+                                                    size="small"
+                                                >
+                                                    Index dữ liệu
                                                 </Button>
-                                            )}
-                                            <Button onClick={() => void rescan(disk)} size="small">
-                                                Quét lại
-                                            </Button>
-                                            <Button onClick={() => void remove(disk)} size="small" danger>
-                                                Xóa
-                                            </Button>
-                                        </div>
+                                                <Button onClick={() => startEdit(disk)} size="small">
+                                                    Sửa
+                                                </Button>
+                                                {!disk.is_default && (
+                                                    <Button onClick={() => void makeDefault(disk)} size="small">
+                                                        Đặt mặc định
+                                                    </Button>
+                                                )}
+                                                {!disk.is_default && (
+                                                    <Button onClick={() => void toggleTier(disk)} size="small">
+                                                        {tierOf(disk) === 'cold'
+                                                            ? 'Chuyển sang tầng nóng'
+                                                            : 'Dùng làm tầng lạnh'}
+                                                    </Button>
+                                                )}
+                                                <Button onClick={() => void rescan(disk)} size="small">
+                                                    Quét lại
+                                                </Button>
+                                                <Button onClick={() => void remove(disk)} size="small" danger>
+                                                    Xóa
+                                                </Button>
+                                            </div>
+                                        )}
                                         {folderDisk?.id === disk.id && <DiskFolders disk={disk} />}
                                         {indexDiskId === disk.id && <DiskIndexes disk={disk} />}
                                         {report && (
@@ -1225,28 +1236,30 @@ export default function AdminDisks() {
                     </ul>
                 ) : null}
 
-                <Card
-                    className="disks-tools"
-                    title="Quản lý dữ liệu"
-                    extra={<Typography.Text type="secondary">Quy tắc và di chuyển</Typography.Text>}
-                >
-                    <Tabs
-                        items={[
-                            {
-                                key: 'rules',
-                                label: 'Quy tắc đặt tệp',
-                                children: <PlacementRules disks={disks} />,
-                                forceRender: true,
-                            },
-                            {
-                                key: 'migrations',
-                                label: 'Di chuyển dữ liệu',
-                                children: <MigrationProgress disks={disks} />,
-                                forceRender: true,
-                            },
-                        ]}
-                    />
-                </Card>
+                {isAdmin && (
+                    <Card
+                        className="disks-tools"
+                        title="Quản lý dữ liệu"
+                        extra={<Typography.Text type="secondary">Quy tắc và di chuyển</Typography.Text>}
+                    >
+                        <Tabs
+                            items={[
+                                {
+                                    key: 'rules',
+                                    label: 'Quy tắc đặt tệp',
+                                    children: <PlacementRules disks={disks} />,
+                                    forceRender: true,
+                                },
+                                {
+                                    key: 'migrations',
+                                    label: 'Di chuyển dữ liệu',
+                                    children: <MigrationProgress disks={disks} />,
+                                    forceRender: true,
+                                },
+                            ]}
+                        />
+                    </Card>
+                )}
             </div>
         </AdminShell>
     );

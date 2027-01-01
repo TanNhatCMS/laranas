@@ -7,7 +7,6 @@ mod support;
 use app::models::{File, Folder, User};
 use app::services::activity_log::{ACTION_DOWNLOADED, SUBJECT_TYPE_FILE};
 use app::services::nextcloud::{app_tokens::AppTokenService, dav::props};
-use app::services::permissions;
 use base64::Engine as _;
 use laravel::http::Method;
 use laravel::model::create;
@@ -48,10 +47,9 @@ async fn folder(parent: Option<&Folder>, name: &str) -> laravel::Result<Folder> 
     .await
 }
 
-/// Folder như tạo qua API: có role `Folder.{id}.*`, `admin` là folder admin.
+/// Folder như tạo qua API: `admin` là folder admin.
 async fn authored(parent: Option<&Folder>, name: &str, admin: &User) -> laravel::Result<Folder> {
     let folder = folder(parent, name).await?;
-    folder.init_authored_folder().await?;
     folder.assign_roles_to_user(admin, "admin").await?;
     Ok(folder)
 }
@@ -287,21 +285,6 @@ async fn download_follows_the_visibility_rules(app: Application) -> laravel::Res
         .await;
     res.assert_ok();
     assert_eq!(&res.bytes()[..], content);
-
-    // Có vai trò nhưng không còn quyền `read`: mục vẫn nhìn thấy nên là 403, không phải 404.
-    let member = User::factory().create().await?;
-    mine.assign_roles_to_user(&member, "editor").await?;
-    let editor = permissions::role_id_by_name(&format!("Folder.{}.editor", mine.id))
-        .await?
-        .expect("role editor của folder");
-    permissions::sync_role_permissions(editor, &[]).await?;
-    let auth = auth_of(&member).await?;
-    for method in ["GET", "HEAD"] {
-        dav(&app, method, format!("{DAV}/files/{}/Mine/shared.txt", member.username))
-            .header("authorization", &auth)
-            .await
-            .assert_forbidden();
-    }
     Ok(())
 }
 

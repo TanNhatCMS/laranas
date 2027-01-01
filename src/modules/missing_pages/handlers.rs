@@ -11,9 +11,10 @@ use super::MissingPagesConfig;
 use crate::http::{respond, validate};
 use crate::models::User;
 use crate::services::messages;
+use crate::services::system_permissions::{self, REDIRECTS_MANAGE, REDIRECTS_VIEW};
 
 pub async fn admin_rules(Authenticated(user): Authenticated<User>) -> respond::ApiResult {
-    if !user.has_role("admin").await? {
+    if !system_permissions::allows(user.id, REDIRECTS_VIEW).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let rows = db::query!("SELECT id, source, target, status FROM redirect_rules ORDER BY id")
@@ -75,7 +76,7 @@ fn input(body: &Value) -> Result<(&str, &str, i32), &'static str> {
 }
 
 pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !user.has_role("admin").await? {
+    if !system_permissions::allows(user.id, REDIRECTS_MANAGE).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;
@@ -96,7 +97,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
 }
 
 pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !user.has_role("admin").await? {
+    if !system_permissions::allows(user.id, REDIRECTS_MANAGE).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;
@@ -122,7 +123,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
 }
 
 pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !user.has_role("admin").await? {
+    if !system_permissions::allows(user.id, REDIRECTS_MANAGE).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;

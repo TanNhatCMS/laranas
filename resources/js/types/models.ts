@@ -34,6 +34,8 @@ export interface Folder {
     /** Days left before the trash purge (trash listing only). */
     days_remaining?: number;
     parent?: Folder | null;
+    /** "Giới hạn truy cập": không nhận quyền từ thư mục cha. */
+    is_restricted?: boolean;
     permission: Permissions | string;
     permissions?: Permissions;
     app_list_user: Members;
@@ -75,7 +77,8 @@ export type GlobalRole = 'member' | 'manager' | 'admin';
 
 export interface SharedProps {
     name: string;
-    auth: { user: User | null; role: GlobalRole };
+    /** `permissions`: tên các quyền hệ thống của người đang đăng nhập (admin có đủ). */
+    auth: { user: User | null; role: GlobalRole; permissions?: string[] };
     status?: string | null;
     csp_nonce?: string | null;
     [key: string]: unknown;

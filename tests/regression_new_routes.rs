@@ -8,8 +8,8 @@ mod regression_support;
 
 use app::jobs::{ContentIndexJob, ThumbnailJob, TrashPurgeJob, UploadSessionExpiryJob};
 use app::models::{File, THUMBNAIL_COLLECTION};
+use app::services::access_grants;
 use app::services::activity_log::ACTION_CREATED;
-use app::services::permissions;
 use app::services::thumbnails::thumbnail_path;
 use laravel::db::{self, col, values};
 use laravel::http::client::Attachment;
@@ -300,9 +300,13 @@ fn star_starred_recent_and_shared_with_me_routes() {
 
         // A viewer of the folder sees the item in shared-with-me; a stranger does not.
         let viewer = make_user("viewer").await;
-        permissions::assign_role(viewer.id, &format!("Folder.{root}.viewer"))
-            .await
-            .unwrap();
+        access_grants::add(
+            access_grants::Object::Folder(root),
+            viewer.id,
+            access_grants::Relation::Viewer,
+        )
+        .await
+        .unwrap();
         let (status, body) = post(&app, "/api/v1/shared-with-me", &viewer, json!({})).await;
         assert_eq!(status, 200, "{body}");
         assert!(body["data"]["items"].is_array());
@@ -448,9 +452,13 @@ fn comment_activity_audit_and_dashboard_routes() {
         let (admin, root) = setup(&app).await;
         let file_id = upload_png(&app, &admin, root, "n.png", 6).await;
         let bob = make_user("bob").await;
-        permissions::assign_role(bob.id, &format!("Folder.{root}.viewer"))
-            .await
-            .unwrap();
+        access_grants::add(
+            access_grants::Object::Folder(root),
+            bob.id,
+            access_grants::Relation::Viewer,
+        )
+        .await
+        .unwrap();
 
         let (status, body) = post(
             &app,
