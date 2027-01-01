@@ -480,6 +480,7 @@ async fn restore_folder(access: &Access, folder: Folder) -> laravel::Result<()> 
         None => false,
     };
 
+    let before = folder.relation_of(user).await?;
     let (dest_parent, dest_name) = if parent_alive
         // Gốc của drive dùng chung không chuyển nhà được (shared_drives trỏ vào nó): khôi
         // phục tại chỗ, hiện lại khi cha được khôi phục.
@@ -508,11 +509,7 @@ async fn restore_folder(access: &Access, folder: Folder) -> laravel::Result<()> 
     ActivityLogService::record_folder(user, ACTION_RESTORED, folder.id, None).await;
     Changes::record_folder(Some(user.id), ChangeAction::Restored, &folder, None).await?;
     if dest_parent != old_parent {
-        if let Some(old_id) = old_parent
-            && let Some(old) = Folder::find_with_trashed(old_id).await?
-        {
-            folder.drop_inherited_roles(&old, user).await?;
-        }
+        folder.keep_mover_access(user, before).await?;
         ActivityLogService::record_folder(user, ACTION_MOVED, folder.id, None).await;
         Changes::record_folder(Some(user.id), ChangeAction::Moved, &folder, old_parent).await?;
     }

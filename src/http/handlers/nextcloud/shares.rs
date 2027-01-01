@@ -3,9 +3,9 @@
 //! Client Android đọc shares bằng **XML** (`ShareXMLParser`, không gửi `format=json`), còn
 //! sharees bằng JSON; vì vậy phản hồi theo `format`/`Accept`, mặc định XML như OCS.
 //!
-//! Gán vai trò: admin toàn cầu ở mọi nơi; folder admin chỉ ngoài shared drive. Trong drive,
-//! người quản lý mà thêm được tài khoản có sẵn thì đặt lại được mật khẩu của tài khoản đó
-//! (xem `TeamScope::account_access`).
+//! Luật chia sẻ cho người dùng nằm ở `services::sharing`, dùng chung với web. Client chỉ thấy và gỡ
+//! được quyền cấp thẳng trên thư mục; quyền kế thừa đổi ở thư mục cha. Id share không đủ chỗ cho
+//! file, nên chia sẻ từng file cho người dùng chỉ làm được trên web.
 
 use laravel::auth::Authenticated;
 use laravel::db;
@@ -16,15 +16,14 @@ use serde_json::{Value, json};
 
 use crate::models::{File, Folder, ShareLink, User};
 use crate::services::accents;
+use crate::services::access_grants::{self, Object, Relation};
 use crate::services::activity_log::{ACTION_SHARE_REVOKED, ACTION_SHARED, ActivityLogService};
 use crate::services::nextcloud::dav::access::{Access, RootEntry};
 use crate::services::nextcloud::dav::paths::{self, Target};
 use crate::services::nextcloud::dav::props::mime_type;
 use crate::services::nextcloud::errors::CompatError;
-use crate::services::permissions;
-use crate::services::quota::QuotaService;
 use crate::services::share_links::{CreateError, ROLE_EDITOR, ROLE_VIEWER, ShareLinkService, ShareableKind, is_active};
-use crate::services::shared_drives::SharedDriveService;
+use crate::services::sharing::{self, Denied};
 
 const SHARE_USER: u64 = 0;
 const SHARE_LINK: u64 = 3;
@@ -218,6 +217,10 @@ fn role_for(permissions: u64) -> &'static str {
     }
 }
 
+fn expiration(at: Option<Timestamp>) -> Option<String> {
+    at.map(|at| at.strftime("%Y-%m-%d 00:00:00").to_string())
+}
+
 /// Link: `token` chỉ có lúc tạo (DB giữ hash). Luôn trả phần tử `token` vì client Android
 /// gọi `getToken().length()` không kiểm null.
 async fn link_json(item: &Item, link: &ShareLink, token: Option<&str>, origin: &str) -> laravel::Result<Value> {
@@ -230,7 +233,7 @@ async fn link_json(item: &Item, link: &ShareLink, token: Option<&str>, origin: &
         creator.as_ref(),
     );
     share["stime"] = json!(link.created_at.as_second());
-    share["expiration"] = json!(link.expires_at.map(|at| at.strftime("%Y-%m-%d 00:00:00").to_string()));
+    share["expiration"] = json!(expiration(link.expires_at));
     share["hide_download"] = json!(u8::from(link.block_download));
     share["token"] = json!(token);
     share["url"] = json!(token.map(|token| format!("{origin}/s/{token}")));
@@ -250,36 +253,27 @@ async fn member_json(item: &Item, owner: &User, member: &User, role: &str) -> la
         return Ok(None);
     };
     let mut share = share_json(item, id, SHARE_USER, role_permissions(role), Some(owner));
-    let role_name = format!("Folder.{}.{role}", item.id);
-    let since = permissions::roles_with_created_at(member.id)
-        .await?
-        .into_iter()
-        .find(|(name, _)| *name == role_name)
-        .and_then(|(_, at)| at);
-    share["stime"] = json!(since.map_or(0, |at| at.as_second()));
+    let grant = access_grants::grant_of(Object::Folder(item.id), member.id).await?;
+    share["stime"] = json!(
+        grant
+            .as_ref()
+            .and_then(|grant| grant.created_at)
+            .map_or(0, |at| at.as_second())
+    );
+    share["expiration"] = json!(expiration(grant.and_then(|grant| grant.expires_at)));
     share["share_with"] = json!(member.username);
     share["share_with_displayname"] = json!(member.name);
     Ok(Some(share))
 }
 
-/// Mỗi thành viên một share, theo vai trò cao nhất; bỏ chính người gọi.
+/// Mỗi người được chia sẻ thẳng một share; bỏ chính người gọi.
 async fn member_shares(item: &Item, caller: &User) -> laravel::Result<Vec<Value>> {
-    let Some(folder) = Folder::find_alive(item.id).await? else {
-        return Ok(Vec::new());
-    };
-    let members = folder.members().await?;
-    let mut seen = vec![caller.id];
     let mut shares = Vec::new();
-    for (role, users) in [
-        ("admin", members.admin),
-        (ROLE_EDITOR, members.editors),
-        (ROLE_VIEWER, members.viewers),
-    ] {
-        for member in users {
-            if !seen.contains(&member.id) {
-                seen.push(member.id);
-                shares.extend(member_json(item, caller, &member, role).await?);
-            }
+    for member in access_grants::folder_members(item.id).await? {
+        if let Some(grant) = &member.direct
+            && member.user.id != caller.id
+        {
+            shares.extend(member_json(item, caller, &member.user, grant.relation.as_str()).await?);
         }
     }
     Ok(shares)
@@ -343,27 +337,21 @@ async fn path_shares(access: &Access, request: &Request, path: &str) -> laravel:
     }
 }
 
-/// Folder cao nhất người gọi có một trong các vai trò `wanted`.
-async fn top_folders(user: &User, wanted: &[&str]) -> laravel::Result<Vec<(Folder, String)>> {
-    let mut roles = Vec::new();
-    for name in user.role_names().await? {
-        let parts: Vec<&str> = name.split('.').collect();
-        if let ["Folder", id, role] = parts[..]
-            && wanted.contains(&role)
-            && let Ok(id) = id.parse::<u64>()
-        {
-            roles.push((id, role.to_string()));
-        }
-    }
+/// Folder người gọi được cấp thẳng quan hệ từ `least` trở lên, bỏ folder đã vào được từ cha.
+async fn top_folders(user: &User, least: Relation) -> laravel::Result<Vec<(Folder, Relation)>> {
+    let reachable = access_grants::folder_relations(user.id).await?;
     let mut folders = Vec::new();
-    for (id, role) in &roles {
-        if let Some(folder) = Folder::find_alive(*id).await?
-            && !roles.iter().any(|(other, _)| Some(*other) == folder.folder_id)
-        {
-            folders.push((folder, role.clone()));
+    for (id, relation, _) in access_grants::direct_folder_grants(user.id).await? {
+        if relation < least {
+            continue;
+        }
+        if let Some(folder) = Folder::find_alive(id).await? {
+            let parent = folder.folder_id.and_then(|parent| reachable.get(&parent).copied());
+            if parent.is_none_or(|parent| parent < least) {
+                folders.push((folder, relation));
+            }
         }
     }
-    folders.sort_by_key(|(folder, _)| folder.id);
     Ok(folders)
 }
 
@@ -383,7 +371,7 @@ async fn shared_with_me(access: &Access) -> laravel::Result<Vec<Value>> {
     let user = &access.user;
     let entries = access.root_entries().await?;
     let mut shares = Vec::new();
-    for (folder, role) in top_folders(user, &["admin", ROLE_EDITOR, ROLE_VIEWER]).await? {
+    for (folder, role) in top_folders(user, Relation::Viewer).await? {
         let creator = creator_of(folder.id).await?;
         if creator == Some(user.id) {
             continue;
@@ -398,7 +386,7 @@ async fn shared_with_me(access: &Access) -> laravel::Result<Vec<Value>> {
                 .find(|admin| admin.id != user.id),
         };
         let item = folder_item(&entries, &folder).await?;
-        if let Some(mut share) = member_json(&item, user, user, &role).await? {
+        if let Some(mut share) = member_json(&item, user, user, role.as_str()).await? {
             let owner_id = owner.as_ref().map(|owner| owner.username.clone()).unwrap_or_default();
             let owner_name = owner.map(|owner| owner.name).unwrap_or_default();
             for key in ["uid_owner", "uid_file_owner"] {
@@ -417,7 +405,7 @@ async fn shared_with_me(access: &Access) -> laravel::Result<Vec<Value>> {
 async fn my_shares(access: &Access, origin: &str) -> laravel::Result<Vec<Value>> {
     let entries = access.root_entries().await?;
     let mut shares = Vec::new();
-    for (folder, _) in top_folders(&access.user, &["admin"]).await? {
+    for (folder, _) in top_folders(&access.user, Relation::Admin).await? {
         shares.extend(member_shares(&folder_item(&entries, &folder).await?, &access.user).await?);
     }
     let links = ShareLink::query()
@@ -479,7 +467,7 @@ async fn find_share(access: &Access, id: u64) -> laravel::Result<Share> {
         return Err(not_found());
     }
     let member = User::find(id & ((1 << USER_BITS) - 1)).await?.ok_or_else(not_found)?;
-    let role = member_role(&folder, &member).await?.ok_or_else(not_found)?;
+    let role = direct_role(&folder, &member).await?.ok_or_else(not_found)?;
     let item = folder_item(&entries, &folder).await?;
     Ok(Share::Member {
         item,
@@ -489,49 +477,33 @@ async fn find_share(access: &Access, id: u64) -> laravel::Result<Share> {
     })
 }
 
-async fn member_role(folder: &Folder, user: &User) -> laravel::Result<Option<&'static str>> {
-    for role in ["admin", ROLE_EDITOR, ROLE_VIEWER] {
-        if folder.has_role(user, role).await? {
-            return Ok(Some(role));
-        }
-    }
-    Ok(None)
+/// Quan hệ cấp thẳng của một người trên folder.
+async fn direct_role(folder: &Folder, user: &User) -> laravel::Result<Option<&'static str>> {
+    Ok(access_grants::grant_of(Object::Folder(folder.id), user.id)
+        .await?
+        .map(|grant| grant.relation.as_str()))
 }
 
-/// Xem chú thích đầu module. Vai trò gán đệ quy xuống cây, nên folder *chứa* gốc drive cũng
-/// bị chặn.
-async fn ensure_may_assign(access: &Access, folder: &Folder, member: &User) -> laravel::Result<()> {
-    if member.id == access.user.id {
-        return Err(bad_request("Không thể đổi quyền của chính mình."));
-    }
-    if access.is_admin {
-        return Ok(());
-    }
-    if !access.is_folder_admin(folder.id) {
-        return Err(forbidden("Bạn không quản lý thư mục này."));
-    }
-    // Người tạo thư mục con là admin của nó; không cho họ gỡ chủ thư mục cha ra khỏi đó.
-    if member_role(folder, member).await? == Some("admin") {
-        return Err(forbidden("Chỉ quản trị viên đổi được quyền của một quản trị thư mục."));
-    }
-    if QuotaService::drive_for_folder(folder.id).await?.is_some()
-        || SharedDriveService::tree_holds_drive_root(folder.id).await?
-    {
-        return Err(forbidden("Thành viên của drive dùng chung do quản trị viên quản lý."));
-    }
-    Ok(())
-}
-
-async fn set_role(folder: &Folder, member: &User, role: &str) -> laravel::Result<()> {
-    db::transaction(async |_tx| {
-        for other in crate::models::ROLES {
-            if other != role {
-                folder.remove_roles_from_user(member, other).await?;
-            }
+fn allowed(outcome: Result<(), Denied>) -> laravel::Result<()> {
+    outcome.map_err(|denied| {
+        if denied.status() == 403 {
+            forbidden(&denied.message())
+        } else {
+            bad_request(&denied.message())
         }
-        folder.assign_roles_to_user(member, role).await
     })
-    .await
+}
+
+async fn assign(
+    user: &User,
+    folder: &Folder,
+    member: &User,
+    role: &str,
+    expires_at: Option<Timestamp>,
+) -> laravel::Result<()> {
+    let relation = Relation::parse(role).ok_or_else(|| bad_request("Quyền không hợp lệ."))?;
+    let target = sharing::Target::Folder(folder.clone());
+    allowed(sharing::grant(user, &target, member, relation, expires_at).await?)
 }
 
 // ----------------------------------------------------------------- handler
@@ -612,23 +584,15 @@ async fn create(user: &User, request: &Request) -> laravel::Result<Value> {
                 .filter(|member| !member.is_disabled())
                 .ok_or_else(|| CompatError::NotFound("Không tìm thấy người dùng.".to_string()))?;
             // Kiểm quyền trước khi tiết lộ ai đang là thành viên.
-            ensure_may_assign(&access, &folder, &member).await?;
-            if member_role(&folder, &member).await?.is_some() {
+            allowed(sharing::check_assign(user, &sharing::Target::Folder(folder.clone()), &member).await?)?;
+            if direct_role(&folder, &member).await?.is_some() {
                 return Err(forbidden("Thư mục đã được chia sẻ cho người này."));
             }
             if member_share_id(folder.id, member.id).is_none() {
                 return Err(forbidden("Vượt giới hạn id chia sẻ."));
             }
             let role = role_for(permissions);
-            set_role(&folder, &member, role).await?;
-            log_share(
-                user,
-                ACTION_SHARED,
-                ShareableKind::Folder,
-                folder.id,
-                json!({ "user_id": member.id, "role": role }),
-            )
-            .await;
+            assign(user, &folder, &member, role, expiry(&body)?.flatten()).await?;
             let item = folder_item(&access.root_entries().await?, &folder).await?;
             member_json(&item, user, &member, role).await?.ok_or_else(not_found)
         }
@@ -718,14 +682,10 @@ async fn change(user: &User, id: u64, request: &Request) -> laravel::Result<Valu
             member,
             role: current,
         } => {
-            ensure_may_assign(&access, &folder, &member).await?;
-            let role = match role {
-                Some(role) => {
-                    set_role(&folder, &member, role).await?;
-                    role
-                }
-                None => current,
-            };
+            let held = access_grants::grant_of(Object::Folder(folder.id), member.id).await?;
+            let expires_at = expiry(&body)?.unwrap_or(held.and_then(|grant| grant.expires_at));
+            let role = role.unwrap_or(current);
+            assign(user, &folder, &member, role, expires_at).await?;
             member_json(&item, user, &member, role).await?.ok_or_else(not_found)
         }
     }
@@ -756,22 +716,7 @@ async fn remove(user: &User, id: u64) -> laravel::Result<Value> {
             .await;
         }
         Share::Member { folder, member, .. } => {
-            ensure_may_assign(&access, &folder, &member).await?;
-            db::transaction(async |_tx| {
-                for role in crate::models::ROLES {
-                    folder.remove_roles_from_user(&member, role).await?;
-                }
-                Ok(())
-            })
-            .await?;
-            log_share(
-                user,
-                ACTION_SHARE_REVOKED,
-                ShareableKind::Folder,
-                folder.id,
-                json!({ "user_id": member.id }),
-            )
-            .await;
+            allowed(sharing::revoke(user, &sharing::Target::Folder(folder), &member).await?)?;
         }
     }
     Ok(json!([]))

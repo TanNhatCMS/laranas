@@ -306,6 +306,7 @@ fn folder_file_and_trash_response_shapes_are_unchanged() {
                 "name",
                 "permission",
                 "folder_id",
+                "is_restricted",
                 "deleted_at",
                 "created_at",
                 "updated_at",

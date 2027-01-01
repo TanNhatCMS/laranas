@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiPost } from '../lib/api';
+import { expiryToIso } from '../lib/expiry';
 import type { Item } from '../types/models';
 import { isFile } from '../types/models';
+import AccessPanel from './access/AccessPanel';
 
 export interface ShareLinkInfo {
     id: number;
@@ -22,13 +24,6 @@ interface ShareDialogProps {
 /** Public URL of a link; the plain token only exists in the creation response. */
 export function shareUrl(token: string): string {
     return `${window.location.origin}/s/${encodeURIComponent(token)}`;
-}
-
-/** Datetime-local value (no offset) to RFC 3339 with the local offset; empty means no expiry. */
-export function expiryToIso(value: string): string | null {
-    if (!value) return null;
-    const d = new Date(value);
-    return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 export default function ShareDialog({ item, onClose, onChanged }: ShareDialogProps) {
@@ -113,9 +108,11 @@ export default function ShareDialog({ item, onClose, onChanged }: ShareDialogPro
             <div
                 role="dialog"
                 aria-label={`Chia sẻ ${item.name}`}
-                className="w-full max-w-lg rounded-lg bg-white p-4 shadow-xl"
+                className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-4 shadow-xl"
             >
                 <h2 className="mb-3 text-lg font-semibold">Chia sẻ “{item.name}”</h2>
+                <AccessPanel type={shareableType} id={item.id} onChanged={onChanged} />
+                <h3 className="mt-4 mb-1 border-t border-gray-200 pt-3 text-sm font-semibold">Liên kết công khai</h3>
                 {error && <p className="mb-2 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
                 <form onSubmit={create} className="mb-3 flex flex-wrap items-end gap-2 text-sm">
                     <label className="flex flex-col">

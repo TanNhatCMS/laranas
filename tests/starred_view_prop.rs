@@ -13,7 +13,8 @@
 
 use std::collections::BTreeSet;
 
-use app::models::{Folder, User};
+use app::models::User;
+use app::services::access_grants;
 use app::services::permissions;
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -156,16 +157,14 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let mut folder_ids = Vec::new();
     for f in 0..FOLDERS {
         let id = insert_folder(&format!("f{f}-{tag}"), c.deleted[f]).await.map_err(e)?;
-        let folder = Folder::find(id).await.map_err(e)?.expect("folder");
-        folder.init_authored_folder().await.map_err(e)?;
-        let role = match c.roles[f] {
-            1 => Some("viewer"),
-            2 => Some("editor"),
-            3 => Some("admin"),
+        let relation = match c.roles[f] {
+            1 => Some(access_grants::Relation::Viewer),
+            2 => Some(access_grants::Relation::Editor),
+            3 => Some(access_grants::Relation::Admin),
             _ => None,
         };
-        if let Some(role) = role {
-            permissions::assign_role(actor.id, &format!("Folder.{id}.{role}"))
+        if let Some(relation) = relation {
+            access_grants::add(access_grants::Object::Folder(id), actor.id, relation)
                 .await
                 .map_err(e)?;
         }

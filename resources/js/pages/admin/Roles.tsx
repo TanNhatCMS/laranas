@@ -1,7 +1,9 @@
 import { KeyOutlined } from '@ant-design/icons';
+import { Link } from '@inertiajs/react';
 import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
+import PermissionChecklist, { type SystemPermission } from '../../components/access/PermissionChecklist';
 import { apiPost } from '../../lib/api';
 
 interface PermissionRef {
@@ -14,22 +16,34 @@ interface RoleRow {
     name: string;
     guard_name: string;
     is_system: boolean;
-    is_folder: boolean;
     users_count: number;
     permissions: PermissionRef[];
     created_at?: string | null;
 }
 
-type RoleFilter = 'all' | 'system' | 'custom' | 'folder';
+type RoleFilter = 'all' | 'system' | 'custom';
 
 interface RoleFormValues {
     name: string;
     permission_ids?: number[];
 }
 
+/** `Form.Item` truyền `value`/`onChange` lúc chạy. */
+function FormChecklist({
+    permissions,
+    value = [],
+    onChange = () => undefined,
+}: {
+    permissions: SystemPermission[];
+    value?: number[];
+    onChange?: (ids: number[]) => void;
+}) {
+    return <PermissionChecklist permissions={permissions} value={value} onChange={onChange} />;
+}
+
 export default function Roles() {
     const [roles, setRoles] = useState<RoleRow[]>([]);
-    const [allPermissions, setAllPermissions] = useState<PermissionRef[]>([]);
+    const [allPermissions, setAllPermissions] = useState<SystemPermission[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
     const [kind, setKind] = useState<RoleFilter>('all');
@@ -55,12 +69,13 @@ export default function Roles() {
         try {
             const [rolesRes, permsRes] = await Promise.all([
                 apiPost<{ roles: RoleRow[] }>('/api/v1/admin/roles', { search: search.trim() || undefined }),
-                apiPost<{ permissions: PermissionRef[] }>('/api/v1/admin/permissions', {}),
+                apiPost<{ permissions: SystemPermission[] }>('/api/v1/admin/permissions', {}),
             ]);
             if (rolesRes.success) setRoles(rolesRes.data?.roles ?? []);
             else setError(rolesRes.message ?? 'Không tải được danh sách vai trò.');
 
             if (permsRes.success) setAllPermissions(permsRes.data?.permissions ?? []);
+            else setError(permsRes.message ?? 'Không tải được danh mục quyền.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Không tải được danh sách vai trò.');
         } finally {
@@ -75,14 +90,13 @@ export default function Roles() {
     const filteredRoles = useMemo(() => {
         return roles.filter((r) => {
             if (kind === 'system') return r.is_system;
-            if (kind === 'folder') return r.is_folder;
-            if (kind === 'custom') return !r.is_system && !r.is_folder;
+            if (kind === 'custom') return !r.is_system;
             return true;
         });
     }, [roles, kind]);
 
-    const permissionOptions = useMemo(
-        () => allPermissions.map((p) => ({ value: p.id, label: p.name })),
+    const catalog = useMemo(
+        () => new Map(allPermissions.filter((p) => p.in_catalog).map((p) => [p.id, p])),
         [allPermissions],
     );
 
@@ -125,7 +139,7 @@ export default function Roles() {
 
     function openPermissionsModal(role: RoleRow) {
         setPermRole(role);
-        setSelectedPermIds(role.permissions.map((p) => p.id));
+        setSelectedPermIds(role.permissions.map((p) => p.id).filter((id) => catalog.has(id)));
         setPermError('');
     }
 
@@ -173,8 +187,8 @@ export default function Roles() {
 
     return (
         <AdminShell
-            title="Quản lý vai trò"
-            description="Tạo, chỉnh sửa vai trò và gán quyền hạn cho từng vai trò trong hệ thống."
+            title="Vai trò hệ thống"
+            description="Mỗi vai trò là một nhóm quyền vào khu quản trị. Vai trò trên thư mục nằm ở phần chia sẻ của thư mục đó."
             actions={
                 <Button type="primary" onClick={openCreate}>
                     Thêm vai trò
@@ -209,7 +223,6 @@ export default function Roles() {
                         { value: 'all', label: 'Tất cả loại' },
                         { value: 'system', label: 'Hệ thống' },
                         { value: 'custom', label: 'Tùy chỉnh' },
-                        { value: 'folder', label: 'Thư mục' },
                     ]}
                 />
             </Space>
@@ -228,8 +241,7 @@ export default function Roles() {
                             <Space size="small">
                                 <Typography.Text strong>{name}</Typography.Text>
                                 {row.is_system && <Tag color="red">Hệ thống</Tag>}
-                                {row.is_folder && <Tag color="blue">Thư mục</Tag>}
-                                {!row.is_system && !row.is_folder && <Tag color="green">Tùy chỉnh</Tag>}
+                                {!row.is_system && <Tag color="green">Tùy chỉnh</Tag>}
                             </Space>
                         ),
                     },
@@ -237,18 +249,20 @@ export default function Roles() {
                         title: 'Người dùng',
                         dataIndex: 'users_count',
                         width: 110,
-                        render: (count: number) => <Tag>{count}</Tag>,
+                        render: (count: number, row) => <Link href={`/admin/users?role=${row.id}`}>{count} người</Link>,
                     },
                     {
                         title: 'Quyền hạn',
                         dataIndex: 'permissions',
-                        render: (perms: PermissionRef[]) =>
-                            perms.length === 0 ? (
+                        render: (perms: PermissionRef[], row) =>
+                            row.name === 'admin' ? (
+                                <Typography.Text>Toàn quyền</Typography.Text>
+                            ) : perms.length === 0 ? (
                                 <Typography.Text type="secondary">Chưa gán quyền</Typography.Text>
                             ) : (
                                 <Space wrap size={[4, 4]}>
                                     {perms.slice(0, 6).map((p) => (
-                                        <Tag key={p.id}>{p.name}</Tag>
+                                        <Tag key={p.id}>{catalog.get(p.id)?.label ?? p.name}</Tag>
                                     ))}
                                     {perms.length > 6 && <Tag>+{perms.length - 6}</Tag>}
                                 </Space>
@@ -259,13 +273,13 @@ export default function Roles() {
                         key: 'actions',
                         width: 260,
                         render: (_: unknown, row) => {
-                            const locked = row.is_system || row.is_folder;
+                            const locked = row.is_system;
                             return (
                                 <Space size="small">
                                     <Button
                                         size="small"
                                         icon={<KeyOutlined />}
-                                        disabled={row.is_folder}
+                                        disabled={row.name === 'admin'}
                                         onClick={() => openPermissionsModal(row)}
                                     >
                                         Gán quyền
@@ -314,14 +328,7 @@ export default function Roles() {
                     </Form.Item>
                     {!editing && (
                         <Form.Item name="permission_ids" label="Quyền ban đầu (tùy chọn)">
-                            <Select
-                                mode="multiple"
-                                allowClear
-                                showSearch
-                                optionFilterProp="label"
-                                placeholder="Chọn quyền gán cho vai trò"
-                                options={permissionOptions}
-                            />
+                            <FormChecklist permissions={allPermissions} />
                         </Form.Item>
                     )}
                 </Form>
@@ -341,16 +348,10 @@ export default function Roles() {
                 <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
                     Chọn các quyền mà vai trò này được phép thực hiện.
                 </Typography.Paragraph>
-                <Select
-                    mode="multiple"
-                    allowClear
-                    showSearch
-                    optionFilterProp="label"
-                    style={{ width: '100%' }}
-                    placeholder="Chọn quyền..."
+                <PermissionChecklist
+                    permissions={allPermissions}
                     value={selectedPermIds}
                     onChange={setSelectedPermIds}
-                    options={permissionOptions}
                 />
             </Modal>
         </AdminShell>

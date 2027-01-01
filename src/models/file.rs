@@ -3,7 +3,7 @@ use laravel::model::{BelongsTo, Faker, IntoCreate, Model, create, factory, model
 use laravel::time::Timestamp;
 
 use crate::models::{Folder, StorageDisk, User};
-use crate::services::permissions::FolderPermissions;
+use crate::services::access_grants::{self, FolderPermissions};
 use spatie_medialibrary::{Collection, HasMedia, ModelRef};
 
 pub const TYPES: [&str; 6] = ["link", "document", "image", "video", "audio", "file"];
@@ -153,12 +153,12 @@ impl File {
     }
 
     pub async fn has_permission(&self, user: &User, permission: &str) -> laravel::Result<bool> {
-        user.has_permission_to(&format!("Folder.{}.{}", self.folder_id, permission))
-            .await
+        Ok(self.file_permissions(user).await?.allows(permission))
     }
 
+    /// Quyen tu thu muc chua file va tu quan he cap thang tren file (admin toan cuc pass het).
     pub async fn file_permissions(&self, user: &User) -> laravel::Result<FolderPermissions> {
-        user.folder_permissions(self.folder_id).await
+        access_grants::file_permissions(user.id, self).await
     }
 
     /// Ten nguoi upload (dung cho field dong `upload_by`).

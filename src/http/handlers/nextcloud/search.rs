@@ -52,19 +52,19 @@ pub async fn search(Authenticated(user): Authenticated<User>, request: Request) 
             .get()
             .await?
     } else {
-        // Member: file trong các folder mình có vai trò kèm `read`; lọc bỏ dấu sau khi
-        // tải (tập folder chia sẻ là có hạn nên không cần LIKE hoàn hảo).
-        let folder_ids: Vec<u64> = access
-            .roles
-            .keys()
-            .copied()
-            .filter(|id| access.may(*id, |perms| perms.read))
-            .collect();
-        if folder_ids.is_empty() {
+        // Member: file trong các folder mình vào được và file được chia sẻ thẳng; lọc bỏ dấu sau
+        // khi tải (tập folder chia sẻ là có hạn nên không cần LIKE hoàn hảo).
+        let folder_ids: Vec<u64> = access.folders.keys().copied().collect();
+        let file_ids: Vec<u64> = access.files.keys().copied().collect();
+        if folder_ids.is_empty() && file_ids.is_empty() {
             Vec::new()
         } else {
             File::query()
-                .filter(File::deleted_at.is_null() & File::folder_id.is_in(&folder_ids) & File::file_type.ne("link"))
+                .filter(
+                    File::deleted_at.is_null()
+                        & (File::folder_id.is_in(&folder_ids) | File::id.is_in(&file_ids))
+                        & File::file_type.ne("link"),
+                )
                 .order_by(File::id)
                 .limit(2000)
                 .get()
@@ -79,7 +79,11 @@ pub async fn search(Authenticated(user): Authenticated<User>, request: Request) 
                 .collect()
         }
     };
-    let parents = parent_names(&files).await?;
+    let mut parents = parent_names(&files).await?;
+    if !access.is_admin {
+        // File chia sẻ thẳng nằm ở gốc: không lộ tên folder chứa nó.
+        parents.retain(|id, _| access.folders.contains_key(id));
+    }
     let entries = files
         .iter()
         .map(|file| {

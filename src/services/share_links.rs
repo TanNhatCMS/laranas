@@ -1,6 +1,5 @@
 //! Share_Link (Req 6): token ngau nhien 32 byte, chi luu SHA-256 hex cua token
-//! (Req 6.9), het han, thu hoi, kiem tra role va co chan download, cung viec
-//! fallback quyen file -> folder cha (Req 6.8).
+//! (Req 6.9), het han, thu hoi, kiem tra role va co chan download.
 //!
 //! `/view/{base64}` signed URL khong thuoc module nay va khong bi thay doi
 //! (Req 6.10).
@@ -11,7 +10,8 @@ use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
 use crate::models::{File, Folder, ShareLink};
-use crate::services::permissions::{self, FolderPermissions};
+use crate::services::access_grants::{self, Relation};
+use crate::services::permissions;
 
 /// So byte entropy cua token (Req 6.1: toi thieu 32).
 pub const TOKEN_BYTES: usize = 32;
@@ -370,8 +370,7 @@ impl ShareLinkService {
     }
 
     /// Chu so huu hoac admin cua folder (Req 6.7): admin toan cuc, chu file
-    /// (voi file), hoac role `Folder.{id}.admin` tren folder (voi file thi la
-    /// folder cha).
+    /// (voi file), hoac quan he `admin` tren folder (voi file thi la folder cha).
     pub async fn can_manage(user_id: u64, kind: ShareableKind, shareable_id: u64) -> laravel::Result<bool> {
         if permissions::has_role(user_id, "admin").await? {
             return Ok(true);
@@ -388,25 +387,6 @@ impl ShareLinkService {
                 file.folder_id
             }
         };
-        permissions::has_role(user_id, &format!("Folder.{folder_id}.admin")).await
+        Ok(access_grants::folder_relation(user_id, folder_id).await? == Some(Relation::Admin))
     }
-}
-
-/// Quyen hieu luc cua user tren file (Req 6.8): neu user co bat ky quyen
-/// cap file (`File.{id}.{create|read|update|delete}`) thi dung bo quyen do;
-/// nguoc lai ap quyen role cua folder cha.
-pub async fn file_permissions(user_id: u64, file: &File) -> laravel::Result<FolderPermissions> {
-    if permissions::has_role(user_id, "admin").await? {
-        return Ok(FolderPermissions::all_true());
-    }
-    let file_level = FolderPermissions {
-        create: permissions::has_permission(user_id, &format!("File.{}.create", file.id)).await?,
-        read: permissions::has_permission(user_id, &format!("File.{}.read", file.id)).await?,
-        update: permissions::has_permission(user_id, &format!("File.{}.update", file.id)).await?,
-        delete: permissions::has_permission(user_id, &format!("File.{}.delete", file.id)).await?,
-    };
-    if file_level.create || file_level.read || file_level.update || file_level.delete {
-        return Ok(file_level);
-    }
-    permissions::folder_permissions(user_id, file.folder_id).await
 }

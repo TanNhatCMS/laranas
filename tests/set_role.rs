@@ -1,6 +1,7 @@
 //! Unit tests for `POST /api/v1/admin/users/set-role` (Requirements 17.4-17.8).
 
 use app::models::{Folder, User};
+use app::services::access_grants;
 use app::services::messages;
 use app::services::permissions;
 use laravel::model::create;
@@ -95,8 +96,8 @@ async fn manager_to_member_keeps_folder_roles(app: Application) -> laravel::Resu
         folder_id: None::<u64>,
     })
     .await?;
-    let folder_role = format!("Folder.{}.editor", folder.id);
-    permissions::assign_role(target.id, &folder_role).await?;
+    let object = access_grants::Object::Folder(folder.id);
+    access_grants::add(object, target.id, access_grants::Relation::Editor).await?;
 
     app.post(URL)
         .acting_as(&admin)
@@ -106,7 +107,10 @@ async fn manager_to_member_keeps_folder_roles(app: Application) -> laravel::Resu
         .assert_json(json!({ "success": true, "data": { "role": "member" } }));
 
     assert_eq!(global_roles(&target).await?, (false, false));
-    assert!(target.has_role(&folder_role).await?, "Folder.{{id}}.* phai con nguyen");
+    assert!(
+        access_grants::grant_of(object, target.id).await?.is_some(),
+        "quyen tren thu muc phai con nguyen"
+    );
     Ok(())
 }
 

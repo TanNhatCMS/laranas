@@ -9,9 +9,9 @@ use crate::services::activity_log::{
     ACTION_ROLE_CREATED, ACTION_ROLE_DELETED, ACTION_ROLE_PERMISSIONS_SYNCED, ACTION_ROLE_RENAMED, ActivityLogService,
     SUBJECT_TYPE_ROLE,
 };
-use crate::services::{messages, permissions};
+use crate::services::{messages, permissions, system_permissions};
 
-fn is_protected_role(name: &str) -> bool {
+pub(crate) fn is_protected_role(name: &str) -> bool {
     matches!(name, "admin" | "manager" | "member") || name.starts_with("Folder.")
 }
 
@@ -30,7 +30,7 @@ fn validate_role_name(raw: Option<&str>) -> Result<String, Response> {
     Ok(name.to_string())
 }
 
-fn parse_u64_array(body: &Value, key: &str) -> Result<Vec<u64>, Response> {
+pub(crate) fn parse_u64_array(body: &Value, key: &str) -> Result<Vec<u64>, Response> {
     let Some(val) = body.get(key) else {
         return Ok(Vec::new());
     };
@@ -47,9 +47,9 @@ fn parse_u64_array(body: &Value, key: &str) -> Result<Vec<u64>, Response> {
     Ok(ids)
 }
 
-/// Bỏ id trùng; mọi id phải là quyền có thật và không phải quyền thư mục (`Folder.*`), vốn chỉ
-/// được gán qua vai trò thư mục.
-async fn checked_permission_ids(ids: Vec<u64>) -> laravel::Result<Result<Vec<u64>, Response>> {
+/// Bỏ id trùng; mọi id phải là quyền trong danh mục hệ thống. Quyền thư mục (`Folder.*`) chỉ được
+/// gán qua vai trò thư mục.
+pub(crate) async fn checked_permission_ids(ids: Vec<u64>) -> laravel::Result<Result<Vec<u64>, Response>> {
     let mut unique = ids;
     unique.sort_unstable();
     unique.dedup();
@@ -57,9 +57,9 @@ async fn checked_permission_ids(ids: Vec<u64>) -> laravel::Result<Result<Vec<u64
     for id in &unique {
         match names.get(id) {
             None => return Ok(Err(respond::bad_request(messages::not_found("Quyền")))),
-            Some(name) if name.starts_with("Folder.") => {
+            Some(name) if system_permissions::find(name).is_none() => {
                 return Ok(Err(respond::bad_request(
-                    "Không thể gán quyền thư mục cho vai trò.".to_string(),
+                    "Chỉ gán được quyền trong danh mục quyền hệ thống.".to_string(),
                 )));
             }
             Some(_) => {}
@@ -68,7 +68,7 @@ async fn checked_permission_ids(ids: Vec<u64>) -> laravel::Result<Result<Vec<u64
     Ok(Ok(unique))
 }
 
-/// POST /api/v1/admin/roles — danh sách vai trò kèm quyền và số người dùng.
+/// POST /api/v1/admin/roles — vai trò hệ thống và tùy chỉnh, kèm quyền và số người dùng.
 pub async fn index(Authenticated(_admin): Authenticated<User>, request: Request) -> respond::ApiResult {
     let body = validate::body(&request).await;
     let search = validate::as_str(&body, "search");
@@ -76,14 +76,12 @@ pub async fn index(Authenticated(_admin): Authenticated<User>, request: Request)
     let rows: Vec<Value> = roles
         .into_iter()
         .map(|r| {
-            let is_folder = r.name.starts_with("Folder.");
             let is_system = matches!(r.name.as_str(), "admin" | "manager" | "member");
             json!({
                 "id": r.id,
                 "name": r.name,
                 "guard_name": r.guard_name,
                 "is_system": is_system,
-                "is_folder": is_folder,
                 "users_count": r.users_count,
                 "permissions": r.permissions,
                 "created_at": r.created_at,
@@ -174,7 +172,7 @@ pub async fn update(Authenticated(admin): Authenticated<User>, request: Request)
         ACTION_ROLE_RENAMED,
         SUBJECT_TYPE_ROLE,
         id,
-        Some(json!({ "from": current_name, "to": name })),
+        Some(json!({ "from": current_name, "to": name, "old": current_name, "new": name })),
     )
     .await;
     Ok(respond::ok_msg(
@@ -200,24 +198,34 @@ pub async fn sync_permissions(Authenticated(admin): Authenticated<User>, request
         return Ok(respond::bad_request(messages::not_found("Vai trò")));
     };
     // Vai trò thư mục quyết định quyền trên từng thư mục (`check_folder_permission`), nên chỉ đổi
-    // qua chia sẻ thư mục. Vai trò hệ thống (admin/manager/member) vẫn được gán quyền ở đây.
+    // qua chia sẻ thư mục. `admin` luôn có đủ quyền nên không có gì để gán; `manager` vẫn gán được.
     if current_name.starts_with("Folder.") {
         return Ok(respond::bad_request(
             "Không thể sửa quyền của vai trò thư mục.".to_string(),
         ));
+    }
+    if current_name == "admin" {
+        return Ok(respond::bad_request("Vai trò admin luôn có đủ quyền.".to_string()));
     }
     let permission_ids = match checked_permission_ids(permission_ids).await? {
         Ok(ids) => ids,
         Err(resp) => return Ok(resp),
     };
 
+    let old: Vec<String> = permissions::list_roles(None)
+        .await?
+        .into_iter()
+        .find(|role| role.id == id)
+        .map(|role| role.permissions.into_iter().map(|permission| permission.name).collect())
+        .unwrap_or_default();
     permissions::sync_role_permissions(id, &permission_ids).await?;
+    let new = permissions::access_names(&[], &permission_ids).await?["permissions"].take();
     ActivityLogService::record_subject(
         Some(admin.id),
         ACTION_ROLE_PERMISSIONS_SYNCED,
         SUBJECT_TYPE_ROLE,
         id,
-        Some(json!({ "name": current_name, "permission_ids": permission_ids })),
+        Some(json!({ "name": current_name, "permission_ids": permission_ids, "old": old, "new": new })),
     )
     .await;
     Ok(respond::ok_msg(

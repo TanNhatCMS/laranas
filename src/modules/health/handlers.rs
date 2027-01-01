@@ -8,6 +8,8 @@ use super::config::HealthSettings;
 use super::service::latest_snapshot;
 use crate::models::User;
 use crate::modules::image_optimizer::{OptimizerSettings, tools_status};
+use crate::services::access_denials;
+use crate::services::system_permissions::{AUDIT_VIEW, HEALTH_VIEW, allows};
 
 const SECRET_HEADER: &str = "X-Secret-Token";
 const FORBIDDEN: &str = r#"{"error":"Forbidden"}"#;
@@ -84,14 +86,20 @@ fn forbidden() -> Response {
         .with_header("Cache-Control", "no-store")
 }
 
-/// GET /admin/health: Inertia page for admins, everyone else goes to `/` (F15, F23).
+/// GET /admin/health: Inertia page for holders of `health.view`, everyone else goes to `/` (F15, F23).
 pub async fn admin_page(request: Request) -> laravel::Result<Response> {
     let user: Option<User> = request.user().await?;
     match user {
-        Some(user) if user.has_role("admin").await.unwrap_or(false) => {
+        Some(user) if allows(user.id, HEALTH_VIEW).await? => {
             let snapshot = latest_snapshot().await?.map(serde_json::to_value).transpose()?;
             let optimizer_tools = tools_status(laravel::config().section::<OptimizerSettings>());
-            Ok(inertia::render("admin/Health", props! { snapshot, optimizer_tools }).into_response())
+            // Tên người và địa chỉ mạng thuộc về nhật ký, không phải về giám sát.
+            let denials = if allows(user.id, AUDIT_VIEW).await? {
+                Some(access_denials::recent().await?)
+            } else {
+                None
+            };
+            Ok(inertia::render("admin/Health", props! { snapshot, optimizer_tools, denials }).into_response())
         }
         _ => Ok(laravel::http::Redirect::to("/").into_response()),
     }

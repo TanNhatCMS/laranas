@@ -7,6 +7,7 @@ use laravel::time::Timestamp;
 use crate::http::handlers::nextcloud;
 use crate::models::{Folder, User};
 use crate::services::file_requests::{FileRequestService, is_expired};
+use crate::services::system_permissions::{self as sys, SystemAccess};
 
 /// GET / — trang chu kieu Drive (thu muc va tep de xuat). Chi user da dang nhap
 /// (middleware `Authenticate` o route).
@@ -72,48 +73,48 @@ pub async fn show_login(request: Request) -> Page {
     )
 }
 
-/// Trang Inertia chi admin xem; non-admin ve `/`.
-async fn admin_page(request: Request, component: &str) -> laravel::Result<Response> {
+/// Trang quan tri: admin, hoac nguoi co mot trong cac quyen `any_of`; nguoi khac ve `/`.
+async fn admin_page(request: Request, component: &str, any_of: &[&str]) -> laravel::Result<Response> {
     let user: Option<User> = request.user().await?;
-    match user {
-        Some(user) if user.has_role("admin").await.unwrap_or(false) => {
-            Ok(inertia::render(component, props! {}).into_response())
-        }
-        _ => Ok(laravel::http::Redirect::to("/").into_response()),
+    if let Some(user) = user
+        && SystemAccess::of(user.id).await?.allows_any(any_of)
+    {
+        return Ok(inertia::render(component, props! {}).into_response());
     }
+    Ok(laravel::http::Redirect::to("/").into_response())
 }
 
-/// GET /admin/disks — quan ly o dia (chi admin; non-admin ve `/`).
+/// GET /admin/disks — o dia; nguoi co `disks.view` chi xem, quan ly thuoc admin.
 pub async fn admin_disks(request: Request) -> laravel::Result<Response> {
-    admin_page(request, "AdminDisks").await
+    admin_page(request, "AdminDisks", &[sys::DISKS_VIEW]).await
 }
 
 /// GET /admin/audit-log — nhat ky kiem toan toan he thong.
 pub async fn admin_audit_log(request: Request) -> laravel::Result<Response> {
-    admin_page(request, "admin/AuditLog").await
+    admin_page(request, "admin/AuditLog", &[sys::AUDIT_VIEW]).await
 }
 
 /// GET /admin/shared-drives — drive dung chung: tao, thanh vien, han muc.
 pub async fn admin_shared_drives(request: Request) -> laravel::Result<Response> {
-    admin_page(request, "admin/SharedDrives").await
+    admin_page(request, "admin/SharedDrives", &[sys::DRIVES_VIEW]).await
 }
 
 /// GET /admin/maintenance — chay tay va lich su tac vu bao tri chunk.
 pub async fn admin_maintenance(request: Request) -> laravel::Result<Response> {
-    admin_page(request, "admin/Maintenance").await
+    admin_page(request, "admin/Maintenance", &[sys::MAINTENANCE_VIEW]).await
 }
 
-/// GET /admin/redirect-rules — quy tac chuyen huong URL cu (chi doc).
+/// GET /admin/redirect-rules — quy tac chuyen huong URL cu.
 pub async fn admin_redirect_rules(request: Request) -> laravel::Result<Response> {
-    admin_page(request, "admin/RedirectRules").await
+    admin_page(request, "admin/RedirectRules", &[sys::REDIRECTS_VIEW]).await
 }
 
-/// GET /admin/roles — quan ly vai tro he thong va tuy chinh.
+/// GET /admin/roles — vai tro he thong va tuy chinh (chi admin).
 pub async fn admin_roles(request: Request) -> laravel::Result<Response> {
-    admin_page(request, "admin/Roles").await
+    admin_page(request, "admin/Roles", &[]).await
 }
 
-/// GET /admin/permissions — quan ly quyen han.
+/// GET /admin/permissions — danh muc quyen he thong (chi admin).
 pub async fn admin_permissions(request: Request) -> laravel::Result<Response> {
-    admin_page(request, "admin/Permissions").await
+    admin_page(request, "admin/Permissions", &[]).await
 }

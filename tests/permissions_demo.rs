@@ -1,6 +1,6 @@
-//! Demo seed (`laranas:db-seed --demo`) tren backend phan quyen `library`.
+//! Demo seed (`laranas:db-seed --demo`): moi user demo chi co quyen tren folder cua minh.
 use app::models::User;
-use app::services::permissions::{self, FolderPermissions};
+use app::services::access_grants::{self, FolderPermissions};
 use laravel::testing::prelude::*;
 
 const ADMIN_PASSWORD: &str = "admin-mat-khau-manh";
@@ -41,7 +41,7 @@ async fn assert_only_own_folder(username: &str, own_folder: u64, expected_own: P
     for folder in 1..=11 {
         let expected = if folder == own_folder { expected_own } else { NONE };
         assert_eq!(
-            tuple(permissions::folder_permissions(id, folder).await?),
+            tuple(access_grants::folder_permissions(id, folder).await?),
             expected,
             "{username} tren folder {folder}"
         );

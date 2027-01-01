@@ -8,7 +8,7 @@
 //! chen nhau. (An toan: moi test chay tren OS thread + runtime rieng,
 //! thread cho lock chi bi park, khong deadlock voi thread dang giu lock.)
 use app::models::{Folder, Permission, Role, User};
-use app::services::permissions;
+use app::services::access_grants::{self, Relation};
 use laravel::db::{self, values};
 use laravel::testing::prelude::*;
 
@@ -45,18 +45,22 @@ async fn user_by_username(username: &str) -> laravel::Result<User> {
         .unwrap_or_else(|| panic!("user `{username}` phai ton tai sau seed")))
 }
 
+async fn relation(user: &User, folder_id: u64) -> laravel::Result<Option<Relation>> {
+    access_grants::folder_relation(user.id, folder_id).await
+}
+
 #[laravel::test]
 async fn db_seed_base_only(app: Application) -> laravel::Result<()> {
     let _env_guard = ENV_LOCK.lock().await;
     set_seed_env();
     app.command("laranas:db-seed").await.assert_successful();
 
-    // 1 user, 1 folder, 5 role (admin + manager + Folder.1.*), 4 permission.
-    assert_eq!(counts().await?, (1, 1, 5, 4, 2));
+    // 1 user, 1 folder, 2 role (admin + manager), chua co permission.
+    assert_eq!(counts().await?, (1, 1, 2, 0, 1));
     let admin = user_by_username("admin").await?;
     assert_eq!(admin.name, "Administrator");
     assert!(admin.has_role("admin").await?);
-    assert!(admin.has_role("Folder.1.admin").await?);
+    assert_eq!(relation(&admin, 1).await?, Some(Relation::Admin));
     assert!(
         User::query()
             .filter(User::username.eq("user1"))
@@ -74,9 +78,9 @@ async fn db_seed_demo_full(app: Application) -> laravel::Result<()> {
     set_seed_env();
     app.command("laranas:db-seed --demo").await.assert_successful();
 
-    // §6.3: 4 user, 11 folder, 35 role, 44 permission.
+    // §6.3: 4 user, 11 folder; quyen thu muc nam o access_grants nen chi con 2 role.
     let (users, folders, roles, perms, _) = counts().await?;
-    assert_eq!((users, folders, roles, perms), (4, 11, 35, 44));
+    assert_eq!((users, folders, roles, perms), (4, 11, 2, 0));
 
     for i in 1..=10 {
         let folder = Folder::find(1 + i).await?.expect("folder demo phai ton tai");
@@ -87,22 +91,19 @@ async fn db_seed_demo_full(app: Application) -> laravel::Result<()> {
 
     let admin = user_by_username("admin").await?;
     for id in 1..=11 {
-        assert!(
-            admin.has_role(&format!("Folder.{id}.admin")).await?,
-            "admin thieu Folder.{id}.admin"
-        );
+        assert_eq!(relation(&admin, id).await?, Some(Relation::Admin), "thu muc {id}");
     }
     assert_eq!(
-        user_by_username("user1").await?.role_names().await?,
-        vec!["Folder.2.admin"]
+        relation(&user_by_username("user1").await?, 2).await?,
+        Some(Relation::Admin)
     );
     assert_eq!(
-        user_by_username("user2").await?.role_names().await?,
-        vec!["Folder.3.editor"]
+        relation(&user_by_username("user2").await?, 3).await?,
+        Some(Relation::Editor)
     );
     assert_eq!(
-        user_by_username("user3").await?.role_names().await?,
-        vec!["Folder.4.viewer"]
+        relation(&user_by_username("user3").await?, 4).await?,
+        Some(Relation::Viewer)
     );
     Ok(())
 }
@@ -150,8 +151,8 @@ async fn demo_user_existing_keeps_password(app: Application) -> laravel::Result<
         .await
         .assert_unauthorized();
     assert_eq!(
-        user_by_username("user1").await?.role_names().await?,
-        vec!["Folder.2.admin"]
+        relation(&user_by_username("user1").await?, 2).await?,
+        Some(Relation::Admin)
     );
     Ok(())
 }
@@ -184,13 +185,15 @@ async fn demo_folder_existing_is_kept(app: Application) -> laravel::Result<()> {
         .await?;
     app.command("laranas:db-seed --demo").await.assert_successful();
 
-    // Folder id=2 giu nguyen ten/cha/permission, chi them Folder.2.*.
+    // Folder id=2 giu nguyen ten/cha/permission, chi them quyen.
     let folder = Folder::find(2).await?.expect("folder 2");
     assert_eq!(folder.name, "Da co");
     assert_eq!(folder.folder_id, Some(1));
     assert_eq!(folder.permission, "read");
-    assert!(permissions::role_id_by_name("Folder.2.admin").await?.is_some());
-    assert!(permissions::permission_id_by_name("Folder.2.create").await?.is_some());
+    assert_eq!(
+        relation(&user_by_username("user1").await?, 2).await?,
+        Some(Relation::Admin)
+    );
     // Cac folder demo khac van duoc tao du.
     assert_eq!(Folder::query().count().await?, 11);
     Ok(())
@@ -220,7 +223,7 @@ async fn seed_admin_still_works(app: Application) -> laravel::Result<()> {
     let _env_guard = ENV_LOCK.lock().await;
     set_seed_env();
     app.command("laranas:seed-admin").await.assert_successful();
-    assert_eq!(counts().await?, (1, 1, 5, 4, 2));
+    assert_eq!(counts().await?, (1, 1, 2, 0, 1));
     assert!(
         Folder::find(2).await?.is_none(),
         "seed-admin khong duoc sinh folder demo"

@@ -31,6 +31,11 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 const PERMISSION_MIGRATION: &str = "2024_07_18_205049_create_permission_tables";
 const CREATED_AT_MIGRATION: &str = "2026_12_06_000200_add_created_at_to_model_has_roles_table";
+/// Later migrations that read or reference the permission tables: an old database runs them with the new code.
+const NEEDS_PERMISSION_TABLES: [&str; 2] = [
+    "2026_12_30_000200_convert_folder_roles_to_access_grants",
+    "2026_12_30_000300_create_access_expirations_table",
+];
 
 const CASES: u32 = 20;
 const I64_MAX: u64 = u64::MAX >> 1;
@@ -262,7 +267,11 @@ fn run(url: String, old_schema: bool) {
                 let old = all
                     .by_name()
                     .into_iter()
-                    .filter(|(name, _)| *name != CREATED_AT_MIGRATION && *name != PERMISSION_MIGRATION)
+                    .filter(|(name, _)| {
+                        *name != CREATED_AT_MIGRATION
+                            && *name != PERMISSION_MIGRATION
+                            && !NEEDS_PERMISSION_TABLES.contains(name)
+                    })
                     .map(|(_, migration)| *migration)
                     .collect();
                 Migrator {

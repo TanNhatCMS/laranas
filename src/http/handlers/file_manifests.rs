@@ -2,7 +2,7 @@ use laravel::auth::Authenticated;
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::common::{check_folder_permission, on_own_task, required_id};
+use crate::http::handlers::common::{check_file_permission, on_own_task, required_id};
 use crate::http::handlers::file_commits::sync_error_response;
 use crate::http::{respond, validate};
 use crate::models::{File, User};
@@ -20,7 +20,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, request: Request) ->
     let Some(file) = File::find_alive(id).await? else {
         return Ok(respond::not_found("Không tìm thấy tập tin"));
     };
-    if let Some(err) = check_folder_permission(&user, file.folder_id, "read", false).await? {
+    if let Some(err) = check_file_permission(&user, &file, "read").await? {
         return Ok(err);
     }
     let version = validate::as_i64(&body, "version");

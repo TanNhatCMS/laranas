@@ -24,6 +24,20 @@ import { useTheme } from '../lib/useTheme';
 import type { SharedProps } from '../types/models';
 import { AccountMenu, navGroups, selectedKey } from './TopMenu';
 
+const ADMIN_ICONS: Record<string, ReactNode> = {
+    '/admin/dashboard': <DashboardOutlined />,
+    '/admin/users': <TeamOutlined />,
+    '/admin/roles': <IdcardOutlined />,
+    '/admin/permissions': <KeyOutlined />,
+    '/admin/shared-drives': <DatabaseOutlined />,
+    '/admin/disks': <HddOutlined />,
+    '/admin/audit-log': <AuditOutlined />,
+    '/admin/login-attempts': <SafetyOutlined />,
+    '/admin/maintenance': <ToolOutlined />,
+    '/admin/redirect-rules': <SwapOutlined />,
+    '/admin/health': <HeartOutlined />,
+};
+
 export default function AdminShell({
     title,
     description,
@@ -37,8 +51,11 @@ export default function AdminShell({
 }) {
     const { props, url } = usePage<SharedProps>();
     const role = props.auth.role ?? 'member';
-    const groups = navGroups(role);
-    const current = selectedKey(role, url)[0];
+    const permissions = props.auth.permissions;
+    const groups = navGroups(role, permissions);
+    const current = selectedKey(role, url, permissions)[0];
+    // Người chỉ có vài quyền hệ thống vào khu quản trị ở mục đầu tiên họ được mở.
+    const adminHome = groups.find((group) => group.key === 'admin')?.children?.[0]?.href;
     const section =
         groups.find((g) => g.href === current || g.children?.some((l) => l.href === current)) ??
         groups.find((g) => g.key === 'admin');
@@ -46,29 +63,15 @@ export default function AdminShell({
     const [menuOpen, setMenuOpen] = useState(false);
 
     const path = url.split('?')[0];
-    const isAdminArea = role === 'admin' && path.startsWith('/admin/');
+    const isAdminArea = adminHome !== undefined && path.startsWith('/admin/');
     const isManagerArea = role !== 'member' && path.startsWith('/manager/');
     const isMemberArea = path === '/member/dashboard' || path === '/share-links' || path === '/security/logins';
 
     if (isAdminArea || isManagerArea || isMemberArea) {
         const areaName = isAdminArea ? 'Quản trị' : isManagerArea ? 'Quản lý' : 'Cá nhân';
-        const icons = isAdminArea
-            ? [
-                  <DashboardOutlined />,
-                  <TeamOutlined />,
-                  <IdcardOutlined />,
-                  <KeyOutlined />,
-                  <DatabaseOutlined />,
-                  <HddOutlined />,
-                  <AuditOutlined />,
-                  <SafetyOutlined />,
-                  <ToolOutlined />,
-                  <SwapOutlined />,
-                  <HeartOutlined />,
-              ]
-            : isManagerArea
-              ? [<DashboardOutlined />, <TeamOutlined />, <AppstoreOutlined />, <SafetyOutlined />]
-              : [<DashboardOutlined />, <AppstoreOutlined />, <SafetyOutlined />];
+        const icons = isManagerArea
+            ? [<DashboardOutlined />, <TeamOutlined />, <AppstoreOutlined />, <SafetyOutlined />]
+            : [<DashboardOutlined />, <AppstoreOutlined />, <SafetyOutlined />];
         const area = groups.find((group) => group.key === (isAdminArea ? 'admin' : 'manager'));
         const links = isMemberArea
             ? [
@@ -84,7 +87,11 @@ export default function AdminShell({
                     selectedKeys={active ? [active] : []}
                     items={links.map((link, index) => ({
                         key: link.href,
-                        icon: <span aria-hidden="true">{icons[index] ?? <AppstoreOutlined />}</span>,
+                        icon: (
+                            <span aria-hidden="true">
+                                {ADMIN_ICONS[link.href] ?? icons[index] ?? <AppstoreOutlined />}
+                            </span>
+                        ),
                         label: (
                             <Link
                                 href={link.href}
@@ -111,7 +118,7 @@ export default function AdminShell({
                         <Link
                             href={
                                 isAdminArea
-                                    ? '/admin/dashboard'
+                                    ? (adminHome ?? '/')
                                     : isManagerArea
                                       ? '/manager/dashboard'
                                       : '/member/dashboard'
@@ -140,18 +147,13 @@ export default function AdminShell({
                                 <Breadcrumb items={[{ title: 'LaraNAS' }, { title: areaName }, { title }]} />
                             </Space>
                             <Space>
-                                {isAdminArea && (
+                                {((isAdminArea && role !== 'member') || (isMemberArea && role === 'manager')) && (
                                     <Link href="/manager/dashboard">
                                         <Button>Quản lý</Button>
                                     </Link>
                                 )}
-                                {isMemberArea && role !== 'member' && (
-                                    <Link href={role === 'admin' ? '/admin/dashboard' : '/manager/dashboard'}>
-                                        <Button>{role === 'admin' ? 'Quản trị' : 'Quản lý'}</Button>
-                                    </Link>
-                                )}
-                                {isManagerArea && role === 'admin' && (
-                                    <Link href="/admin/dashboard">
+                                {!isAdminArea && adminHome && (
+                                    <Link href={adminHome}>
                                         <Button>Quản trị</Button>
                                     </Link>
                                 )}

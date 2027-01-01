@@ -1,3 +1,4 @@
+mod access_expiry;
 mod chunk_maintenance;
 mod content_index;
 mod disk_health_check;
@@ -6,6 +7,7 @@ mod thumbnail;
 mod trash_purge;
 mod upload_session_expiry;
 
+pub use access_expiry::{AccessExpiryJob, run_access_expiry};
 pub use chunk_maintenance::{ChunkGcJob, ChunkReconcileJob, ChunkTierJob, TIER_BATCH, run_gc, run_reconcile, run_tier};
 pub use content_index::ContentIndexJob;
 pub use disk_health_check::DiskHealthCheckJob;

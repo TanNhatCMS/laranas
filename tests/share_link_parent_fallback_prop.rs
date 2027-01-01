@@ -1,23 +1,21 @@
-//! Property test: a file without file-level permission grants gets the
-//! effective permissions of its parent folder (Requirement 6.8).
+//! Property test: a file has the permissions of its parent folder, raised by a
+//! relation granted on the file itself (Requirement 6.8, adapted to relations).
 //!
-//! Runs the real `share_links::file_permissions` and `permissions::folder_permissions`
-//! against an in-process SQLite database migrated with the application's
-//! migrations (`refresh_database`), the same approach as `quota_atomic_prop.rs`.
-//! Postgres is not used.
+//! Runs the real `access_grants::file_permissions` against an in-process SQLite
+//! database migrated with the application's migrations (`refresh_database`), the
+//! same approach as `quota_atomic_prop.rs`. Postgres is not used.
 //!
 //! Each case creates a user, a parent folder and a file in it, grants a random
-//! subset of `Folder.{id}.{create|read|update|delete}` through a role, optionally
-//! makes the user a global admin, and adds unrelated noise grants (another file's
-//! `File.*` permissions, another folder's permissions). The file has no file-level
-//! grant, so the effective permissions must equal the parent folder's.
+//! relation on the folder and on the file, optionally makes the user a global
+//! admin, and adds unrelated noise grants (another file of the same folder,
+//! another folder).
 //!
 //! Inputs are generated up front with a proptest `TestRunner` and checked in an
 //! async loop (shrinking is not applied; a failure prints the case).
 
 use app::models::File;
-use app::services::permissions::{self, FolderPermissions};
-use app::services::share_links;
+use app::services::access_grants::{self, FolderPermissions, Object, Relation};
+use app::services::permissions;
 use laravel::config::Env;
 use laravel::db;
 use proptest::prelude::*;
@@ -25,33 +23,43 @@ use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, TestRunner};
 
 const CASES: u32 = 100;
-const ACTIONS: [&str; 4] = ["create", "read", "update", "delete"];
 
 #[derive(Debug, Clone)]
 struct Case {
-    /// Which of create/read/update/delete are granted on the parent folder.
-    folder_grants: [bool; 4],
-    /// Global admin role (admin passes every check on both sides).
+    on_folder: Option<Relation>,
+    on_file: Option<Relation>,
+    /// Global admin role (passes every check).
     admin: bool,
-    /// Grants on a different file of the same folder (must not affect this file).
-    other_file_grants: [bool; 4],
-    /// Grants on a different folder (must not affect this file).
-    other_folder_grants: [bool; 4],
+    /// Relation on a different file of the same folder (must not affect this file).
+    on_other_file: Option<Relation>,
+    /// Relation on a different folder (must not affect this file).
+    on_other_folder: Option<Relation>,
 }
 
-fn grants() -> impl Strategy<Value = [bool; 4]> {
-    proptest::array::uniform4(any::<bool>())
+fn relation() -> impl Strategy<Value = Option<Relation>> {
+    prop_oneof![
+        Just(None),
+        Just(Some(Relation::Viewer)),
+        Just(Some(Relation::Editor)),
+        Just(Some(Relation::Admin)),
+    ]
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    (grants(), proptest::bool::weighted(0.15), grants(), grants()).prop_map(
-        |(folder_grants, admin, other_file_grants, other_folder_grants)| Case {
-            folder_grants,
-            admin,
-            other_file_grants,
-            other_folder_grants,
-        },
+    (
+        relation(),
+        relation(),
+        proptest::bool::weighted(0.15),
+        relation(),
+        relation(),
     )
+        .prop_map(|(on_folder, on_file, admin, on_other_file, on_other_folder)| Case {
+            on_folder,
+            on_file,
+            admin,
+            on_other_file,
+            on_other_folder,
+        })
 }
 
 fn cases() -> Vec<Case> {
@@ -126,23 +134,6 @@ async fn insert_file(folder_id: u64, user_id: u64) -> laravel::Result<u64> {
         .expect("file id"))
 }
 
-/// Grant `{kind}.{id}.{action}` for each selected action to the user via a private role.
-async fn grant(user_id: u64, kind: &str, id: u64, selected: [bool; 4]) -> laravel::Result<()> {
-    let role = format!("{kind}.{id}.test-role-{user_id}");
-    for (action, on) in ACTIONS.iter().zip(selected) {
-        // The permission rows exist even when not granted, as in production.
-        let permission = permissions::ensure_permission(&format!("{kind}.{id}.{action}")).await?;
-        if on {
-            let role_id = permissions::ensure_role(&role).await?;
-            permissions::give_permission_to_role(role_id, permission).await?;
-        }
-    }
-    if selected.iter().any(|on| *on) {
-        permissions::assign_role(user_id, &role).await?;
-    }
-    Ok(())
-}
-
 fn tuple(p: &FolderPermissions) -> (bool, bool, bool, bool) {
     (p.create, p.read, p.update, p.delete)
 }
@@ -150,40 +141,40 @@ fn tuple(p: &FolderPermissions) -> (bool, bool, bool, bool) {
 async fn check_case(case: &Case) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let user_id = insert_user().await.map_err(e)?;
+    let owner_id = insert_user().await.map_err(e)?;
     let folder_id = insert_folder().await.map_err(e)?;
     let other_folder_id = insert_folder().await.map_err(e)?;
-    let file_id = insert_file(folder_id, user_id).await.map_err(e)?;
-    let other_file_id = insert_file(folder_id, user_id).await.map_err(e)?;
+    let file_id = insert_file(folder_id, owner_id).await.map_err(e)?;
+    let other_file_id = insert_file(folder_id, owner_id).await.map_err(e)?;
 
-    grant(user_id, "Folder", folder_id, case.folder_grants)
-        .await
-        .map_err(e)?;
-    grant(user_id, "Folder", other_folder_id, case.other_folder_grants)
-        .await
-        .map_err(e)?;
-    // Other file's grants are scoped to that file only; this file has none.
-    grant(user_id, "File", other_file_id, case.other_file_grants)
-        .await
-        .map_err(e)?;
+    for (object, relation) in [
+        (Object::Folder(folder_id), case.on_folder),
+        (Object::File(file_id), case.on_file),
+        (Object::Folder(other_folder_id), case.on_other_folder),
+        (Object::File(other_file_id), case.on_other_file),
+    ] {
+        if let Some(relation) = relation {
+            access_grants::add(object, user_id, relation).await.map_err(e)?;
+        }
+    }
     if case.admin {
         permissions::assign_role(user_id, "admin").await.map_err(e)?;
     }
 
     let file = File::find(file_id).await.map_err(e)?.expect("file exists");
-    let effective = share_links::file_permissions(user_id, &file).await.map_err(e)?;
-    let parent = permissions::folder_permissions(user_id, folder_id).await.map_err(e)?;
-    if tuple(&effective) != tuple(&parent) {
-        return Err(format!("file {:?} != folder {:?}", tuple(&effective), tuple(&parent)));
-    }
-    if !case.admin {
-        let [c, r, u, d] = case.folder_grants;
-        if tuple(&effective) != (c, r, u, d) {
-            return Err(format!(
-                "effective {:?} != granted {:?}",
-                tuple(&effective),
-                case.folder_grants
-            ));
+    let effective = access_grants::file_permissions(user_id, &file).await.map_err(e)?;
+    let expected = if case.admin {
+        (true, true, true, true)
+    } else {
+        match case.on_folder.max(case.on_file) {
+            None => (false, false, false, false),
+            Some(Relation::Viewer) => (false, true, false, false),
+            Some(Relation::Editor) => (true, true, true, false),
+            Some(Relation::Admin) => (true, true, true, true),
         }
+    };
+    if tuple(&effective) != expected {
+        return Err(format!("effective {:?} != expected {expected:?}", tuple(&effective)));
     }
     Ok(())
 }
@@ -203,30 +194,5 @@ fn file_permission_falls_back_to_parent_folder() {
                     panic!("case {n} failed: {message}\ncase: {case:#?}");
                 }
             }
-        }));
-}
-
-/// Example: a file-level grant takes precedence over the parent folder, so the
-/// fallback only applies when no file-level grant exists.
-#[test]
-fn file_level_grant_overrides_parent_folder() {
-    let app = application();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(app.scope(async || {
-            let user_id = insert_user().await.unwrap();
-            let folder_id = insert_folder().await.unwrap();
-            let file_id = insert_file(folder_id, user_id).await.unwrap();
-            grant(user_id, "Folder", folder_id, [true, true, true, true])
-                .await
-                .unwrap();
-            grant(user_id, "File", file_id, [false, true, false, false])
-                .await
-                .unwrap();
-            let file = File::find(file_id).await.unwrap().unwrap();
-            let effective = share_links::file_permissions(user_id, &file).await.unwrap();
-            assert_eq!(tuple(&effective), (false, true, false, false));
         }));
 }

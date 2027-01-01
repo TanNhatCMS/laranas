@@ -95,9 +95,7 @@ pub async fn ensure_subfolders(user: &User, parent_id: u64, folders: &[String]) 
                     permission: permission,
                 })
                 .await?;
-                folder.init_authored_folder().await?;
-                user.assign_role(&format!("Folder.{}.admin", folder.id)).await?;
-                folder.assign_role_after_create(&current).await?;
+                folder.grant_author(user).await?;
                 folder
             }
         };

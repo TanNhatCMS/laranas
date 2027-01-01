@@ -2,11 +2,11 @@ use laravel::auth::Authenticated;
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::common::check_folder_permission;
+use crate::http::handlers::common::{check_file_permission, check_folder_permission};
 use crate::http::handlers::file_commits::sync_error_response;
 use crate::http::handlers::uploads::upload_target;
 use crate::http::{respond, validate};
-use crate::models::User;
+use crate::models::{File, User};
 use crate::services::messages;
 use crate::services::sync_commits::{ChunkRef, NegotiationInput, SyncCommits, validate_manifest};
 
@@ -57,7 +57,16 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     // Trung ten thi ghi de file do: can them quyen `update`, nhu upload thuong.
     let replaces = file_id.is_some() || SyncCommits::existing_named(folder_id, name).await?.is_some();
     let permission = if replaces { "update" } else { "create" };
-    if let Some(err) = check_folder_permission(&user, folder_id, permission, false).await? {
+    // `file_id` phai thuoc `folder_id` (`negotiate` kiem); quyen sua co the den tu chinh file.
+    let shared = match file_id {
+        Some(id) => File::find_alive(id).await?.filter(|file| file.folder_id == folder_id),
+        None => None,
+    };
+    let denied = match &shared {
+        Some(file) => check_file_permission(&user, file, "update").await?,
+        None => check_folder_permission(&user, folder_id, permission, false).await?,
+    };
+    if let Some(err) = denied {
         return Ok(err);
     }
 

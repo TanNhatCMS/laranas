@@ -392,7 +392,6 @@ async fn uploads_of_another_account_or_without_create_permission_are_refused(app
         .assert_not_found();
 
     // Viewer chỉ đọc được: mảnh đầu tạo phiên cần quyền `create` ở thư mục đích → 403.
-    documents.init_authored_folder().await?;
     let viewer = User::factory().create().await?;
     documents.assign_roles_to_user(&viewer, "viewer").await?;
     let viewer_auth = auth_of(&viewer).await?;

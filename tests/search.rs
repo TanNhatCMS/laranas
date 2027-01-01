@@ -1,4 +1,5 @@
 use app::models::{File, Folder, User};
+use app::services::access_grants;
 use app::services::permissions;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -254,18 +255,16 @@ async fn trash_non_admin_only_sees_own_folders(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn folder_create_assigns_admin_role_and_permissions(app: Application) -> laravel::Result<()> {
+async fn folder_create_makes_the_creator_its_admin(app: Application) -> laravel::Result<()> {
     let admin = make_admin().await?;
     let root = make_root().await?;
     let folder_id = create_folder_via_api(&app, &admin, root.id, "Moi tao").await;
-    // Nguoi tao co role Folder.{id}.admin -> co quyen update/delete.
-    assert!(
-        admin.has_role(&format!("Folder.{folder_id}.admin")).await?,
-        "nguoi tao folder phai duoc gan role Folder.{folder_id}.admin"
-    );
-    assert!(
-        admin.has_permission_to(&format!("Folder.{folder_id}.delete")).await?,
-        "role admin cua folder phai co permission delete"
+    assert_eq!(
+        access_grants::grant_of(access_grants::Object::Folder(folder_id), admin.id)
+            .await?
+            .map(|grant| grant.relation),
+        Some(access_grants::Relation::Admin),
+        "nguoi tao folder phai la admin cua folder do"
     );
     Ok(())
 }

@@ -5,6 +5,7 @@
 //! **Validates: Requirements 1.8, 16.4**
 
 use app::models::{DiskMigration, Folder, PlacementRule, StorageDisk, User};
+use app::services::access_grants;
 use app::services::default_disk_seed::ensure_default_disk;
 use app::services::permissions;
 use laravel::db;
@@ -199,7 +200,13 @@ async fn assert_rejected(app: &Application, route: &str) -> laravel::Result<()> 
 
     let member = make_user("member", &[]).await?;
     let manager = make_user("manager", &["manager".to_owned()]).await?;
-    let folder_only = make_user("folder-only", &[format!("Folder.{}.admin", f.folder)]).await?;
+    let folder_only = make_user("folder-only", &[]).await?;
+    access_grants::add(
+        access_grants::Object::Folder(f.folder),
+        folder_only.id,
+        access_grants::Relation::Admin,
+    )
+    .await?;
     let before = snapshot(&f).await;
 
     let guest = app.post(&uri).json(payload.clone()).await;

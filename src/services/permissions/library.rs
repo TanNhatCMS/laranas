@@ -6,7 +6,7 @@ use laravel::container::Inject;
 use laravel::db::{self, FromRow, col, values};
 use spatie_permission::{Identifier, Permission as SpatiePermission, Registrar, Role, Scope, Subject};
 
-use super::{FolderPermissions, GUARD, MODEL_TYPE, PermissionRef, PermissionSummary, RoleSummary};
+use super::{GUARD, MODEL_TYPE, PermissionRef, PermissionSummary, RoleSummary, UserAccessChange};
 use crate::models::User;
 
 pub async fn registrar() -> laravel::Result<Inject<Registrar<Role>>> {
@@ -124,68 +124,6 @@ pub async fn has_permission(user_id: u64, permission: &str) -> laravel::Result<b
         .user(subject(user_id))?
         .check_permission_to(permission)
         .await
-}
-
-pub async fn folder_permissions(user_id: u64, folder_id: u64) -> laravel::Result<FolderPermissions> {
-    if has_role(user_id, "admin").await? {
-        return Ok(FolderPermissions::all_true());
-    }
-    Ok(FolderPermissions {
-        create: has_permission(user_id, &format!("Folder.{folder_id}.create")).await?,
-        read: has_permission(user_id, &format!("Folder.{folder_id}.read")).await?,
-        update: has_permission(user_id, &format!("Folder.{folder_id}.update")).await?,
-        delete: has_permission(user_id, &format!("Folder.{folder_id}.delete")).await?,
-    })
-}
-
-/// Map folder_id -> bo 4 quyen hieu luc cua user (truc tiep hoac qua role, guard
-/// `api`; khong gom admin toan cuc), bang MOT truy van chi doc. Cho noi can
-/// quyet dinh tren nhieu folder cung mot luc (liet ke WebDAV) thay vai lan
-/// `folder_permissions` (5 truy van moi folder). Cung ngu nghia tung ten
-/// `Folder.{id}.{perm}` voi `has_permission`.
-pub async fn all_folder_permissions(user_id: u64) -> laravel::Result<HashMap<u64, FolderPermissions>> {
-    check_user_id(user_id)?;
-    let rows = db::query!(
-        "SELECT DISTINCT p.name FROM permissions p \
-         WHERE p.guard_name = {GUARD} AND p.name LIKE 'Folder.%' AND ( \
-           EXISTS (SELECT 1 FROM model_has_permissions mp \
-                   WHERE mp.permission_id = p.id AND mp.model_type = {MODEL_TYPE} AND mp.model_id = {user_id}) \
-           OR EXISTS (SELECT 1 FROM role_has_permissions rp \
-                      JOIN roles r ON r.id = rp.role_id AND r.guard_name = {GUARD} \
-                      JOIN model_has_roles mr ON mr.role_id = rp.role_id \
-                   WHERE rp.permission_id = p.id AND mr.model_type = {MODEL_TYPE} AND mr.model_id = {user_id})) \
-         ORDER BY p.name"
-    )
-    .select()
-    .await?;
-    let mut out: HashMap<u64, FolderPermissions> = HashMap::new();
-    for row in rows {
-        let name: String = row.try_get("name")?;
-        let mut parts = name.split('.');
-        if parts.next() != Some("Folder") {
-            continue;
-        }
-        let (Some(id), Some(perm), None) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let Ok(id) = id.parse::<u64>() else {
-            continue;
-        };
-        let entry = out.entry(id).or_insert(FolderPermissions {
-            create: false,
-            read: false,
-            update: false,
-            delete: false,
-        });
-        match perm {
-            "create" => entry.create = true,
-            "read" => entry.read = true,
-            "update" => entry.update = true,
-            "delete" => entry.delete = true,
-            _ => {}
-        }
-    }
-    Ok(out)
 }
 
 pub async fn role_id_by_name(name: &str) -> laravel::Result<Option<u64>> {
@@ -312,7 +250,6 @@ pub async fn users_with_role(role_name: &str) -> laravel::Result<Vec<User>> {
     }
 }
 
-#[derive(FromRow)]
 struct CatalogRow {
     id: i64,
     name: String,
@@ -320,22 +257,36 @@ struct CatalogRow {
     created_at: Option<laravel::time::Timestamp>,
 }
 
+fn catalog_row(row: &db::Row) -> laravel::Result<CatalogRow> {
+    Ok(CatalogRow {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        guard_name: row.try_get("guard_name")?,
+        created_at: row.try_get("created_at")?,
+    })
+}
+
 pub async fn list_roles(search: Option<&str>) -> laravel::Result<Vec<RoleSummary>> {
     let guard = GUARD;
     let model_type = MODEL_TYPE;
     let needle = search.map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
 
-    let rows: Vec<CatalogRow> = db::table("roles")
-        .filter(col("guard_name").eq(guard))
-        .order_by(col("id").asc())
-        .get()
-        .await?;
+    // Vai trò thư mục (`Folder.*`) sinh ra theo từng thư mục, không thuộc danh mục hệ thống.
+    let rows = db::query!(
+        "SELECT id, name, guard_name, created_at FROM roles \
+         WHERE guard_name = {guard} AND name NOT LIKE 'Folder.%' ORDER BY id"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(catalog_row)
+    .collect::<laravel::Result<Vec<_>>>()?;
 
     let role_perm_rows = db::query!(
         "SELECT rp.role_id AS role_id, p.id AS perm_id, p.name AS perm_name \
          FROM role_has_permissions rp \
          JOIN permissions p ON p.id = rp.permission_id \
-         WHERE p.guard_name = {guard} \
+         WHERE p.guard_name = {guard} AND p.name NOT LIKE 'Folder.%' \
          ORDER BY p.name ASC"
     )
     .select()
@@ -393,17 +344,21 @@ pub async fn list_permissions(search: Option<&str>) -> laravel::Result<Vec<Permi
     let model_type = MODEL_TYPE;
     let needle = search.map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
 
-    let rows: Vec<CatalogRow> = db::table("permissions")
-        .filter(col("guard_name").eq(guard))
-        .order_by(col("id").asc())
-        .get()
-        .await?;
+    let rows = db::query!(
+        "SELECT id, name, guard_name, created_at FROM permissions \
+         WHERE guard_name = {guard} AND name NOT LIKE 'Folder.%' ORDER BY id"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(catalog_row)
+    .collect::<laravel::Result<Vec<_>>>()?;
 
     let perm_role_rows = db::query!(
         "SELECT rp.permission_id AS perm_id, r.id AS role_id, r.name AS role_name \
          FROM role_has_permissions rp \
          JOIN roles r ON r.id = rp.role_id \
-         WHERE r.guard_name = {guard} \
+         WHERE r.guard_name = {guard} AND r.name NOT LIKE 'Folder.%' \
          ORDER BY r.name ASC"
     )
     .select()
@@ -475,6 +430,16 @@ pub async fn find_permission_name(id: u64) -> laravel::Result<Option<String>> {
     Ok(row.map(|r| r.name))
 }
 
+pub async fn access_names(role_ids: &[u64], permission_ids: &[u64]) -> laravel::Result<serde_json::Value> {
+    let mut roles = Vec::new();
+    for &id in role_ids {
+        roles.extend(find_role_name(id).await?);
+    }
+    let mut names: Vec<String> = permission_names(permission_ids).await?.into_values().collect();
+    names.sort();
+    Ok(serde_json::json!({ "roles": roles, "permissions": names }))
+}
+
 pub async fn permission_names(ids: &[u64]) -> laravel::Result<HashMap<u64, String>> {
     if ids.is_empty() {
         return Ok(HashMap::new());
@@ -542,23 +507,107 @@ pub async fn sync_role_permissions(role_id: u64, permission_ids: &[u64]) -> lara
         .await
 }
 
-pub async fn create_permission(name: &str) -> laravel::Result<u64> {
-    let perm = registrar().await?.create_permission(name, GUARD).await?;
-    from_db_id(perm.id)
-}
-
-pub async fn rename_permission(id: u64, name: &str) -> laravel::Result<()> {
-    db::table("permissions")
-        .filter(col("id").eq(to_db_id(id)?) & col("guard_name").eq(GUARD))
-        .update(values! { name: name, updated_at: laravel::now() })
-        .await?;
-    registrar().await?.forget_cached_permissions().await
-}
-
 pub async fn delete_permission(id: u64) -> laravel::Result<()> {
     let perm = SpatiePermission::query()
         .filter(SpatiePermission::id.eq(to_db_id(id)?) & SpatiePermission::guard_name.eq(GUARD))
         .first_or_fail()
         .await?;
     registrar().await?.delete_permission(&perm).await
+}
+
+/// Các quyền trong `names` mà user có, trực tiếp hoặc qua vai trò, bằng một truy vấn chỉ đọc.
+pub async fn granted_among(user_id: u64, names: &[String]) -> laravel::Result<Vec<String>> {
+    check_user_id(user_id)?;
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let now: laravel::time::Timestamp = laravel::now().into();
+    db::query!(
+        "SELECT DISTINCT p.name AS name FROM permissions p \
+         WHERE p.guard_name = {GUARD} AND p.name IN ({...names}) AND ( \
+           EXISTS (SELECT 1 FROM model_has_permissions mp \
+                   WHERE mp.permission_id = p.id AND mp.model_type = {MODEL_TYPE} AND mp.model_id = {user_id} \
+                     AND NOT EXISTS (SELECT 1 FROM access_expirations e WHERE e.user_id = mp.model_id \
+                                     AND e.permission_id = p.id AND e.expires_at <= {now})) \
+           OR EXISTS (SELECT 1 FROM role_has_permissions rp \
+                      JOIN roles r ON r.id = rp.role_id AND r.guard_name = {GUARD} \
+                      JOIN model_has_roles mr ON mr.role_id = rp.role_id \
+                   WHERE rp.permission_id = p.id AND mr.model_type = {MODEL_TYPE} AND mr.model_id = {user_id} \
+                     AND NOT EXISTS (SELECT 1 FROM access_expirations e WHERE e.user_id = mr.model_id \
+                                     AND e.role_id = r.id AND e.expires_at <= {now})))"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|row| row.try_get::<String>("name"))
+    .collect()
+}
+
+/// Vai trò tùy chỉnh (không phải vai trò toàn cục hay thư mục) của từng user, bằng một truy vấn.
+pub async fn custom_roles_of(user_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<PermissionRef>>> {
+    let mut out: HashMap<u64, Vec<PermissionRef>> = HashMap::new();
+    if user_ids.is_empty() {
+        return Ok(out);
+    }
+    let now: laravel::time::Timestamp = laravel::now().into();
+    let rows = db::query!(
+        "SELECT m.model_id AS user_id, r.id AS role_id, r.name AS name \
+         FROM model_has_roles m JOIN roles r ON r.id = m.role_id \
+         WHERE m.model_type = {MODEL_TYPE} AND r.guard_name = {GUARD} AND m.model_id IN ({...user_ids}) \
+           AND r.name NOT LIKE 'Folder.%' AND r.name NOT IN ('admin', 'manager', 'member') \
+           AND NOT EXISTS (SELECT 1 FROM access_expirations e WHERE e.user_id = m.model_id \
+                           AND e.role_id = r.id AND e.expires_at <= {now}) \
+         ORDER BY r.name"
+    )
+    .select()
+    .await?;
+    for row in &rows {
+        out.entry(row.try_get("user_id")?).or_default().push(PermissionRef {
+            id: row.try_get("role_id")?,
+            name: row.try_get("name")?,
+        });
+    }
+    Ok(out)
+}
+
+/// Quyền gán thẳng cho user, không gồm quyền có qua vai trò.
+pub async fn direct_permissions(user_id: u64) -> laravel::Result<Vec<PermissionRef>> {
+    check_user_id(user_id)?;
+    registrar()
+        .await?
+        .user(subject(user_id))?
+        .get_direct_permissions()
+        .await?
+        .into_iter()
+        .map(|permission| {
+            Ok(PermissionRef {
+                id: from_db_id(permission.id)?,
+                name: permission.name,
+            })
+        })
+        .collect()
+}
+
+/// Thêm và gỡ đúng các vai trò, quyền được nêu. Không dùng `sync_roles`/`sync_permissions` của user:
+/// hai hàm đó thay toàn bộ nên sẽ xóa cả vai trò và quyền thư mục.
+pub async fn change_user_access(user_id: u64, change: &UserAccessChange) -> laravel::Result<()> {
+    check_user_id(user_id)?;
+    let registrar = registrar().await?;
+    let user = registrar.user(subject(user_id))?;
+    db::transaction(async |_tx| {
+        for &role in &change.add_roles {
+            user.assign_role(to_db_id(role)?).await?;
+        }
+        for &role in &change.remove_roles {
+            user.remove_role(to_db_id(role)?).await?;
+        }
+        for &permission in &change.add_permissions {
+            user.give_permission_to(to_db_id(permission)?).await?;
+        }
+        for &permission in &change.remove_permissions {
+            user.revoke_permission_to(to_db_id(permission)?).await?;
+        }
+        Ok(())
+    })
+    .await
 }

@@ -1,7 +1,7 @@
 //! Starred / Recent / Shared-with-me va so ngay con lai cua thung rac (Req 9).
 //!
 //! Quyen truy cap: admin toan cuc thay moi folder chua xoa; nguoi khac chi
-//! thay folder ma ho co role `Folder.{id}.*` kem quyen `read`. File duoc xem
+//! thay folder ma ho vao duoc (`services::access_grants`). File duoc xem
 //! la truy cap duoc khi file va folder chua cha deu chua xoa mem.
 use std::collections::HashSet;
 
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::http::serialize;
 use crate::models::{File, Folder, ShareLink, User};
-use crate::services::permissions;
+use crate::services::access_grants;
 use crate::services::share_links::{ShareableKind, is_active};
 
 /// So ngay giu trong thung rac truoc khi xoa vinh vien (Req 9.5, 9.6): dung
@@ -83,12 +83,15 @@ fn sort_recent(items: &mut [Item]) {
     items.sort_by(|a, b| b.updated_at().cmp(&a.updated_at()).then_with(|| b.id().cmp(&a.id())));
 }
 
-/// Ten folder chua muc (cot "Vi tri" o trang chu); `None` voi folder goc hoac cha da xoa.
-async fn location_name(folder_id: Option<u64>) -> laravel::Result<Option<String>> {
-    match folder_id {
-        Some(id) => Ok(Folder::find_alive(id).await?.map(|folder| folder.name)),
-        None => Ok(None),
-    }
+/// Ten folder chua muc (cot "Vi tri" o trang chu); `None` voi folder goc, cha da xoa, hoac cha ma user
+/// khong vao duoc (chi duoc chia se rieng muc nay). Home thi ai cung biet.
+async fn location_name(user: &User, folder_id: Option<u64>) -> laravel::Result<Option<String>> {
+    let Some(id) = folder_id else { return Ok(None) };
+    let Some(folder) = Folder::find_alive(id).await? else {
+        return Ok(None);
+    };
+    let visible = folder.folder_id.is_none() || access_grants::folder_permissions(user.id, id).await?.read;
+    Ok(visible.then_some(folder.name))
 }
 
 /// JSON cua mot muc + `item_type` + `starred` + `location`.
@@ -99,14 +102,14 @@ pub async fn item_json(user: &User, item: &Item, starred: bool) -> laravel::Resu
             let upload_by = file.upload_by_name().await?;
             let mut v = serialize::file_json(file, &perms, &upload_by);
             v["item_type"] = json!("file");
-            v["location"] = json!(location_name(Some(file.folder_id)).await?);
+            v["location"] = json!(location_name(user, Some(file.folder_id)).await?);
             v
         }
         Item::Folder(folder) => {
             let perms = folder.folder_permission(user).await?;
             let mut v = serialize::folder_json(folder, &perms);
             v["item_type"] = json!("folder");
-            v["location"] = json!(location_name(folder.folder_id).await?);
+            v["location"] = json!(location_name(user, folder.folder_id).await?);
             v
         }
     };
@@ -126,27 +129,15 @@ impl DriveViews {
                 .get()
                 .await;
         }
-        let mut seen = HashSet::new();
-        let mut folders = Vec::new();
-        for role in user.role_names().await? {
-            let parts: Vec<&str> = role.split('.').collect();
-            if parts.len() < 3 || parts[0] != "Folder" {
-                continue;
-            }
-            let Ok(folder_id) = parts[1].parse::<u64>() else {
-                continue;
-            };
-            if !seen.insert(folder_id) {
-                continue;
-            }
-            if !permissions::has_permission(user.id, &format!("Folder.{folder_id}.read")).await? {
-                continue;
-            }
-            if let Some(folder) = Folder::find_alive(folder_id).await? {
-                folders.push(folder);
-            }
+        let ids: Vec<u64> = access_grants::folder_relations(user.id).await?.into_keys().collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(folders)
+        Folder::query()
+            .filter(Folder::deleted_at.is_null() & Folder::id.is_in(&ids))
+            .order_by(Folder::id)
+            .get()
+            .await
     }
 
     async fn files_in(folder_ids: &[u64]) -> laravel::Result<Vec<File>> {
@@ -160,11 +151,42 @@ impl DriveViews {
             .await
     }
 
-    /// Moi muc user truy cap duoc: folder doc duoc + file trong cac folder do.
+    /// File duoc chia se thang cho user ma thu muc chua no con song.
+    async fn directly_shared_files(user_id: u64) -> laravel::Result<Vec<File>> {
+        let ids: Vec<u64> = access_grants::file_relations(user_id).await?.into_keys().collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let files = File::query()
+            .filter(File::deleted_at.is_null() & File::id.is_in(&ids))
+            .order_by(File::id)
+            .get()
+            .await?;
+        let folder_ids: Vec<u64> = files.iter().map(|file| file.folder_id).collect();
+        let alive: HashSet<u64> = Folder::query()
+            .filter(Folder::deleted_at.is_null() & Folder::id.is_in(&folder_ids))
+            .pluck(Folder::id)
+            .await?
+            .into_iter()
+            .collect();
+        Ok(files
+            .into_iter()
+            .filter(|file| alive.contains(&file.folder_id))
+            .collect())
+    }
+
+    /// Moi muc user truy cap duoc: folder doc duoc, file trong cac folder do va file duoc chia se thang.
     async fn accessible_items(user: &User) -> laravel::Result<Vec<Item>> {
         let folders = Self::accessible_folders(user).await?;
         let ids: Vec<u64> = folders.iter().map(|f| f.id).collect();
-        let files = Self::files_in(&ids).await?;
+        let mut files = Self::files_in(&ids).await?;
+        let seen: HashSet<u64> = files.iter().map(|file| file.id).collect();
+        files.extend(
+            Self::directly_shared_files(user.id)
+                .await?
+                .into_iter()
+                .filter(|file| !seen.contains(&file.id)),
+        );
         let mut items: Vec<Item> = folders.into_iter().map(Item::Folder).collect();
         items.extend(files.into_iter().map(Item::File));
         Ok(items)
@@ -271,7 +293,11 @@ impl DriveViews {
         let folders = Self::accessible_folders(user).await?;
         let ids: Vec<u64> = folders.iter().map(|f| f.id).collect();
         let id_set: HashSet<u64> = ids.iter().copied().collect();
-        let files = Self::files_in(&ids).await?;
+        let mut files = Self::files_in(&ids).await?;
+        let shared = Self::directly_shared_files(user.id).await?;
+        let shared_ids: HashSet<u64> = shared.iter().map(|file| file.id).collect();
+        files.retain(|file| !shared_ids.contains(&file.id));
+        files.extend(shared);
 
         let mut items: Vec<Item> = Vec::new();
         for folder in folders {
@@ -283,7 +309,7 @@ impl DriveViews {
         }
         for file in files {
             let has_link = linked.contains(&("file".to_string(), file.id));
-            if has_link || file.user_id != user.id {
+            if has_link || file.user_id != user.id || shared_ids.contains(&file.id) {
                 items.push(Item::File(file));
             }
         }

@@ -5,13 +5,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { stubAntdBrowserApis } from '../antdEnv';
 
 const visit = vi.hoisted(() => vi.fn());
-const page = vi.hoisted(() => ({ role: 'member' as string, url: '/admin/users' }));
+const page = vi.hoisted(() => ({ role: 'member' as string, url: '/admin/users', permissions: [] as string[] }));
 
 vi.mock('@inertiajs/react', () => ({
     router: { visit },
     Head: () => null,
     usePage: () => ({
-        props: { auth: { user: { name: 'Test', username: 'test' }, role: page.role } },
+        props: { auth: { user: { name: 'Test', username: 'test' }, role: page.role, permissions: page.permissions } },
         url: page.url,
     }),
     Link: ({ href, children, ...rest }: { href: string; children: ReactNode; className?: string }) => (
@@ -51,6 +51,7 @@ afterEach(() => {
     cleanup();
     visit.mockClear();
     page.url = '/admin/users';
+    page.permissions = [];
 });
 
 it('shows manager navigation and keeps admin access for admins', () => {
@@ -82,6 +83,24 @@ it('shows personal navigation on member pages for every role', () => {
             .getAttribute('aria-current'),
     ).toBe('page');
     expect(screen.getByRole('link', { name: 'Quản trị' }).getAttribute('href')).toBe('/admin/dashboard');
+});
+
+it('opens only the permitted admin pages to a member with system permissions', () => {
+    page.role = 'member';
+    page.permissions = ['audit.view', 'health.view'];
+    page.url = '/admin/health';
+    const admin = navHrefs('member', page.permissions).filter((href) => href.startsWith('/admin/'));
+    expect(admin).toEqual(['/admin/audit-log', '/admin/health']);
+
+    const view = render(<AdminShell title="Sức khỏe hệ thống">nội dung</AdminShell>);
+    const nav = screen.getByRole('navigation', { name: 'Quản trị' });
+    expect(within(nav).getAllByRole('link')).toHaveLength(2);
+    expect(within(nav).getByRole('link', { name: 'Sức khỏe hệ thống' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('link', { name: 'Quản lý' })).toBeNull();
+
+    page.url = '/security/logins';
+    view.rerender(<AdminShell title="Đăng nhập">nội dung</AdminShell>);
+    expect(screen.getByRole('link', { name: 'Quản trị' }).getAttribute('href')).toBe('/admin/audit-log');
 });
 
 describe.each(['member', 'manager', 'admin'] as const)('menu links for %s (Requirement 12.14)', (role) => {

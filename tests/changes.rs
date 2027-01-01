@@ -4,14 +4,13 @@
 mod support;
 
 use app::models::{File, Folder, User};
-use app::services::permissions;
+use app::services::access_grants;
 use laravel::db;
 use laravel::storage;
 use laravel::testing::prelude::*;
 
 async fn folder_with_roles() -> laravel::Result<Folder> {
     let folder = support::root_folder().await?;
-    folder.init_authored_folder().await?;
     Ok(folder)
 }
 
@@ -111,7 +110,6 @@ async fn each_file_action_writes_exactly_one_change(app: Application) -> laravel
     let admin = support::user_with_role("admin").await?;
     let folder = folder_with_roles().await?;
     let other = support::root_folder().await?;
-    other.init_authored_folder().await?;
     let file = file_in(&folder, &admin).await?;
     let id = json!({ "id": file.id });
 
@@ -193,7 +191,12 @@ async fn users_only_see_changes_in_folders_they_can_read(app: Application) -> la
     let member = support::user_with_role("member").await?;
     let readable = folder_with_roles().await?;
     let hidden = folder_with_roles().await?;
-    permissions::assign_role(member.id, &format!("Folder.{}.viewer", readable.id)).await?;
+    access_grants::add(
+        access_grants::Object::Folder(readable.id),
+        member.id,
+        access_grants::Relation::Viewer,
+    )
+    .await?;
     let start = app
         .post("/api/v1/changes/cursor")
         .acting_as(&member)

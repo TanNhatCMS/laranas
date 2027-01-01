@@ -6,6 +6,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 
 use crate::config::JwtConfig;
+use crate::http::middleware::ACTOR_ID;
 use crate::models::User;
 use crate::services::nextcloud::{app_tokens::AppTokenService, errors::CompatError};
 use crate::services::{jwt, messages};
@@ -95,7 +96,7 @@ impl RequestGuard for JwtAuth {
             // co thi la guest -> 401 `Missing`.
             return match request.user::<User>().await? {
                 Some(user) if user.is_disabled() => Err(laravel::Error::new(401, AuthFailure::Invalid)),
-                Some(user) => Ok(Some(user)),
+                Some(user) => Ok(Some(identified(user))),
                 None => Err(laravel::Error::new(401, AuthFailure::Missing)),
             };
         };
@@ -126,7 +127,7 @@ impl RequestGuard for JwtAuth {
         match user {
             // Tai khoan bi khoa: access token con han cung khong dung duoc nua.
             Some(user) if user.is_disabled() => Err(laravel::Error::new(401, AuthFailure::Invalid)),
-            Some(user) => Ok(Some(user)),
+            Some(user) => Ok(Some(identified(user))),
             None => Err(laravel::Error::new(401, AuthFailure::Invalid)),
         }
     }
@@ -163,8 +164,14 @@ impl RequestGuard for AppPasswordGuard {
         if let Err(error) = AppTokenService::touch(&token).await {
             tracing::warn!(%error, token_id = token.id, "cannot record app token use");
         }
-        Ok(Some(user))
+        Ok(Some(identified(user)))
     }
+}
+
+/// Cho `watch_access` biết ai đang gọi: middleware đó nằm ngoài guard.
+fn identified(user: User) -> User {
+    laravel::context::add_hidden(ACTOR_ID, user.id);
+    user
 }
 
 /// Số lần Basic sai mỗi phút cho một mạng client trước khi trả 429.

@@ -2,6 +2,7 @@ import { Alert, Button, Input, InputNumber, Modal, Popconfirm, Select, Space, Ta
 import { useCallback, useEffect, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
 import Spinner from '../../components/Spinner';
+import { useAccess } from '../../lib/access';
 import { apiPost, convertBytes } from '../../lib/api';
 
 interface Drive {
@@ -44,8 +45,9 @@ export function memberRows(members: Members): (Person & { role: DriveRole })[] {
     ];
 }
 
-/** Drive dùng chung: tạo drive, đặt hạn mức, quản lý thành viên (chỉ admin). */
+/** Drive dùng chung: tạo drive, đặt hạn mức, quản lý thành viên (cần quyền `drives.manage` để sửa). */
 export default function SharedDrives() {
+    const canManage = useAccess().can('drives.manage');
     const [drives, setDrives] = useState<Drive[]>([]);
     const [loading, setLoading] = useState(true);
     const [notice, setNotice] = useState('');
@@ -149,7 +151,7 @@ export default function SharedDrives() {
         setAddRole('viewer');
         try {
             await loadMembers(drive);
-            if (people.length === 0) {
+            if (canManage && people.length === 0) {
                 const res = await apiPost<{ users: Person[] }>('/api/v1/admin/list-user', { get_all: true });
                 if (res.success) setPeople(res.data?.users ?? []);
             }
@@ -189,17 +191,26 @@ export default function SharedDrives() {
     return (
         <AdminShell title="Drive dùng chung" description="Drive của nhóm: thành viên và hạn mức dung lượng riêng.">
             <div className="toolbar">
-                <Input
-                    aria-label="Tên drive mới"
-                    placeholder="Tên drive mới…"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    onPressEnter={() => void createDrive()}
-                    style={{ maxWidth: 280 }}
-                />
-                <Button type="primary" loading={creating} disabled={!newName.trim()} onClick={() => void createDrive()}>
-                    Tạo drive
-                </Button>
+                {canManage && (
+                    <>
+                        <Input
+                            aria-label="Tên drive mới"
+                            placeholder="Tên drive mới…"
+                            value={newName}
+                            onChange={(e) => setNewName(e.target.value)}
+                            onPressEnter={() => void createDrive()}
+                            style={{ maxWidth: 280 }}
+                        />
+                        <Button
+                            type="primary"
+                            loading={creating}
+                            disabled={!newName.trim()}
+                            onClick={() => void createDrive()}
+                        >
+                            Tạo drive
+                        </Button>
+                    </>
+                )}
                 {notice && (
                     <span role="status" className="notice" data-tone="success">
                         {notice}
@@ -237,9 +248,11 @@ export default function SharedDrives() {
                                 <Button size="small" onClick={() => void openMembers(drive)}>
                                     Thành viên
                                 </Button>
-                                <Button size="small" onClick={() => openQuota(drive)}>
-                                    Hạn mức
-                                </Button>
+                                {canManage && (
+                                    <Button size="small" onClick={() => openQuota(drive)}>
+                                        Hạn mức
+                                    </Button>
+                                )}
                             </Space>
                         ),
                     },
@@ -294,6 +307,7 @@ export default function SharedDrives() {
                                             aria-label={`Vai trò của ${m.username}`}
                                             value={m.role}
                                             options={ROLE_OPTIONS}
+                                            disabled={!canManage}
                                             style={{ minWidth: 140 }}
                                             onChange={(role) =>
                                                 void changeMember(
@@ -303,52 +317,56 @@ export default function SharedDrives() {
                                                 )
                                             }
                                         />
-                                        <Popconfirm
-                                            title={`Gỡ ${m.username} khỏi drive? Tệp của drive vẫn giữ nguyên.`}
-                                            okText="Gỡ"
-                                            cancelText="Hủy"
-                                            okButtonProps={{ danger: true }}
-                                            onConfirm={() =>
-                                                void changeMember(
-                                                    '/api/v1/admin/shared-drives/remove-member',
-                                                    { user_id: m.id },
-                                                    'Không gỡ được thành viên.',
-                                                )
-                                            }
-                                        >
-                                            <Button size="small" danger>
-                                                Gỡ
-                                            </Button>
-                                        </Popconfirm>
+                                        {canManage && (
+                                            <Popconfirm
+                                                title={`Gỡ ${m.username} khỏi drive? Tệp của drive vẫn giữ nguyên.`}
+                                                okText="Gỡ"
+                                                cancelText="Hủy"
+                                                okButtonProps={{ danger: true }}
+                                                onConfirm={() =>
+                                                    void changeMember(
+                                                        '/api/v1/admin/shared-drives/remove-member',
+                                                        { user_id: m.id },
+                                                        'Không gỡ được thành viên.',
+                                                    )
+                                                }
+                                            >
+                                                <Button size="small" danger>
+                                                    Gỡ
+                                                </Button>
+                                            </Popconfirm>
+                                        )}
                                     </Space>
                                 </li>
                             ))}
                             {rows.length === 0 && <li className="py-2 text-sm">Chưa có thành viên.</li>}
                         </ul>
-                        <Space size="small" wrap>
-                            <Select<number>
-                                showSearch
-                                aria-label="Người dùng cần thêm"
-                                placeholder="Chọn người dùng…"
-                                value={addUserId ?? undefined}
-                                onChange={(value) => setAddUserId(value)}
-                                optionFilterProp="label"
-                                style={{ minWidth: 240 }}
-                                options={people
-                                    .filter((p) => !memberIds.has(p.id))
-                                    .map((p) => ({ value: p.id, label: `${p.name} (${p.username})` }))}
-                            />
-                            <Select<DriveRole>
-                                aria-label="Vai trò khi thêm"
-                                value={addRole}
-                                options={ROLE_OPTIONS}
-                                onChange={(role) => setAddRole(role)}
-                                style={{ minWidth: 140 }}
-                            />
-                            <Button type="primary" disabled={addUserId === null} onClick={() => void addMember()}>
-                                Thêm
-                            </Button>
-                        </Space>
+                        {canManage && (
+                            <Space size="small" wrap>
+                                <Select<number>
+                                    showSearch
+                                    aria-label="Người dùng cần thêm"
+                                    placeholder="Chọn người dùng…"
+                                    value={addUserId ?? undefined}
+                                    onChange={(value) => setAddUserId(value)}
+                                    optionFilterProp="label"
+                                    style={{ minWidth: 240 }}
+                                    options={people
+                                        .filter((p) => !memberIds.has(p.id))
+                                        .map((p) => ({ value: p.id, label: `${p.name} (${p.username})` }))}
+                                />
+                                <Select<DriveRole>
+                                    aria-label="Vai trò khi thêm"
+                                    value={addRole}
+                                    options={ROLE_OPTIONS}
+                                    onChange={(role) => setAddRole(role)}
+                                    style={{ minWidth: 140 }}
+                                />
+                                <Button type="primary" disabled={addUserId === null} onClick={() => void addMember()}>
+                                    Thêm
+                                </Button>
+                            </Space>
+                        )}
                     </div>
                 )}
             </Modal>

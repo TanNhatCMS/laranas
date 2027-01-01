@@ -5,7 +5,7 @@
 //!   `db::transaction` voi comment, nen khong co mention nao ma khong co
 //!   comment tuong ung.
 //! - Mention chi ghi cho user ton tai VA co quyen doc file (cung quy tac
-//!   `share_links::file_permissions`: admin, quyen cap file, hoac role folder
+//!   `access_grants::file_permissions`: admin, quan he tren file, hoac tren folder
 //!   cha). `@username` khong khop user, hoac user khong co quyen, bi bo qua.
 //! - Quyen dang / xem comment: quyen `read` tren file (Req 12.1).
 use std::collections::HashSet;
@@ -14,7 +14,7 @@ use laravel::db;
 use laravel::time::Timestamp;
 
 use crate::models::{File, User};
-use crate::services::share_links::file_permissions;
+use crate::services::access_grants::file_permissions;
 
 /// Do dai toi da cua noi dung comment (ky tu).
 pub const MAX_BODY_CHARS: usize = 5_000;

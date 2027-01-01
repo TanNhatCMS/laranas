@@ -171,10 +171,6 @@ async fn check_overflow() -> laravel::Result<()> {
             "{ctx}: roles_with_created_at"
         );
         assert!(
-            permissions::folder_permissions(id, 1).await.is_err(),
-            "{ctx}: folder_permissions"
-        );
-        assert!(
             library::assign_role(id, "p52-seed").await.is_err(),
             "{ctx}: library::assign_role"
         );

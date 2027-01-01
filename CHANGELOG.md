@@ -14,6 +14,21 @@ Thay đổi trên nhánh `dev` sau lần merge cuối vào `master`
 
 ### Thêm mới
 
+- Quyền trên thư mục và tệp chuyển sang quan hệ (ReBAC), lưu một lần ở nơi chia sẻ và kế thừa xuống khi
+  kiểm tra, thay cho vai trò `Folder.{id}.*` chép vào từng thư mục con:
+  - Chia sẻ từng tệp cho từng người (xem hoặc chỉnh sửa); tệp hiện ở "Được chia sẻ với tôi", tìm kiếm và
+    ứng dụng Nextcloud của người nhận.
+  - Nút "Giới hạn truy cập" trên thư mục con: chỉ người được chia sẻ riêng ở đó và quản trị thư mục cha vào được.
+  - Đặt hạn cho mỗi lượt chia sẻ. Hộp thoại Chia sẻ và trang Quyền thư mục cho biết quyền kế thừa từ đâu.
+  - API mới `POST /api/v1/access/{show,grant,revoke,restrict,candidates}`.
+  - Cần bốn migration `2026_12_30_000100` đến `000400`. Vai trò `Folder.*` cũ được chuyển sang, không ai được
+    thêm quyền, trừ admin thư mục cha luôn vào được thư mục con; thư mục con từng ẩn với người của thư mục cha
+    được bật giới hạn. Các dòng cũ vẫn giữ trong bảng quyền nhưng không còn được đọc.
+- Vai trò tùy chỉnh và quyền hệ thống gán cho người dùng đặt được hạn; quá hạn là mất hiệu lực ngay, tác vụ
+  hằng giờ (`laranas:access:expire`) gỡ hẳn và ghi nhật ký.
+- Nhật ký kiểm toán hiện giá trị trước → sau và địa chỉ IP cho mọi thay đổi về quyền và chia sẻ.
+- Đếm lỗi 403 theo người và mạng: `/admin/health` cảnh báo khi vượt `ACCESS_DENIALS_WARN_PER_HOUR` (mặc định
+  50 lần mỗi giờ) và liệt kê 24 giờ gần nhất cho người có quyền xem nhật ký.
 - Vai trò và quyền hệ thống, tách khỏi quyền thư mục: `/admin/permissions` liệt kê danh mục quyền cố
   định (người dùng, drive dùng chung, ổ đĩa, giám sát, vận hành), `/admin/roles` gom quyền thành vai
   trò tùy chỉnh, `/admin/users` gán vai trò và quyền thêm cho từng người

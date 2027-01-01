@@ -6,7 +6,7 @@
 mod regression_support;
 
 use app::models::{File, THUMBNAIL_COLLECTION, User};
-use app::services::permissions;
+use app::services::access_grants;
 use app::services::thumbnails::{ThumbnailService, thumbnail_path};
 use laravel::db;
 use laravel::http::client::Attachment;
@@ -248,9 +248,13 @@ fn deleting_a_user_removes_thumbnails_of_their_files() {
         let admin = make_admin("admin").await;
         let root = make_root("Home").await;
         let uploader = make_user("uploader").await;
-        permissions::assign_role(uploader.id, &format!("Folder.{root}.admin"))
-            .await
-            .unwrap();
+        access_grants::add(
+            access_grants::Object::Folder(root),
+            uploader.id,
+            access_grants::Relation::Admin,
+        )
+        .await
+        .unwrap();
         let (id, object) = image_with_thumbnail(&app, &uploader, root, "e.png").await;
 
         let (status, body) = post(&app, "/api/v1/admin/delete-user", &admin, json!({ "id": uploader.id })).await;

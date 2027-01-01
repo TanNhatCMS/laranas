@@ -9,10 +9,11 @@ use super::service::{into_response, listing_request, page_params, run};
 use crate::http::respond;
 use crate::http::serialize::{share_link_json, user_json};
 use crate::models::{ShareLink, User};
-use crate::services::messages;
 use crate::services::role_policy::{GlobalRole, RolePolicy};
 use crate::services::share_links::ShareLinkService;
+use crate::services::system_permissions::{self, USERS_VIEW};
 use crate::services::team_scope::TeamScope;
+use crate::services::{messages, permissions};
 
 fn listing_config() -> Config {
     crate::modules::query_listing::runtime_config()
@@ -20,9 +21,12 @@ fn listing_config() -> Config {
 
 /// `fields` allowlist is deliberately empty (F3): model queries select every column, so any
 /// `fields[...]` parameter is rejected and sensitive columns are dropped by the serializers.
-fn user_listing(request: &Request) -> Result<QueryBuilder<User>, spatie_query_builder::Error> {
+fn user_listing(
+    base: laravel::db::Builder<User>,
+    request: &Request,
+) -> Result<QueryBuilder<User>, spatie_query_builder::Error> {
     let query = listing_request(request)?;
-    Ok(QueryBuilder::new(User::query(), query)
+    Ok(QueryBuilder::new(base, query)
         .config(listing_config())
         .allowed_filters([
             AllowedFilter::partial("name", User::name),
@@ -37,6 +41,16 @@ fn user_listing(request: &Request) -> Result<QueryBuilder<User>, spatie_query_bu
         ])
         .default_sort("-created_at")
         .default_sort("id"))
+}
+
+fn role_id_param(request: &Request) -> Option<u64> {
+    listing_request(request)
+        .ok()?
+        .data()
+        .get("role_id")?
+        .as_str()?
+        .parse()
+        .ok()
 }
 
 fn is_true(value: &QueryValue) -> bool {
@@ -118,22 +132,36 @@ fn envelope<M>(key: &str, page: &Paginator<M>, map: impl Fn(&M) -> Value) -> Res
     respond::ok(json!({ key: paginator }))
 }
 
-/// GET /api/v1/admin/users — admin only. The `/admin` group already has `require_admin`;
-/// the handler re-checks so it does not depend on how the route is mounted.
+/// GET /api/v1/admin/users — needs `users.view`; `role_id` keeps the holders of one role.
+/// The `/admin` group already has `require_admin`; the handler re-checks so it does not depend on how the route is mounted.
 pub async fn admin_users(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !user.has_role("admin").await? {
+    if !system_permissions::allows(user.id, USERS_VIEW).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let params = page_params(&request);
-    let builder = match user_listing(&request) {
+    let base = match role_id_param(&request) {
+        Some(role_id) => {
+            let names: Vec<String> = permissions::find_role_name(role_id).await?.into_iter().collect();
+            let holders: Vec<u64> = permissions::user_ids_with_any_role(&names).await?.into_iter().collect();
+            User::query().filter(User::id.is_in(holders))
+        }
+        None => User::query(),
+    };
+    let builder = match user_listing(base, &request) {
         Ok(builder) => builder,
         Err(error) => return into_response(error),
     };
     let (admins, managers) = crate::http::handlers::auth::role_sets().await?;
     match run(builder, params).await {
-        Ok(page) => Ok(envelope("users", &page, |u| {
-            crate::http::handlers::auth::user_with_role(u, &admins, &managers)
-        })),
+        Ok(page) => {
+            let ids: Vec<u64> = page.items().iter().map(|u| u.id).collect();
+            let extra_roles = permissions::custom_roles_of(&ids).await?;
+            Ok(envelope("users", &page, |u| {
+                let mut value = crate::http::handlers::auth::user_with_role(u, &admins, &managers);
+                value["extra_roles"] = json!(extra_roles.get(&u.id).map_or(&[][..], Vec::as_slice));
+                value
+            }))
+        }
         Err(error) => into_response(error),
     }
 }
@@ -197,9 +225,9 @@ pub async fn manager_share_links_page(Authenticated(user): Authenticated<User>) 
     Ok(inertia::render("manager/ShareLinks", props! { no_team }).into_response())
 }
 
-/// GET /admin/users — admin only; others go to `/`.
+/// GET /admin/users — needs `users.view`; others go to `/`.
 pub async fn admin_users_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
-    if user.has_role("admin").await? {
+    if system_permissions::allows(user.id, USERS_VIEW).await? {
         Ok(inertia::render("admin/Users", props! {}).into_response())
     } else {
         Ok(laravel::http::Redirect::to("/").into_response())

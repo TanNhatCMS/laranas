@@ -13,7 +13,8 @@
 //! comment is not posted (author without access, or empty body), no comment and
 //! no mention row may appear.
 
-use app::models::{Folder, User};
+use app::models::User;
+use app::services::access_grants;
 use app::services::permissions;
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -138,11 +139,6 @@ async fn insert_folder(name: &str) -> laravel::Result<u64> {
         .scalar::<u64>()
         .await?
         .expect("folder id");
-    Folder::find_alive(id)
-        .await?
-        .expect("folder")
-        .init_authored_folder()
-        .await?;
     Ok(id)
 }
 
@@ -163,10 +159,38 @@ async fn assign(user: &User, level: Level, folder: u64, unrelated: u64) -> larav
     match level {
         Level::Nobody => Ok(()),
         Level::GlobalAdmin => permissions::assign_role(user.id, "admin").await,
-        Level::FolderAdmin => permissions::assign_role(user.id, &format!("Folder.{folder}.admin")).await,
-        Level::FolderEditor => permissions::assign_role(user.id, &format!("Folder.{folder}.editor")).await,
-        Level::FolderViewer => permissions::assign_role(user.id, &format!("Folder.{folder}.viewer")).await,
-        Level::OtherFolderAdmin => permissions::assign_role(user.id, &format!("Folder.{unrelated}.admin")).await,
+        Level::FolderAdmin => {
+            access_grants::add(
+                access_grants::Object::Folder(folder),
+                user.id,
+                access_grants::Relation::Admin,
+            )
+            .await
+        }
+        Level::FolderEditor => {
+            access_grants::add(
+                access_grants::Object::Folder(folder),
+                user.id,
+                access_grants::Relation::Editor,
+            )
+            .await
+        }
+        Level::FolderViewer => {
+            access_grants::add(
+                access_grants::Object::Folder(folder),
+                user.id,
+                access_grants::Relation::Viewer,
+            )
+            .await
+        }
+        Level::OtherFolderAdmin => {
+            access_grants::add(
+                access_grants::Object::Folder(unrelated),
+                user.id,
+                access_grants::Relation::Admin,
+            )
+            .await
+        }
     }
 }
 

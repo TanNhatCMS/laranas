@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
-import AuditLog, { subjectLabel, type AuditEntry } from '@/pages/admin/AuditLog';
+import AuditLog, { propertiesText, subjectLabel, type AuditEntry } from '@/pages/admin/AuditLog';
 import { stubAntdBrowserApis } from '../../antdEnv';
 
 vi.mock('@/components/AdminShell', () => ({
@@ -47,6 +47,7 @@ const entry: AuditEntry = {
     subject_id: 7,
     causer: { id: 1, name: 'Admin', username: 'admin' },
     properties: { old: 'member', new: 'manager' },
+    ip: '203.0.113.9',
     created_at: '2026-12-24T10:00:00Z',
 };
 
@@ -56,6 +57,18 @@ it('names audit subjects in Vietnamese', () => {
     expect(subjectLabel({ ...entry, subject_id: null })).toBe('—');
 });
 
+it('shows changes as before and after', () => {
+    expect(propertiesText(entry.properties)).toBe('member → manager');
+    expect(propertiesText({ user_id: 9, user_name: 'Vic', old: null, new: 'viewer', expires_at: null })).toBe(
+        'Vic: — → viewer',
+    );
+    expect(propertiesText({ old: { roles: [], permissions: [] }, new: { roles: ['auditor'], permissions: [] } })).toBe(
+        'vai trò: —; quyền: — → vai trò: auditor; quyền: —',
+    );
+    expect(propertiesText({ name: 'a' })).toBe('{"name":"a"}');
+    expect(propertiesText([])).toBe('');
+});
+
 it('audit log lists entries and filters by action', async () => {
     responses['/api/v1/admin/audit-log'] = { activities: [entry], page: 1, per_page: 50, has_more: false };
     responses['/api/v1/admin/list-user'] = { users: [{ id: 1, name: 'Admin', username: 'admin' }] };
@@ -63,6 +76,7 @@ it('audit log lists entries and filters by action', async () => {
 
     expect(await screen.findByRole('cell', { name: 'Đổi vai trò' })).toBeTruthy();
     expect(screen.getByRole('cell', { name: 'Admin (admin)' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '203.0.113.9' })).toBeTruthy();
     fireEvent.mouseDown(screen.getByLabelText('Hành động'));
     fireEvent.click(await screen.findByText('Tạo mới'));
     await waitFor(() =>

@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::models::{File, Folder, Members, ShareLink, User};
-use crate::services::permissions::FolderPermissions;
+use crate::services::access_grants::FolderPermissions;
 
 /// User serialize goc: `id, name, username, created_at, updated_at`
 /// (an `password`/`remember_token`).
@@ -40,6 +40,7 @@ pub fn folder_json_raw(folder: &Folder, perms: &FolderPermissions) -> Value {
         "name": folder.name,
         "permission": folder.permission,
         "folder_id": folder.folder_id,
+        "is_restricted": folder.is_restricted,
         "deleted_at": folder.deleted_at,
         "created_at": folder.created_at,
         "updated_at": folder.updated_at,

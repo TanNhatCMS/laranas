@@ -10,7 +10,7 @@
 //! owner, and a Share_Link (none, by `O`, by `U`, by `O` then revoked, by `O` then
 //! expired). `U` is occasionally a global admin. The expected result is computed
 //! from the graph as documented in `DriveViews::shared_with_me`:
-//! - reachable folders: those `U` has a role on (all for an admin), not deleted;
+//! - reachable folders: those `U` has a relation on, directly or inherited (all for an admin), not deleted;
 //! - folder listed: reachable and (active Share_Link by someone else, or its
 //!   parent is not itself reachable);
 //! - file listed: in a reachable folder, not deleted, and (active Share_Link by
@@ -20,7 +20,8 @@
 
 use std::collections::BTreeSet;
 
-use app::models::{Folder, User};
+use app::models::User;
+use app::services::access_grants;
 use app::services::permissions;
 use app::services::share_links::{ShareLinkService, ShareableKind};
 use laravel::db;
@@ -202,6 +203,11 @@ async fn make_link(link: Link, kind: ShareableKind, id: u64, subject: u64, other
     Ok(link == Link::ByOther)
 }
 
+/// `U` has a relation on the folder or inherits one; a folder without a parent passes nothing down.
+fn holds_relation(c: &Case, i: usize) -> bool {
+    c.nodes[i].role != Role::None || PARENTS[i].is_some_and(|p| PARENTS[p].is_some() && holds_relation(c, p))
+}
+
 async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     let e = |e: laravel::Error| format!("{e:?}");
     let tag = uuid::Uuid::new_v4();
@@ -219,13 +225,6 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         let parent = PARENTS[i].map(|p| folder_ids[p]);
         let folder = insert_folder(&format!("f{i}-{tag}"), parent).await.map_err(e)?;
         folder_ids.push(folder);
-        Folder::find(folder)
-            .await
-            .map_err(e)?
-            .ok_or("folder")?
-            .init_authored_folder()
-            .await
-            .map_err(e)?;
         let owner = if node.file_owned_by_subject {
             subject.id
         } else {
@@ -235,12 +234,20 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
         file_ids.push(file);
         match node.role {
             Role::None => {}
-            Role::Viewer => permissions::assign_role(subject.id, &format!("Folder.{folder}.viewer"))
-                .await
-                .map_err(e)?,
-            Role::Editor => permissions::assign_role(subject.id, &format!("Folder.{folder}.editor"))
-                .await
-                .map_err(e)?,
+            Role::Viewer => access_grants::add(
+                access_grants::Object::Folder(folder),
+                subject.id,
+                access_grants::Relation::Viewer,
+            )
+            .await
+            .map_err(e)?,
+            Role::Editor => access_grants::add(
+                access_grants::Object::Folder(folder),
+                subject.id,
+                access_grants::Relation::Editor,
+            )
+            .await
+            .map_err(e)?,
         }
         folder_active_link
             .push(make_link(node.folder_link, ShareableKind::Folder, folder, subject.id, other.id).await?);
@@ -265,10 +272,8 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     }
 
     // Expected result from the sharing graph.
-    let reachable: Vec<bool> = c
-        .nodes
-        .iter()
-        .map(|n| !n.folder_deleted && (c.admin || n.role != Role::None))
+    let reachable: Vec<bool> = (0..c.nodes.len())
+        .map(|i| !c.nodes[i].folder_deleted && (c.admin || holds_relation(c, i)))
         .collect();
     let mut expected: BTreeSet<(String, u64)> = BTreeSet::new();
     for (i, node) in c.nodes.iter().enumerate() {

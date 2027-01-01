@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::auth::Authenticated;
 use laravel::db::{self, Driver, col, values};
 use laravel::model::create;
@@ -7,6 +9,7 @@ use serde_json::{Value, json};
 use crate::http::handlers::common::{check_folder_permission, on_own_task, required_id};
 use crate::http::{respond, serialize, validate};
 use crate::models::{File, Folder, FolderShortcut, User};
+use crate::services::access_grants::{self, Relation};
 use crate::services::activity_log::{
     ACTION_CREATED, ACTION_DELETED, ACTION_MOVED, ACTION_RENAMED, ACTION_RESTORED, ActivityLogService,
 };
@@ -31,21 +34,19 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
         return Ok(respond::not_found(messages::not_found("Thư mục")));
     };
 
-    let role_ids = folder_role_ids(&user).await?;
+    let relations = access_grants::folder_relations(user.id).await?;
     let mut value = folder_detail_json(&folder, &user).await?;
     // Non-admin: gan `role` cho folder, chuoi parent va children.
     if !user.has_role("admin").await? {
-        if let Some(role) = role_ids.iter().find(|(fid, _)| *fid == folder.id) {
-            value["role"] = json!(role.1);
-        }
+        annotate_role(&mut value, &relations);
         if let Some(parent) = value.get_mut("parent")
             && !parent.is_null()
         {
-            annotate_role(parent, &role_ids);
+            annotate_role(parent, &relations);
         }
         if let Some(children) = value.get_mut("children").and_then(|c| c.as_array_mut()) {
             for child in children.iter_mut() {
-                annotate_role(child, &role_ids);
+                annotate_role(child, &relations);
             }
         }
     }
@@ -57,26 +58,11 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
     })))
 }
 
-/// `(folder_id, role)` cua user, bo role la (< 3 phan).
-async fn folder_role_ids(user: &User) -> laravel::Result<Vec<(u64, String)>> {
-    let mut out = Vec::new();
-    for role in user.role_names().await? {
-        let parts: Vec<&str> = role.split('.').collect();
-        if parts.len() < 3 {
-            continue;
-        }
-        if let Ok(id) = parts[1].parse::<u64>() {
-            out.push((id, parts[2].to_string()));
-        }
-    }
-    Ok(out)
-}
-
-fn annotate_role(value: &mut Value, role_ids: &[(u64, String)]) {
+fn annotate_role(value: &mut Value, relations: &HashMap<u64, Relation>) {
     if let Some(id) = value.get("id").and_then(|v| v.as_u64())
-        && let Some((_, role)) = role_ids.iter().find(|(fid, _)| *fid == id)
+        && let Some(relation) = relations.get(&id)
     {
-        value["role"] = json!(role);
+        value["role"] = json!(relation.as_str());
     }
 }
 
@@ -100,12 +86,19 @@ async fn folder_detail_json(folder: &Folder, user: &User) -> laravel::Result<Val
         None => Value::Null,
     };
 
-    let children = Folder::children_alive(folder.id).await?;
+    let mut children = Folder::children_alive(folder.id).await?;
     let mut children_json = Vec::new();
+    let mut hidden = Vec::new();
     for child in &children {
         let child_perms = child.folder_permission(user).await?;
+        // Thu muc con gioi han truy cap: nguoi khong vao duoc cung khong thay ten.
+        if child.is_restricted && !child_perms.read {
+            hidden.push(child.id);
+            continue;
+        }
         children_json.push(serialize::folder_json(child, &child_perms));
     }
+    children.retain(|child| !hidden.contains(&child.id));
     value["children"] = json!(children_json);
     value["children_count"] = json!(children.len());
 
@@ -169,9 +162,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     })
     .await?;
 
-    folder.init_authored_folder().await?;
-    user.assign_role(&format!("Folder.{}.admin", folder.id)).await?;
-    folder.assign_role_after_create(&parent_folder).await?;
+    folder.grant_author(&user).await?;
     ActivityLogService::record_folder(&user, ACTION_CREATED, folder.id, None).await;
     Changes::record_folder(Some(user.id), ChangeAction::Created, &folder, None).await?;
 
@@ -302,15 +293,11 @@ async fn apply_update(
         }
 
         if let Some(parent) = new_parent {
+            let before = folder.relation_of(user).await?;
             if let Some(refused) = QuotaService::move_folder_tree(id, parent.id, name).await? {
                 return Ok(Err(respond::move_refused(refused)));
             }
-            if let Some(old_id) = folder.folder_id
-                && let Some(old_parent) = Folder::find_with_trashed(old_id).await?
-            {
-                folder.drop_inherited_roles(&old_parent, user).await?;
-            }
-            folder.assign_role_after_create(parent).await?;
+            folder.keep_mover_access(user, before).await?;
         } else {
             db::table("folders")
                 .filter(col("id").eq(id))

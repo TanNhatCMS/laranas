@@ -2,6 +2,7 @@ import { Alert, Button, Popconfirm, Table, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
 import { formatTime } from '../../components/AreaListing';
+import { useAccess } from '../../lib/access';
 import { apiPost } from '../../lib/api';
 
 interface Run {
@@ -50,8 +51,9 @@ export function reportText(run: Run): string {
         .join(', ');
 }
 
-/** Bảo trì dữ liệu: chạy tay các tác vụ dọn chunk và xem lịch sử các lần chạy (chỉ admin). */
+/** Bảo trì dữ liệu: chạy tay các tác vụ dọn chunk và xem lịch sử các lần chạy (cần quyền `maintenance.run` để chạy). */
 export default function Maintenance() {
+    const canRun = useAccess().can('maintenance.run');
     const [data, setData] = useState<RunsPage | null>(null);
     const [loading, setLoading] = useState(true);
     const [notice, setNotice] = useState('');
@@ -141,6 +143,7 @@ export default function Maintenance() {
                     {
                         title: 'Thao tác',
                         key: 'actions',
+                        hidden: !canRun,
                         render: (_, task) => (
                             <Popconfirm
                                 title={`Chạy "${TASK_INFO[task]?.label ?? task}" ngay bây giờ?`}

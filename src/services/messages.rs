@@ -43,6 +43,10 @@ pub fn not_found(attribute: &str) -> String {
     format!("Không tìm thấy {attribute}.")
 }
 
+pub fn protected_account() -> String {
+    "Tài khoản này có vai trò hệ thống hoặc quản trị drive; chỉ admin mới thay đổi được.".to_string()
+}
+
 pub fn permission_denied() -> String {
     "Bạn không có quyền thực hiện hành động này.".to_string()
 }

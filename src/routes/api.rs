@@ -5,10 +5,10 @@ use crate::http::guards::JwtAuth;
 use laravel::http::middleware::LimitBody;
 
 use crate::http::handlers::{
-    activity, admin_disk_folders, admin_disk_indexes, admin_disk_tiers, admin_disks, admin_permissions, admin_roles,
-    auth, authorize, change_cursors, changes, chunk_negotiations, chunks, comments, dashboard, drive, file_commits,
-    file_manifests, file_previews, file_requests, files, folders, maintenance, notifications, quota, share_links,
-    shared_drives, uploads, user_locks, user_roles,
+    access, activity, admin_disk_folders, admin_disk_indexes, admin_disk_tiers, admin_disks, admin_permissions,
+    admin_roles, auth, authorize, change_cursors, changes, chunk_negotiations, chunks, comments, dashboard, drive,
+    file_commits, file_manifests, file_previews, file_requests, files, folders, maintenance, notifications, quota,
+    share_links, shared_drives, uploads, user_access, user_locks, user_roles,
 };
 use crate::http::middleware::BearerSkipsForgery;
 use crate::http::middleware::require_admin;
@@ -150,6 +150,11 @@ pub fn routes(route: &mut Router) {
         route.post("/chunks/show", chunks::show);
         route.post("/file-commits", file_commits::store);
         route.post("/files/manifest", file_manifests::show);
+        route.post("/access/show", access::show);
+        route.post("/access/grant", access::store);
+        route.post("/access/revoke", access::destroy);
+        route.post("/access/restrict", access::restrict);
+        route.post("/access/candidates", access::candidates);
         route.post("/share-links/create", share_links::create);
         route.post("/share-links/list", share_links::list);
         route.post("/share-links/revoke", share_links::revoke);
@@ -166,6 +171,8 @@ pub fn routes(route: &mut Router) {
             route.post("/edit-user", auth::edit_user);
             route.post("/delete-user", auth::delete_user);
             route.post("/users/set-role", user_roles::update);
+            route.post("/users/access", user_access::show);
+            route.post("/users/access/update", user_access::update);
             route.post("/users/lock", user_locks::update);
             route.post("/quota/show", quota::show);
             route.post("/quota/set", quota::set_quota);
@@ -209,8 +216,6 @@ pub fn routes(route: &mut Router) {
             route.post("/roles/sync-permissions", admin_roles::sync_permissions);
             route.post("/roles/delete", admin_roles::destroy);
             route.post("/permissions", admin_permissions::index);
-            route.post("/permissions/create", admin_permissions::store);
-            route.post("/permissions/update", admin_permissions::update);
             route.post("/permissions/delete", admin_permissions::destroy);
             areas::mount_api_admin(route);
         });

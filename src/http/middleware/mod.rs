@@ -7,6 +7,8 @@ mod handle_inertia_requests;
 mod require_admin_module;
 #[path = "require_manager_or_admin.rs"]
 mod require_manager_or_admin_module;
+#[path = "watch_access.rs"]
+mod watch_access_module;
 
 pub use bearer_skips_forgery::BearerSkipsForgery;
 pub use dav_methods_module::{DAV_PREFIX, DavMethod, dav_methods, is_dav_path};
@@ -17,3 +19,4 @@ pub use handle_inertia_requests::HandleInertiaRequests;
 // cung nam trong mod nay — doi ten module o day, fn giu nguyen.
 pub use require_admin_module::require_admin;
 pub use require_manager_or_admin_module::require_manager_or_admin;
+pub use watch_access_module::{ACTOR_ID, CLIENT_IP, watch_access};

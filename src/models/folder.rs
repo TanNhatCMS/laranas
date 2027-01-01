@@ -3,7 +3,7 @@ use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::models::User;
-use crate::services::permissions::{self, FolderPermissions};
+use crate::services::access_grants::{self, FolderPermissions, Object, Relation};
 
 pub const PERMISSIONS: [&str; 4] = ["create", "read", "update", "delete"];
 pub const ROLES: [&str; 3] = ["admin", "editor", "viewer"];
@@ -15,6 +15,9 @@ pub struct Folder {
     #[default]
     pub permission: String,
     pub folder_id: Option<u64>,
+    /// "Gioi han truy cap": quan he cua cac thu muc cha khong di qua day, tru `admin`.
+    #[default]
+    pub is_restricted: bool,
     pub deleted_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -145,112 +148,76 @@ impl Folder {
         Ok(())
     }
 
+    /// Quyen cap qua quan he (`services::access_grants`); khong tinh admin toan cuc.
     pub async fn has_permission(&self, user: &User, permission: &str) -> laravel::Result<bool> {
-        user.has_permission_to(&format!("Folder.{}.{}", self.id, permission))
-            .await
+        Ok(self
+            .relation_of(user)
+            .await?
+            .is_some_and(|relation| relation.permissions().allows(permission)))
     }
 
+    /// Quan he hieu luc cua user (cap thang hoac ke thua) dung bang `role`.
     pub async fn has_role(&self, user: &User, role: &str) -> laravel::Result<bool> {
-        user.has_role(&format!("Folder.{}.{}", self.id, role)).await
+        Ok(self
+            .relation_of(user)
+            .await?
+            .is_some_and(|relation| relation.as_str() == role))
+    }
+
+    pub async fn relation_of(&self, user: &User) -> laravel::Result<Option<Relation>> {
+        access_grants::folder_relation(user.id, self.id).await
     }
 
     /// Bo 4 quyen cua user tren folder nay (admin toan cuc pass het).
     pub async fn folder_permission(&self, user: &User) -> laravel::Result<FolderPermissions> {
-        user.folder_permissions(self.id).await
+        access_grants::folder_permissions(user.id, self.id).await
     }
 
+    /// Moi nguoi vao duoc folder nay, ke ca nho ke thua, theo quan he hieu luc.
     pub async fn members(&self) -> laravel::Result<Members> {
-        Ok(Members {
-            admin: permissions::users_with_role(&format!("Folder.{}.admin", self.id)).await?,
-            editors: permissions::users_with_role(&format!("Folder.{}.editor", self.id)).await?,
-            viewers: permissions::users_with_role(&format!("Folder.{}.viewer", self.id)).await?,
-        })
-    }
-
-    /// Tao 4 permission + 3 role `Folder.{id}.*` cho folder moi, gan quyen
-    /// theo dung ban goc: admin=4 quyen, editor=create/read/update,
-    /// viewer=read.
-    pub async fn init_authored_folder(&self) -> laravel::Result<()> {
-        for permission in PERMISSIONS {
-            permissions::ensure_permission(&format!("Folder.{}.{}", self.id, permission)).await?;
-        }
-        for role in ROLES {
-            let role_id = permissions::ensure_role(&format!("Folder.{}.{}", self.id, role)).await?;
-            let granted: &[&str] = match role {
-                "admin" => &["create", "read", "update", "delete"],
-                "editor" => &["create", "read", "update"],
-                _ => &["read"],
-            };
-            for permission in granted {
-                let perm_id = permissions::ensure_permission(&format!("Folder.{}.{}", self.id, permission)).await?;
-                permissions::give_permission_to_role(role_id, perm_id).await?;
+        let mut members = Members::default();
+        for member in access_grants::folder_members(self.id).await? {
+            match member.relation {
+                Relation::Admin => members.admin.push(member.user),
+                Relation::Editor => members.editors.push(member.user),
+                Relation::Viewer => members.viewers.push(member.user),
             }
         }
-        Ok(())
+        Ok(members)
     }
 
-    /// Gan role cho user tren folder nay + de quy xuong tat ca folder con.
+    /// Chia se folder cho user: mot quan he tai day, ca cay ben duoi ke thua. Giu nguyen khi user
+    /// da duoc cap thang quan he bang hoac manh hon.
     pub async fn assign_roles_to_user(&self, user: &User, role: &str) -> laravel::Result<()> {
-        let mut stack = vec![self.id];
-        while let Some(folder_id) = stack.pop() {
-            user.assign_role(&format!("Folder.{folder_id}.{role}")).await?;
-            for child in Self::children_with_trashed(folder_id).await? {
-                stack.push(child.id);
-            }
-        }
-        Ok(())
+        access_grants::add(Object::Folder(self.id), user.id, Self::parse_role(role)?).await
     }
 
-    /// Go role khoi user tren folder nay + de quy xuong tat ca folder con.
+    /// Go quan he `role` cap thang cho user tren folder nay va tren moi muc ben duoi.
     pub async fn remove_roles_from_user(&self, user: &User, role: &str) -> laravel::Result<()> {
-        let mut stack = vec![self.id];
-        while let Some(folder_id) = stack.pop() {
-            user.remove_role(&format!("Folder.{folder_id}.{role}")).await?;
-            for child in Self::children_with_trashed(folder_id).await? {
-                stack.push(child.id);
-            }
-        }
-        Ok(())
+        access_grants::revoke_tree(self.id, user.id, Some(Self::parse_role(role)?)).await
     }
 
-    /// Sau khi tao folder con: ke thua role cua cac member cua folder cha
-    /// (chi khi cha khong phai folder goc — goc co `folder_id = null`).
-    pub async fn assign_role_after_create(&self, parent: &Folder) -> laravel::Result<()> {
-        if parent.folder_id.is_none() {
-            return Ok(());
-        }
-        let members = parent.members().await?;
-        for user in &members.admin {
-            self.assign_roles_to_user(user, "admin").await?;
-        }
-        for user in &members.editors {
-            self.assign_roles_to_user(user, "editor").await?;
-        }
-        for user in &members.viewers {
-            self.assign_roles_to_user(user, "viewer").await?;
-        }
-        Ok(())
+    fn parse_role(role: &str) -> laravel::Result<Relation> {
+        Relation::parse(role).ok_or_else(|| laravel::Error::msg(format!("vai tro thu muc khong hop le: {role}")))
     }
 
-    /// Khi chuyen folder khoi `old_parent`: go role ma user cung co tren cha cu (coi la ke
-    /// thua) khoi ca cay. DB khong ghi nguon cua role, nen role cap rieng trung voi cha cu
-    /// cung bi go; role khac cha cu va moi role cua `mover` duoc giu. Cha la folder goc thi
-    /// khong go gi, vi `assign_role_after_create` cung khong ke thua tu folder goc.
-    pub async fn drop_inherited_roles(&self, old_parent: &Folder, mover: &User) -> laravel::Result<()> {
-        if old_parent.folder_id.is_none() {
+    /// Nguoi tao folder la admin cua no; da ke thua `admin` thi khong can them quan he.
+    pub async fn grant_author(&self, author: &User) -> laravel::Result<()> {
+        if self.relation_of(author).await? == Some(Relation::Admin) {
             return Ok(());
         }
-        let members = old_parent.members().await?;
-        for (role, users) in [
-            ("admin", &members.admin),
-            ("editor", &members.editors),
-            ("viewer", &members.viewers),
-        ] {
-            for user in users.iter().filter(|user| user.id != mover.id) {
-                self.remove_roles_from_user(user, role).await?;
+        access_grants::add(Object::Folder(self.id), author.id, Relation::Admin).await
+    }
+
+    /// Sau khi chuyen folder sang cha khac: nguoi ke thua tu cha cu tu mat quyen, nguoi cua cha moi
+    /// tu co quyen. Rieng nguoi chuyen giu it nhat quan he ho co truoc do (`before`).
+    pub async fn keep_mover_access(&self, mover: &User, before: Option<Relation>) -> laravel::Result<()> {
+        match before {
+            Some(before) if self.relation_of(mover).await? < Some(before) => {
+                access_grants::add(Object::Folder(self.id), mover.id, before).await
             }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Doi cot `permission` (CSV) cua folder nay + de quy xuong con.
@@ -368,20 +335,21 @@ impl FolderFactory {
         self.state(move |folder, _| folder.folder_id(Some(parent_id)))
     }
 
+    /// "Gioi han truy cap" dang bat.
+    pub fn restricted(self) -> Self {
+        self.state(|folder, _| folder.is_restricted(true))
+    }
+
     pub fn trashed(self) -> Self {
         self.state(|folder, _| folder.deleted_at(laravel::now()))
     }
 
-    /// Like a folder made through the API: creates the `Folder.{id}.*` roles and
-    /// permissions and makes `author` its folder admin.
+    /// Like a folder made through the API: `author` is its folder admin.
     pub fn authored(self, author: &User) -> Self {
         let author = author.clone();
         self.after_creating(move |folder| {
             let author = author.clone();
-            async move {
-                folder.init_authored_folder().await?;
-                folder.assign_roles_to_user(&author, "admin").await
-            }
+            async move { folder.grant_author(&author).await }
         })
     }
 }

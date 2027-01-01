@@ -14,7 +14,7 @@
 //!   renames; the count of alive files equals the number uploaded);
 //! - no other folder (other roots, the target's child) gains a file.
 
-use app::models::{Folder, User};
+use app::models::User;
 use app::services::file_requests::FileRequestService;
 use app::services::permissions;
 use app::services::quota::QuotaService;
@@ -117,11 +117,6 @@ async fn insert_folder(name: &str, parent: Option<u64>) -> laravel::Result<u64> 
         .scalar::<u64>()
         .await?
         .expect("folder id");
-    Folder::find_alive(id)
-        .await?
-        .expect("folder")
-        .init_authored_folder()
-        .await?;
     Ok(id)
 }
 

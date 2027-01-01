@@ -311,7 +311,6 @@ async fn search_only_returns_items_the_user_can_read(app: Application) -> larave
     let member = User::factory().create().await?;
     // Tạo role + permission của folder trước (như đường web) rồi mới gán vai trò: thiếu
     // permission `read` gắn cho vai trò thì member có vai trò cũng không đi vào được.
-    mine.init_authored_folder().await?;
     mine.assign_roles_to_user(&member, "editor").await?;
     // Member tự gắn sao một file mình không đọc được: không đọc được thì không tìm thấy.
     support::star(&member, &hidden).await?;

@@ -20,6 +20,17 @@ interface ToolStatus {
     available: boolean;
 }
 
+/** Số lần một người hoặc một mạng bị từ chối trong 24 giờ. */
+interface Denials {
+    user_id: number | null;
+    user_name: string | null;
+    username: string | null;
+    network: string;
+    hits: number;
+    last_path: string;
+    last_at: string;
+}
+
 const STATUS_LABEL: Record<string, string> = {
     ok: 'Tốt',
     warning: 'Cảnh báo',
@@ -38,9 +49,12 @@ function statusTone(status: string): string {
 export default function Health({
     snapshot,
     optimizer_tools,
+    denials,
 }: {
     snapshot: Snapshot | null;
     optimizer_tools: ToolStatus[];
+    /** Null khi người xem không có quyền xem nhật ký. */
+    denials?: Denials[] | null;
 }) {
     const finished = snapshot ? new Date(snapshot.finished_at * 1000).toISOString() : null;
     return (
@@ -75,6 +89,37 @@ export default function Health({
                     />
                 ) : (
                     <Alert type="warning" showIcon title="Chưa có kết quả kiểm tra nào." />
+                )}
+                {denials && (
+                    <Card title="Bị từ chối truy cập (403) trong 24 giờ">
+                        <Table<Denials>
+                            rowKey={(row) => `${row.user_id ?? 'guest'}-${row.network}`}
+                            dataSource={denials}
+                            pagination={false}
+                            scroll={{ x: 'max-content' }}
+                            locale={{ emptyText: 'Không có lần nào.' }}
+                            columns={[
+                                {
+                                    title: 'Người dùng',
+                                    key: 'user',
+                                    render: (_, row) =>
+                                        row.user_id === null
+                                            ? 'Chưa đăng nhập'
+                                            : row.username
+                                              ? `${row.user_name ?? ''} (${row.username})`
+                                              : `#${row.user_id}`,
+                                },
+                                { title: 'Mạng', dataIndex: 'network', key: 'network' },
+                                { title: 'Số lần', dataIndex: 'hits', key: 'hits' },
+                                { title: 'Đường dẫn gần nhất', dataIndex: 'last_path', key: 'path' },
+                                {
+                                    title: 'Lần cuối',
+                                    key: 'last',
+                                    render: (_, row) => formatTime(row.last_at),
+                                },
+                            ]}
+                        />
+                    </Card>
                 )}
                 <Card title="Công cụ tối ưu ảnh">
                     <List

@@ -1,3 +1,4 @@
+mod access;
 mod chunks;
 mod db_seed;
 mod inspire;
@@ -15,6 +16,8 @@ fn schedule(schedule: &mut Schedule, config: &Config) {
     schedule.command("inspire").hourly();
     // Req 9.9: xoa vinh vien item thung rac qua han, moi ngay mot lan.
     schedule.job(crate::jobs::TrashPurgeJob).daily();
+    // Quyền có thời hạn: gỡ hẳn phần đã hết hạn và ghi nhật ký.
+    schedule.job(crate::jobs::AccessExpiryJob).hourly();
     // Req 11.6: het han phien upload chia manh khong hoat dong 24 gio.
     schedule.job(crate::jobs::UploadSessionExpiryJob).hourly();
     // Luồng Login Flow v2 của client Nextcloud quá thời gian sống.

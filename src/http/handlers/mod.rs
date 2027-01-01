@@ -1,3 +1,4 @@
+pub mod access;
 pub mod activity;
 pub mod admin_disk_folders;
 pub mod admin_disk_indexes;
@@ -34,5 +35,6 @@ pub mod team_drives;
 pub mod team_members;
 pub mod team_share_links;
 pub mod uploads;
+pub mod user_access;
 pub mod user_locks;
 pub mod user_roles;

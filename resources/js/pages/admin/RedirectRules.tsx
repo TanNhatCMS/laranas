@@ -1,6 +1,7 @@
 import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import AdminShell from '../../components/AdminShell';
+import { useAccess } from '../../lib/access';
 import { apiGet, apiPost } from '../../lib/api';
 
 interface Rule {
@@ -13,6 +14,7 @@ interface Rule {
 type RuleInput = Pick<Rule, 'from' | 'to' | 'status'>;
 
 export default function RedirectRules() {
+    const canManage = useAccess().can('redirects.manage');
     const [rules, setRules] = useState<Rule[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -100,9 +102,11 @@ export default function RedirectRules() {
             title="Quy tắc chuyển hướng"
             description="Chuyển đường dẫn cũ sang đường dẫn mới khi trang cũ không còn tồn tại."
             actions={
-                <Button type="primary" onClick={() => edit(null)}>
-                    Thêm quy tắc
-                </Button>
+                canManage && (
+                    <Button type="primary" onClick={() => edit(null)}>
+                        Thêm quy tắc
+                    </Button>
+                )
             }
         >
             {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
@@ -145,6 +149,7 @@ export default function RedirectRules() {
                     {
                         title: 'Thao tác',
                         key: 'actions',
+                        hidden: !canManage,
                         render: (_, rule) => (
                             <Space>
                                 <Button size="small" onClick={() => edit(rule)}>

@@ -5,10 +5,10 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::config::UploadConfig;
-use crate::http::handlers::common::{check_folder_permission, on_own_task};
+use crate::http::handlers::common::{check_file_permission, check_folder_permission, on_own_task};
 use crate::http::{respond, serialize, validate};
 use crate::jobs::{ContentIndexJob, ThumbnailJob};
-use crate::models::User;
+use crate::models::{File, User};
 use crate::services::chunk_store::ChunkError;
 use crate::services::file_disk;
 use crate::services::file_versions::VersionError;
@@ -75,12 +75,27 @@ pub async fn store(
     let Some(negotiation) = SyncCommits::find(id, user.id).await? else {
         return Ok(respond::not_found(messages::not_found("Negotiation")));
     };
-    let permission = if negotiation.file_id.is_some() {
-        "update"
-    } else {
-        "create"
+    let target = match negotiation.file_id {
+        Some(file_id) => File::find_alive(file_id).await?,
+        None => None,
     };
-    if let Some(err) = check_folder_permission(&user, negotiation.folder_id, permission, false).await? {
+    let denied = match &target {
+        Some(file) => check_file_permission(&user, file, "update").await?,
+        None => {
+            let permission = if negotiation.file_id.is_some() {
+                "update"
+            } else {
+                "create"
+            };
+            check_folder_permission(&user, negotiation.folder_id, permission, false).await?
+        }
+    };
+    // Ban sao khi xung dot la file moi trong thu muc: can quyen tao o do.
+    let denied = match denied {
+        None if copy => check_folder_permission(&user, negotiation.folder_id, "create", false).await?,
+        denied => denied,
+    };
+    if let Some(err) = denied {
         return Ok(err);
     }
     let max_file_versions = upload_config.max_file_versions;

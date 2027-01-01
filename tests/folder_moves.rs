@@ -518,13 +518,13 @@ async fn other_roles_and_the_movers_access_survive_a_move(app: Application) -> l
 }
 
 #[laravel::test]
-async fn a_move_out_of_home_keeps_every_role(app: Application) -> laravel::Result<()> {
+async fn a_move_out_of_home_keeps_direct_shares(app: Application) -> laravel::Result<()> {
     let admin = User::factory().admin().create().await?;
     let member = User::factory().create().await?;
     let home = support::root_folder().await?;
     let moved = Folder::factory().child_of(&home).authored(&admin).create().await?;
     let target = Folder::factory().child_of(&home).authored(&admin).create().await?;
-    home.assign_roles_to_user(&member, "viewer").await?;
+    moved.assign_roles_to_user(&member, "viewer").await?;
 
     move_folder(&app, &admin, &moved, target.id).await.assert_ok();
     assert!(moved.has_role(&member, "viewer").await?);

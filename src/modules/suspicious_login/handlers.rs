@@ -15,6 +15,7 @@ use crate::modules::url_signing::{UrlSigning, UrlSigningConfig};
 use crate::services::activity_log::{ActivityLogService, SUBJECT_TYPE_USER};
 use crate::services::messages;
 use crate::services::role_policy::{GlobalRole, RolePolicy};
+use crate::services::system_permissions::{self, LOGINS_VIEW};
 use crate::services::team_scope::TeamScope;
 
 pub const ACTION_LOGIN_ATTEMPTS_VIEWED: &str = "login_attempts_viewed";
@@ -161,7 +162,7 @@ pub async fn manager_attempts(Authenticated(user): Authenticated<User>, request:
 
 /// GET /api/v1/admin/login-attempts — every attempt, filtered by `user_id`, `blocked`, `score`.
 pub async fn admin_attempts(Authenticated(user): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !user.has_role("admin").await? {
+    if !system_permissions::allows(user.id, LOGINS_VIEW).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let params = page_params(&request);
@@ -222,9 +223,9 @@ pub async fn manager_attempts_page(Authenticated(user): Authenticated<User>) -> 
     Ok(inertia::render("manager/LoginAttempts", props! { no_team }).into_response())
 }
 
-/// GET /admin/login-attempts — admin only; others go to `/`.
+/// GET /admin/login-attempts — needs `logins.view`; others go to `/`.
 pub async fn admin_attempts_page(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
-    if user.has_role("admin").await? {
+    if system_permissions::allows(user.id, LOGINS_VIEW).await? {
         Ok(inertia::render("admin/LoginAttempts", props! {}).into_response())
     } else {
         Ok(laravel::http::Redirect::to("/").into_response())

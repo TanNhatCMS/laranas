@@ -43,6 +43,10 @@ const USERS_DISABLED_AT: &str = "2026_12_25_000100_add_disabled_at_to_users_tabl
 const UPLOAD_SESSIONS: &str = "2026_12_05_000700_create_upload_sessions_table";
 const UPLOAD_SESSIONS_DAV_KEY: &str = "2026_12_26_000300_add_dav_key_to_upload_sessions_table";
 
+const FOLDERS: &str = "2024_07_18_142327_create_folders_table";
+const ACCESS_GRANTS: &str = "2026_12_30_000100_create_access_grants_table";
+const CONVERT_FOLDER_ROLES: &str = "2026_12_30_000200_convert_folder_roles_to_access_grants";
+
 const PERMISSION_TABLES: &[&str] = &[
     "roles",
     "permissions",
@@ -111,6 +115,14 @@ async fn check_case(db: &Connection, all: &Migrations, names: &[&'static str], c
     let index = |name: &str| names.iter().position(|n| *n == name).expect("registered");
     if recorded[index(PERMISSION)].0 {
         recorded[index(CREATED_AT)].0 = true;
+    }
+    // It reads the role tables, their `created_at` and `users`.
+    if recorded[index(CREATED_AT)].0 || recorded[index(USERS)].0 {
+        recorded[index(CONVERT_FOLDER_ROLES)].0 = true;
+    }
+    // It also adds a column to `folders`.
+    if recorded[index(FOLDERS)].0 {
+        recorded[index(ACCESS_GRANTS)].0 = true;
     }
     if recorded[index(FILES)].0 {
         recorded[index(FILES_DISK_ID)].0 = true;

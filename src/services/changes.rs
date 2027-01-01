@@ -16,7 +16,7 @@ use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 
 use crate::models::{Folder, User};
-use crate::services::permissions;
+use crate::services::access_grants;
 
 /// So dong toi da moi lan doc.
 pub const MAX_CHANGES: i64 = 500;
@@ -249,14 +249,22 @@ impl Changes {
             )
             .select()
             .await?,
-            Some(folders) if folders.is_empty() => return Ok(Vec::new()),
             Some(folders) => {
-                let folders: Vec<u64> = folders.into_iter().collect();
+                // Tep chia se thang: thay doi cua chinh tep do, khong phai cua thu muc chua no.
+                let mut files: Vec<u64> = access_grants::file_relations(user.id).await?.into_keys().collect();
+                let mut folders: Vec<u64> = folders.into_iter().collect();
+                if folders.is_empty() && files.is_empty() {
+                    return Ok(Vec::new());
+                }
+                // `IN ()` rong bi tu choi; khong co id 0.
+                folders.push(0);
+                files.push(0);
                 db::query!(
                     "SELECT id, folder_id, previous_folder_id, parent_folder_id, item_type, item_id, action, version, actor_id, created_at \
                      FROM changes WHERE id > {cursor} \
                      AND (folder_id IN ({...folders}) OR previous_folder_id IN ({...folders}) \
-                     OR parent_folder_id IN ({...folders})) \
+                     OR parent_folder_id IN ({...folders}) \
+                     OR (item_type = 'file' AND item_id IN ({...files}))) \
                      ORDER BY id LIMIT {limit}"
                 )
                 .select()
@@ -272,21 +280,8 @@ impl Changes {
         if user.has_role("admin").await? {
             return Ok(None);
         }
-        let mut folders = HashSet::new();
-        for role in user.role_names().await? {
-            let mut parts = role.split('.');
-            let (Some("Folder"), Some(id)) = (parts.next(), parts.next()) else {
-                continue;
-            };
-            let Ok(folder_id) = id.parse::<u64>() else {
-                continue;
-            };
-            if !folders.contains(&folder_id)
-                && permissions::has_permission(user.id, &format!("Folder.{folder_id}.read")).await?
-            {
-                folders.insert(folder_id);
-            }
-        }
-        Ok(Some(folders))
+        Ok(Some(
+            access_grants::folder_relations(user.id).await?.into_keys().collect(),
+        ))
     }
 }

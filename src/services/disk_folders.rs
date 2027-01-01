@@ -3,13 +3,14 @@
 //! Thu muc goc nam duoi Home va co Placement_Rule (`placement_rules.folder_id`)
 //! tro toi o dia, nen moi tep trong thu muc (ke ca thu muc con) duoc luu len
 //! o do (xem `placement::choose_disk`). Quyen thanh vien dung quy uoc
-//! `Folder.{id}.{role}` nhu Shared drive.
+//! `services::access_grants` nhu Shared drive.
 use laravel::db;
 use laravel::model::create;
 use serde_json::{Value, json};
 
 use crate::http::serialize;
 use crate::models::{Folder, PlacementRule, ROLES, StorageDisk, User};
+use crate::services::access_grants::{self, Relation};
 use crate::services::placement::{self, PlacementError};
 
 #[derive(Debug, thiserror::Error)]
@@ -127,7 +128,6 @@ pub async fn create_root(disk_id: u64, name: &str, member: &User, role: &str) ->
             permission: "create,read,update,delete".to_string(),
         })
         .await?;
-        folder.init_authored_folder().await?;
         folder.assign_roles_to_user(member, role).await?;
         placement::store_rule(Some(folder.id), None, disk_id)
             .await
@@ -152,16 +152,8 @@ pub async fn set_member(disk_id: u64, folder_id: u64, user_id: u64, role: Option
 
 /// `role` thay cho moi vai tro user dang co tren cay thu muc; `None` go het.
 pub async fn replace_role(folder: &Folder, user: &User, role: Option<&str>) -> laravel::Result<()> {
-    Box::pin(db::transaction(async |_tx| {
-        for other in ROLES {
-            if Some(other) != role {
-                folder.remove_roles_from_user(user, other).await?;
-            }
-        }
-        if let Some(role) = role {
-            folder.assign_roles_to_user(user, role).await?;
-        }
-        Ok(())
-    }))
-    .await
+    match role.map(|role| Relation::parse(role).ok_or_else(|| laravel::Error::msg(format!("vai tro la: {role}")))) {
+        Some(relation) => access_grants::replace(folder.id, user.id, relation?, None, None).await,
+        None => access_grants::revoke_tree(folder.id, user.id, None).await,
+    }
 }

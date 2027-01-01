@@ -3,15 +3,19 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import Users from '@/pages/admin/Users';
+import { expiryToIso } from '@/lib/expiry';
 import { stubAntdBrowserApis } from '../../antdEnv';
 
+// `auth` mặc định là admin; test quyền đổi nó trước khi render.
+const page = vi.hoisted(() => ({ auth: { role: 'admin', permissions: [] as string[] } }));
+vi.mock('@inertiajs/react', () => ({ usePage: () => ({ props: { auth: page.auth }, url: '/admin/users' }) }));
 vi.mock('@/components/AdminShell', () => ({
     default: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
 let calls: { path: string; body: Record<string, unknown> }[];
 
-const sampleUsers = [
+const sampleUsers: Record<string, unknown>[] = [
     { id: 2, name: 'Demo User 2', username: 'user2', role: 'member', created_at: '2026-01-01T00:00:00Z' },
 ];
 
@@ -26,6 +30,30 @@ beforeEach(() => {
             let json: Record<string, unknown> = { success: true };
             if (path.startsWith('/api/v1/admin/users?')) {
                 json = { success: true, data: { users: { data: sampleUsers, total: 1, per_page: 25 } } };
+            } else if (path === '/api/v1/admin/roles') {
+                json.data = {
+                    roles: [
+                        { id: 7, name: 'auditor', is_system: false, permissions: [{ id: 10, name: 'audit.view' }] },
+                    ],
+                };
+            } else if (path === '/api/v1/admin/permissions') {
+                const permission = (id: number, name: string, label: string, implies: string | null = null) => ({
+                    id,
+                    name,
+                    label,
+                    implies,
+                    group: 'Nhóm',
+                    in_catalog: true,
+                });
+                json.data = {
+                    permissions: [
+                        permission(10, 'audit.view', 'Xem nhật ký'),
+                        permission(11, 'users.view', 'Xem người dùng'),
+                        permission(12, 'users.manage', 'Quản lý người dùng', 'users.view'),
+                    ],
+                };
+            } else if (path === '/api/v1/admin/users/access') {
+                json.data = { user_id: 2, role_ids: [], permission_ids: [] };
             } else if (path === '/api/v1/admin/quota/show') {
                 json = {
                     success: true,
@@ -43,6 +71,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    page.auth = { role: 'admin', permissions: [] };
     cleanup();
     vi.unstubAllGlobals();
 });
@@ -129,6 +158,56 @@ it('shows usage and saves a new quota in GiB', async () => {
         expect(calls.find((c) => c.path === '/api/v1/admin/quota/set')?.body).toEqual({
             user_id: 2,
             quota_bytes: 20 * 1024 ** 3,
+        }),
+    );
+});
+
+it('users.view only looks; users.manage cannot change privileged accounts', async () => {
+    page.auth = { role: 'member', permissions: ['users.view'] };
+    const view = render(<Users />);
+    expect(await screen.findByText('user2')).toBeTruthy();
+    for (const name of ['Sửa', 'Khóa', 'Xóa', 'Quyền', 'Tạo người dùng']) {
+        expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    expect(calls.some((call) => call.path === '/api/v1/admin/roles')).toBe(false);
+    view.unmount();
+
+    page.auth = { role: 'member', permissions: ['users.view', 'users.manage'] };
+    sampleUsers[0].extra_roles = [{ id: 7, name: 'auditor' }];
+    render(<Users />);
+    expect(await screen.findByText('auditor')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Sửa' }) as HTMLButtonElement).disabled).toBe(true);
+    sampleUsers[0].extra_roles = [];
+});
+
+it('admin assigns custom roles and extra permissions', async () => {
+    render(<Users />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Quyền' }));
+    const dialog = await screen.findByRole('dialog');
+    const box = (name: string) => within(dialog).getByRole('checkbox', { name }) as HTMLInputElement;
+    await waitFor(() => expect(box('auditor').checked).toBe(false));
+    // Tích vai trò thì quyền của vai trò hiện sẵn và khóa lại.
+    fireEvent.click(box('auditor'));
+    expect(box('Xem nhật ký').checked).toBe(true);
+    expect(box('Xem nhật ký').disabled).toBe(true);
+    // Quyền quản lý kéo theo quyền xem.
+    fireEvent.click(box('Quản lý người dùng'));
+    expect(box('Xem người dùng').checked).toBe(true);
+    expect(box('Xem người dùng').disabled).toBe(true);
+    // Hạn chỉ đặt được cho thứ đang gán riêng, không cho quyền có sẵn từ vai trò.
+    expect(within(dialog).queryByLabelText('Hạn của Xem nhật ký')).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText('Hạn của auditor'), { target: { value: '2099-01-01T10:00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() =>
+        expect(calls).toContainEqual({
+            path: '/api/v1/admin/users/access/update',
+            body: {
+                user_id: 2,
+                role_ids: [7],
+                permission_ids: [12],
+                role_expirations: { 7: expiryToIso('2099-01-01T10:00') },
+                permission_expirations: {},
+            },
         }),
     );
 });

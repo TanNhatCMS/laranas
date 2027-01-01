@@ -5,7 +5,7 @@ import ShareDialog from '@/components/ShareDialog';
 import VersionHistory from '@/components/VersionHistory';
 import PermissionDialog from '@/components/PermissionDialog';
 import { usagePercent } from '@/components/StorageMeter';
-import { makeFile } from './shellTestFixtures';
+import { makeFile, makeFolder } from './shellTestFixtures';
 
 afterEach(() => {
     cleanup();
@@ -66,22 +66,17 @@ describe('VersionHistory', () => {
 });
 
 describe('PermissionDialog', () => {
-    const members = { admin: [{ id: 7, name: 'Ann' }], editors: [], viewers: [{ id: 8, name: 'Vic' }] };
-    const folder = { id: 3, name: 'Docs' } as never;
-
-    it('shows controls to a folder admin only', async () => {
-        mockApi({
-            '/api/v1/admin/folder/list-user': () => members,
-            '/api/v1/admin/list-user': () => ({ users: [] }),
+    it('shows the access of the folder and goes back', async () => {
+        const calls = mockApi({ '/api/v1/access/show': () => ({ members: [] }) });
+        const onBack = vi.fn();
+        render(<PermissionDialog folder={makeFolder(3, 'Docs')} onBack={onBack} />);
+        await screen.findByText('Chưa chia sẻ cho ai.');
+        expect(calls[0]).toEqual({
+            path: '/api/v1/access/show',
+            body: { shareable_type: 'folder', shareable_id: 3 },
         });
-        const { unmount } = render(<PermissionDialog folder={folder} currentUserId={7} onBack={vi.fn()} />);
-        await screen.findByText('Vic');
-        expect(screen.getAllByRole('button', { name: 'Gỡ' }).length).toBe(2);
-        unmount();
-        render(<PermissionDialog folder={folder} currentUserId={8} onBack={vi.fn()} />);
-        await screen.findByText('Vic');
-        expect(screen.queryByRole('button', { name: 'Gỡ' })).toBeNull();
-        expect(screen.queryByRole('button', { name: 'Thêm vào thư mục' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
+        expect(onBack).toHaveBeenCalled();
     });
 });
 

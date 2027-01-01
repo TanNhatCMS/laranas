@@ -7,6 +7,7 @@
 //! no activity data; a global admin (control) must not get 403.
 
 use app::models::User;
+use app::services::access_grants;
 use app::services::permissions;
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -118,15 +119,27 @@ async fn check_case(app: &Application, c: &Case) -> Result<(), String> {
     match c.actor {
         Actor::Nobody => {}
         Actor::GlobalAdmin => permissions::assign_role(actor.id, "admin").await.map_err(e)?,
-        Actor::FolderAdmin => permissions::assign_role(actor.id, &format!("Folder.{folder}.admin"))
-            .await
-            .map_err(e)?,
-        Actor::FolderEditor => permissions::assign_role(actor.id, &format!("Folder.{folder}.editor"))
-            .await
-            .map_err(e)?,
-        Actor::FolderViewer => permissions::assign_role(actor.id, &format!("Folder.{folder}.viewer"))
-            .await
-            .map_err(e)?,
+        Actor::FolderAdmin => access_grants::add(
+            access_grants::Object::Folder(folder),
+            actor.id,
+            access_grants::Relation::Admin,
+        )
+        .await
+        .map_err(e)?,
+        Actor::FolderEditor => access_grants::add(
+            access_grants::Object::Folder(folder),
+            actor.id,
+            access_grants::Relation::Editor,
+        )
+        .await
+        .map_err(e)?,
+        Actor::FolderViewer => access_grants::add(
+            access_grants::Object::Folder(folder),
+            actor.id,
+            access_grants::Relation::Viewer,
+        )
+        .await
+        .map_err(e)?,
     }
 
     let body = if c.with_filters {

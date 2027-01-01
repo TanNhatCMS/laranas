@@ -86,9 +86,7 @@ pub async fn mkcol(user: &User, segments: &[String], _request: &Request) -> lara
         permission: permission,
     })
     .await?;
-    folder.init_authored_folder().await?;
-    user.assign_role(&format!("Folder.{}.admin", folder.id)).await?;
-    folder.assign_role_after_create(&parent_folder).await?;
+    folder.grant_author(user).await?;
     ActivityLogService::record_folder(user, ACTION_CREATED, folder.id, None).await;
     Changes::record_folder(Some(user.id), ChangeAction::Created, &folder, None).await?;
 
@@ -114,6 +112,17 @@ pub async fn put(user: &User, segments: &[String], request: &Request) -> laravel
     };
     if !paths::is_valid_name(name) {
         return Err(CompatError::BadRequest("Tên mục không hợp lệ.".to_string()).into());
+    }
+
+    // File được chia sẻ thẳng nằm ở gốc: ghi đè được khi có quyền sửa, còn tạo mới ở gốc thì không.
+    if chain.is_empty()
+        && let Some(shared) = access.root_files().await?.into_iter().find(|entry| entry.name == *name)
+    {
+        if !access.may_file(&shared.file, |perms| perms.update) {
+            return Err(CompatError::Forbidden("Thiếu quyền sửa file này.".to_string()).into());
+        }
+        let (file, replaced) = overwrite(user, request, &shared.file, &body).await?;
+        return finish_write(access, file, replaced, mtime, ctime).await;
     }
 
     let (parent, missing) = match walk_chain(&access, chain).await? {
@@ -172,9 +181,21 @@ pub async fn put(user: &User, segments: &[String], request: &Request) -> laravel
         }
     };
 
+    finish_write(access, file, replaced, mtime, ctime).await
+}
+
+/// Mốc thời gian client gửi, nhật ký và phản hồi sau khi nội dung đã ghi xong.
+async fn finish_write(
+    access: Access,
+    file: File,
+    replaced: bool,
+    mtime: Option<Timestamp>,
+    ctime: Option<Timestamp>,
+) -> laravel::Result<Response> {
+    let user = access.user.clone();
     let accepted = (mtime.is_some(), ctime.is_some());
     apply_times(file.id, mtime, ctime).await?;
-    record_write(user, &file, replaced).await?;
+    record_write(&user, &file, replaced).await?;
     let file = File::find_alive(file.id).await?.ok_or_else(paths::not_found)?;
     let permissions = dav_permissions(access, &file);
     Ok(written_response(&file, replaced, accepted.0, accepted.1, permissions))
@@ -231,6 +252,9 @@ async fn child_at(access: &Access, parent: &Parent, segment: &str) -> laravel::R
             let entries = access.root_entries().await?;
             if let Some(entry) = entries.iter().find(|entry| entry.name == segment) {
                 return Ok(Step::Enter(entry.folder.clone()));
+            }
+            if access.root_files().await?.iter().any(|entry| entry.name == segment) {
+                return Ok(Step::BlockedByFile);
             }
             if access.is_admin {
                 // Gốc của admin là đủ con của Home: không có gì ẩn, chỉ là thiếu.

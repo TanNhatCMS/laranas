@@ -6,14 +6,15 @@ use crate::http::{respond, serialize, validate};
 use crate::models::User;
 use crate::services::accounts::AccountService;
 use crate::services::messages;
+use crate::services::system_permissions::{self, USERS_MANAGE};
 
-/// POST /api/v1/admin/users/lock — chi admin; body `{user_id, locked}`.
+/// POST /api/v1/admin/users/lock — can quyen `users.manage`; body `{user_id, locked}`.
 ///
 /// Khoa: ghi `users.disabled_at`, thu hoi moi refresh token va xoa session cua user. Access
 /// token con han bi `JwtAuth` tu choi vi guard doc lai user. Mo khoa: xoa `disabled_at`; user
 /// dang nhap lai binh thuong. Goi lai voi cung trang thai thi khong doi gi.
 pub async fn update(Authenticated(admin): Authenticated<User>, request: Request) -> respond::ApiResult {
-    if !admin.has_role("admin").await? {
+    if !system_permissions::allows(admin.id, USERS_MANAGE).await? {
         return Ok(respond::forbidden(messages::permission_denied()));
     }
     let body = validate::body(&request).await;
@@ -29,6 +30,10 @@ pub async fn update(Authenticated(admin): Authenticated<User>, request: Request)
     let Some(target) = User::find(user_id).await? else {
         return Ok(respond::not_found(messages::not_found("Người dùng")));
     };
+
+    if !system_permissions::may_manage_account(admin.id, user_id).await? {
+        return Ok(respond::forbidden(messages::protected_account()));
+    }
 
     AccountService::set_locked(admin.id, &target, locked).await?;
 

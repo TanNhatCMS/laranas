@@ -1,5 +1,6 @@
 //! "Them o dia" tu nguon cau hinh he thong, gioi han upload va thu muc theo o dia.
 use app::models::{Folder, StorageDisk, User};
+use app::services::access_grants;
 use app::services::default_disk_seed::ensure_default_disk;
 use app::services::permissions;
 use app::services::storage::{StorageError, check_quota};
@@ -177,10 +178,15 @@ async fn creates_folder_on_disk_and_assigns_members(app: Application) -> laravel
             .json(json!({ "disk_id": disk_id, "folder_id": folder_id, "user_id": member.id, "role": role }))
     };
     members(Some("editor")).await.assert_ok();
-    assert!(permissions::has_role(member.id, &format!("Folder.{folder_id}.editor")).await?);
+    assert_eq!(
+        access_grants::folder_relation(member.id, folder_id).await?,
+        Some(access_grants::Relation::Editor)
+    );
     members(Some("viewer")).await.assert_ok();
-    assert!(!permissions::has_role(member.id, &format!("Folder.{folder_id}.editor")).await?);
-    assert!(permissions::has_role(member.id, &format!("Folder.{folder_id}.viewer")).await?);
+    assert_eq!(
+        access_grants::folder_relation(member.id, folder_id).await?,
+        Some(access_grants::Relation::Viewer)
+    );
     members(Some("owner")).await.assert_bad_request();
 
     let res = app
@@ -194,7 +200,7 @@ async fn creates_folder_on_disk_and_assigns_members(app: Application) -> laravel
     assert_eq!(folders[0]["members"]["viewers"][0]["id"], member.id);
 
     members(None).await.assert_ok();
-    assert!(!permissions::has_role(member.id, &format!("Folder.{folder_id}.viewer")).await?);
+    assert_eq!(access_grants::folder_relation(member.id, folder_id).await?, None);
 
     app.post("/api/v1/admin/disks/folders/create")
         .acting_as(&admin)

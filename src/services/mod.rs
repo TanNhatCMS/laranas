@@ -1,4 +1,7 @@
 pub mod accents;
+pub mod access_denials;
+pub mod access_expirations;
+pub mod access_grants;
 pub mod accounts;
 pub mod activity_log;
 pub mod changes;
@@ -36,8 +39,10 @@ pub mod role_policy;
 pub mod search;
 pub mod share_links;
 pub mod shared_drives;
+pub mod sharing;
 pub mod storage;
 pub mod sync_commits;
+pub mod system_permissions;
 pub mod team_scope;
 pub mod thumbnails;
 pub mod trash_purge;

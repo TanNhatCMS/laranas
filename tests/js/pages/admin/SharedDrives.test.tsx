@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import SharedDrives, { memberRows } from '@/pages/admin/SharedDrives';
 import { stubAntdBrowserApis } from '../../antdEnv';
 
+// `auth` mặc định là admin; test quyền đổi nó trước khi render.
+const page = vi.hoisted(() => ({ auth: { role: 'admin', permissions: [] as string[] } }));
+vi.mock('@inertiajs/react', () => ({ usePage: () => ({ props: { auth: page.auth }, url: '/admin/shared-drives' }) }));
 vi.mock('@/components/AdminShell', () => ({
     default: ({ children, actions }: { children: ReactNode; actions?: ReactNode }) => (
         <>
@@ -35,6 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    page.auth = { role: 'admin', permissions: [] };
     cleanup();
     vi.unstubAllGlobals();
 });
@@ -60,4 +64,23 @@ it('shared drives orders members by role and creates a drive', async () => {
     await waitFor(() =>
         expect(calls.find((c) => c.path === '/api/v1/admin/shared-drives/create')?.body).toEqual({ name: 'Nhân sự' }),
     );
+});
+
+it('shared drives is read-only without drives.manage', async () => {
+    page.auth = { role: 'member', permissions: ['drives.view'] };
+    responses['/api/v1/admin/shared-drives/list'] = {
+        shared_drives: [{ id: 1, name: 'Nhóm', root_folder_id: 2, used_bytes: 0, quota_bytes: 0, file_count: 0 }],
+    };
+    responses['/api/v1/admin/shared-drives/members'] = {
+        admin: [{ id: 3, name: 'An', username: 'an' }],
+        editors: [],
+        viewers: [],
+    };
+    render(<SharedDrives />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Thành viên' }));
+    expect(await screen.findByText('An (an)')).toBeTruthy();
+    for (const name of ['Tạo drive', 'Hạn mức', 'Gỡ', 'Thêm']) {
+        expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    expect(calls.some((call) => call.path === '/api/v1/admin/list-user')).toBe(false);
 });
